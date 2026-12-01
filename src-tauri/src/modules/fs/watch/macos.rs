@@ -199,7 +199,7 @@ unsafe impl Send for FsEvents {}
 
 impl FsEvents {
     pub fn new(sink: Sink) -> Result<Self, String> {
-        let label = CString::new("app.crynta.terax.fsevents").expect("static label");
+        let label = CString::new("app.maurf.editor.fsevents").expect("static label");
         let queue = unsafe { dispatch_queue_create(label.as_ptr(), std::ptr::null()) };
         if queue.is_null() {
             return Err("could not create the file-event queue".into());

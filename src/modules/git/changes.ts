@@ -2,7 +2,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { git } from "./api";
 import type { GitChangedEvent, GitChangeKind } from "./types";
 
-export const GIT_CHANGED_EVENT = "terax:git-changed";
+export const GIT_CHANGED_EVENT = "maurf:git-changed";
 
 export type GitChangeHandler = (kinds: readonly GitChangeKind[]) => void;
 

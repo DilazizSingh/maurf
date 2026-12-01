@@ -175,7 +175,7 @@ describe("built startup graph", () => {
   let outDir = "";
 
   beforeAll(() => {
-    outDir = mkdtempSync(join(tmpdir(), "terax-dist-budget-"));
+    outDir = mkdtempSync(join(tmpdir(), "maurf-dist-budget-"));
     // Sourcemaps list every module inside each chunk, so the package check does
     // not depend on how a chunk happens to be named. Built into a temp dir:
     // the real dist/ is untouched.
@@ -193,8 +193,8 @@ describe("built startup graph", () => {
       ],
       {
         cwd: root,
-        // TERAX_BENCH is explicitly off: a shipped build must not contain the app-lab driver.
-        env: { ...process.env, NODE_ENV: "production", TERAX_BENCH: "" },
+        // MAURF_BENCH is explicitly off: a shipped build must not contain the app-lab driver.
+        env: { ...process.env, NODE_ENV: "production", MAURF_BENCH: "" },
         stdio: "pipe",
         timeout: 240_000,
       },
@@ -279,8 +279,8 @@ describe("built startup graph", () => {
   });
 
   it.each([
-    ["missing", "", "TERAX_BENCH_IDENTIFIER"],
-    ["product", "app.crynta.terax", "not the product identifier"],
+    ["missing", "", "MAURF_BENCH_IDENTIFIER"],
+    ["product", "app.maurf.editor", "not the product identifier"],
   ])(
     "refuses an app-lab build with the %s identifier",
     (label, identifier, expected) => {
@@ -303,8 +303,8 @@ describe("built startup graph", () => {
             env: {
               ...process.env,
               NODE_ENV: "production",
-              TERAX_BENCH: "1",
-              TERAX_BENCH_IDENTIFIER: identifier,
+              MAURF_BENCH: "1",
+              MAURF_BENCH_IDENTIFIER: identifier,
             },
             stdio: "pipe",
             timeout: 30_000,
@@ -319,21 +319,21 @@ describe("built startup graph", () => {
     35_000,
   );
 
-  it("contains none of the app-lab benchmark driver (TERAX_BENCH is off)", () => {
+  it("contains none of the app-lab benchmark driver (MAURF_BENCH is off)", () => {
     // The driver (src/bench) and its Tauri commands exist only in builds made with
-    // TERAX_BENCH=1: `__TERAX_BENCH__` is the literal `false` otherwise, so its lazy import, the
+    // MAURF_BENCH=1: `__MAURF_BENCH__` is the literal `false` otherwise, so its lazy import, the
     // chunks behind it and every bench-only string are removed before bundling.
     const markers = [
       "bench_config",
       "bench_window",
       "bench_exit",
-      "__teraxBenchConfig",
+      "__maurfBenchConfig",
       // The smoothness probe's seam (src/bench/smoothHooks.ts): product code reports to it
-      // only behind __TERAX_BENCH__, and the lookup itself is gated too.
-      "__teraxSmooth",
-      "terax:bench:",
-      "TERAX_BENCH",
-      "__TERAX_BENCH__",
+      // only behind __MAURF_BENCH__, and the lookup itself is gated too.
+      "__maurfSmooth",
+      "maurf:bench:",
+      "MAURF_BENCH",
+      "__MAURF_BENCH__",
     ];
     const files = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>

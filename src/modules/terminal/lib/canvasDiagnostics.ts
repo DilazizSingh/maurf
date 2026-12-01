@@ -7,7 +7,7 @@ export function terminalCanvasDiagnostics() {
   const devicePixelRatio = window.devicePixelRatio;
   return Array.from(
     document.querySelectorAll<HTMLCanvasElement>(
-      "[data-terax-terminal-canvas]",
+      "[data-maurf-terminal-canvas]",
     ),
     (canvas) => {
       const rect = canvas.getBoundingClientRect();

@@ -128,7 +128,7 @@ export class GhosttySearchController implements TerminalSearchController {
       },
       (error) => {
         this.loading = false;
-        console.error("[terax] terminal search failed to load", error);
+        console.error("[maurf] terminal search failed to load", error);
       },
     );
   }

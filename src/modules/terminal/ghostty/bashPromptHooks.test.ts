@@ -28,7 +28,7 @@ case "$1" in
   empty) PROMPT_COMMAND=() ;;
   single) PROMPT_COMMAND=('first') ;;
   sparse) PROMPT_COMMAND=([0]='first' [3]='second') ;;
-  registered) PROMPT_COMMAND=('first' '_terax_precmd' 'second') ;;
+  registered) PROMPT_COMMAND=('first' '_maurf_precmd' 'second') ;;
 esac
 `;
     // From bash 5.1 every element of an array runs; before that only element 0.
@@ -42,20 +42,20 @@ case "$(declare -p PROMPT_COMMAND)" in
   'declare -a'*)
     if [ -n "$elements" ]; then
       actual=$(for hook in "\${PROMPT_COMMAND[@]}"; do eval "$hook"; done)
-      test "\${PROMPT_COMMAND[\${#PROMPT_COMMAND[@]}-1]}" = _terax_finish_prompt || exit 11
-      test "\${PROMPT_COMMAND[0]}" = _terax_precmd -o "$1" = registered || exit 12
+      test "\${PROMPT_COMMAND[\${#PROMPT_COMMAND[@]}-1]}" = _maurf_finish_prompt || exit 11
+      test "\${PROMPT_COMMAND[0]}" = _maurf_precmd -o "$1" = registered || exit 12
     else
       actual=$(eval "\${PROMPT_COMMAND[0]}")
     fi
     ;;
   *)
     test "$1" = scalar || exit 13
-    test "$PROMPT_COMMAND" = "_terax_precmd;first;second"$'\\n'"_terax_finish_prompt" || exit 14
+    test "$PROMPT_COMMAND" = "_maurf_precmd;first;second"$'\\n'"_maurf_finish_prompt" || exit 14
     actual=$(eval "$PROMPT_COMMAND")
     ;;
 esac
 all="\${PROMPT_COMMAND[*]}"
-stripped="\${all//_terax_precmd/}"
+stripped="\${all//_maurf_precmd/}"
 want=13
 # Before 5.1 a hook parked in element 1 never ran, so element 0 gets its own.
 if [ "$1" = registered ] && [ -z "$elements" ]; then want=26; fi

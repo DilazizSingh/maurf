@@ -192,6 +192,6 @@ describe("supportsHunkActions", () => {
 
 describe("checkpointRef", () => {
   it("builds the ref the backend uses", () => {
-    expect(checkpointRef("task-1", 12)).toBe("refs/terax/checkpoints/task-1/12");
+    expect(checkpointRef("task-1", 12)).toBe("refs/maurf/checkpoints/task-1/12");
   });
 });

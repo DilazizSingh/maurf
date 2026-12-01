@@ -1,4 +1,4 @@
-# terax-shell-integration (zlogin)
+# maurf-shell-integration (zlogin)
 #
 # zshrc.zsh normally hands ZDOTDIR back to the user, so zsh reads their own
 # .zlogin directly and this file is not used. It stays for shells that reach it
@@ -10,11 +10,11 @@
 # first render — themes that condition prompt color on `%?` (robbyrussell etc.)
 # show a red error indicator on a clean shell start.
 {
-  _terax_zdotdir="$ZDOTDIR"
-  _terax_user_zdotdir="${TERAX_USER_ZDOTDIR:-$HOME}"
-  ZDOTDIR="$_terax_user_zdotdir"
-  [ -f "$_terax_user_zdotdir/.zlogin" ] && source "$_terax_user_zdotdir/.zlogin"
-  ZDOTDIR="$_terax_zdotdir"
-  unset _terax_zdotdir _terax_user_zdotdir
+  _maurf_zdotdir="$ZDOTDIR"
+  _maurf_user_zdotdir="${MAURF_USER_ZDOTDIR:-$HOME}"
+  ZDOTDIR="$_maurf_user_zdotdir"
+  [ -f "$_maurf_user_zdotdir/.zlogin" ] && source "$_maurf_user_zdotdir/.zlogin"
+  ZDOTDIR="$_maurf_zdotdir"
+  unset _maurf_zdotdir _maurf_user_zdotdir
 }
 :

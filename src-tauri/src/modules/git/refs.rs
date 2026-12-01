@@ -3,7 +3,7 @@
 //! git argument list; `git check-ref-format` stays the authority for branch
 //! names (see `plumbing::check_branch_name`).
 
-pub const CHECKPOINT_PREFIX: &str = "refs/terax/checkpoints/";
+pub const CHECKPOINT_PREFIX: &str = "refs/maurf/checkpoints/";
 const MAX_REF_BYTES: usize = 255;
 
 /// Characters git forbids anywhere in a ref name, plus whitespace and control
@@ -230,11 +230,11 @@ mod tests {
     #[test]
     fn checkpoint_refs_round_trip() {
         let name = checkpoint_ref("task-1", 7);
-        assert_eq!(name, "refs/terax/checkpoints/task-1/7");
+        assert_eq!(name, "refs/maurf/checkpoints/task-1/7");
         assert_eq!(parse_checkpoint_ref(&name), Some(("task-1", 7)));
         assert_eq!(
             checkpoint_task_prefix("task-1"),
-            "refs/terax/checkpoints/task-1/"
+            "refs/maurf/checkpoints/task-1/"
         );
     }
 
@@ -242,14 +242,14 @@ mod tests {
     fn foreign_or_malformed_checkpoint_refs_do_not_parse() {
         for bad in [
             "refs/heads/main",
-            "refs/terax/checkpoints/",
-            "refs/terax/checkpoints/task",
-            "refs/terax/checkpoints/task/",
-            "refs/terax/checkpoints/task/x",
-            "refs/terax/checkpoints/task/-1",
-            "refs/terax/checkpoints/../7",
-            "refs/terax/checkpoints/a/b/7",
-            "refs/terax/checkpoints/task/99999999999",
+            "refs/maurf/checkpoints/",
+            "refs/maurf/checkpoints/task",
+            "refs/maurf/checkpoints/task/",
+            "refs/maurf/checkpoints/task/x",
+            "refs/maurf/checkpoints/task/-1",
+            "refs/maurf/checkpoints/../7",
+            "refs/maurf/checkpoints/a/b/7",
+            "refs/maurf/checkpoints/task/99999999999",
         ] {
             assert_eq!(parse_checkpoint_ref(bad), None, "{bad}");
         }

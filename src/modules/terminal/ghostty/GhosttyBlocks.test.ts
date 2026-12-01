@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { TeraxGhostty } from "@terax/ghostty-core/adapted";
+import { MaurfGhostty } from "@maurf/ghostty-core/adapted";
 import { AdaptedGhosttyTerminalModel } from "@/modules/terminal/ghostty/AdaptedGhosttyTerminalModel";
 import {
   GhosttyBlocks,
@@ -10,7 +10,7 @@ import {
 describe.each(["ghostty-vt", "ghostty-vt-scalar"])(
   "Ghostty command blocks (%s)",
   (artifact) => {
-    let core: TeraxGhostty;
+    let core: MaurfGhostty;
     beforeAll(async () => {
       const bytes = await readFile(
         new URL(
@@ -18,7 +18,7 @@ describe.each(["ghostty-vt", "ghostty-vt-scalar"])(
           import.meta.url,
         ),
       );
-      core = await TeraxGhostty.loadBytes(Uint8Array.from(bytes).buffer);
+      core = await MaurfGhostty.loadBytes(Uint8Array.from(bytes).buffer);
     });
 
     function create() {

@@ -3,7 +3,7 @@ import type { TerminalMouse } from "@/modules/terminal/ghostty/input/TerminalMou
 import { TerminalInputProxy } from "@/modules/terminal/ghostty/input/TerminalInputProxy";
 import { TerminalNativeSelection } from "@/modules/terminal/ghostty/input/TerminalNativeSelection";
 import { readTerminalClipboard } from "@/modules/terminal/lib/terminalClipboard";
-import { Key, KeyAction, type KeyEvent } from "@terax/ghostty-core/protocol";
+import { Key, KeyAction, type KeyEvent } from "@maurf/ghostty-core/protocol";
 import type { GhosttyTerminalModelApi } from "../GhosttyTerminalModel";
 import {
   buildKeyEvent,
@@ -161,7 +161,7 @@ export class GhosttyInputController {
       (error: unknown) => {
         if (this.disposed) return;
         if (retry) this.loadCold(name, load, use, false);
-        else console.warn(`Terax: ${name} failed to load`, error);
+        else console.warn(`Maurf: ${name} failed to load`, error);
       },
     );
   }
@@ -366,7 +366,7 @@ export class GhosttyInputController {
       try {
         entry.deliver();
       } catch (error) {
-        console.error("[terax] terminal paste failed:", error);
+        console.error("[maurf] terminal paste failed:", error);
       }
     }
   }

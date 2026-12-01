@@ -3,7 +3,7 @@ import { subscribeWindowPresentation } from "@/modules/terminal/ghostty/windowPr
 import { invoke } from "@tauri-apps/api/core";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { terminalRendererReport } from "@/modules/terminal/backend/selection";
-import { supportsWasmSimd } from "@terax/ghostty-core/adapted";
+import { supportsWasmSimd } from "@maurf/ghostty-core/adapted";
 import { ghosttyCoreRuntimeDiagnostics } from "@/modules/terminal/ghostty/GhosttyCoreRuntime";
 import { webGpuTerminalRuntimeDiagnostics } from "@/modules/terminal/ghostty/gpu/WebGpuTerminalRuntime";
 import { webGlTerminalRuntimeDiagnostics } from "@/modules/terminal/ghostty/webgl/WebGlTerminalRuntime";
@@ -50,9 +50,9 @@ export async function terminalDebugSnapshot() {
 
 export function installTerminalDiagnostics(): void {
   Object.assign(window, {
-    __teraxTerm: terminalDebugStats,
-    __teraxTermSnapshot: terminalDebugSnapshot,
-    __teraxTermTrace: recordTerminalResources,
+    __maurfTerm: terminalDebugStats,
+    __maurfTermSnapshot: terminalDebugSnapshot,
+    __maurfTermTrace: recordTerminalResources,
   });
 }
 

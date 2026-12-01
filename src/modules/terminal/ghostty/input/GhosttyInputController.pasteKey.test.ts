@@ -1,5 +1,5 @@
 import type { GhosttyTerminalModelApi } from "@/modules/terminal/ghostty/GhosttyTerminalModel";
-import { KeyAction, type KeyEvent, Mods } from "@terax/ghostty-core/protocol";
+import { KeyAction, type KeyEvent, Mods } from "@maurf/ghostty-core/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeElement, FakeTextArea } from "./fakeTextArea";
 import { GhosttyInputController } from "./GhosttyInputController";
@@ -275,7 +275,7 @@ describe("Ctrl+V forwarded as a key when the clipboard has no text", () => {
 
       expect(sent()).toEqual(["first", "second"]);
       expect(log).toHaveBeenCalledExactlyOnceWith(
-        "[terax] terminal paste failed:",
+        "[maurf] terminal paste failed:",
         error,
       );
     } finally {

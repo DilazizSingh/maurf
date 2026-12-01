@@ -393,7 +393,7 @@ mod tests {
         let local = dir.path().join("local-link");
         std::os::windows::fs::symlink_dir(&target, &local).unwrap();
         let remote = dir.path().join("remote-link");
-        std::os::windows::fs::symlink_dir(r"\\terax-unreachable.invalid\share", &remote).unwrap();
+        std::os::windows::fs::symlink_dir(r"\\maurf-unreachable.invalid\share", &remote).unwrap();
         for path in [&local, &local.join("file"), &remote, &remote.join("file")] {
             let path = super::super::to_canon(path);
             assert!(fs_stat(path.clone(), None, Some(true))
@@ -548,7 +548,7 @@ mod tests {
 
         let target = dir.path().join("note.txt");
         // Pre-stage a symlink at the legacy deterministic staging path.
-        let legacy = dir.path().join(".note.txt.terax.tmp");
+        let legacy = dir.path().join(".note.txt.maurf.tmp");
         symlink(&outside, &legacy).unwrap();
 
         write_atomic(&target, b"payload").unwrap();

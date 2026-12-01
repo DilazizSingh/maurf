@@ -440,9 +440,9 @@ mod tests {
             "/repo/.env",
             "/repo/file.pem",
             "/repo/.git/config",
-            "/Users/me/Library/Caches/terax/control.json",
-            "/home/me/.cache/terax/control.json",
-            "C:/Users/me/AppData/Local/terax/control.json",
+            "/Users/me/Library/Caches/maurf/control.json",
+            "/home/me/.cache/maurf/control.json",
+            "C:/Users/me/AppData/Local/maurf/control.json",
             "//wsl.localhost/Ubuntu/home/me/.ssh/id_rsa",
         ] {
             assert!(readable(Path::new(path)).is_err(), "{path}");

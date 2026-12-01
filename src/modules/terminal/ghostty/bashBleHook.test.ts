@@ -15,7 +15,7 @@ const integration = readFileSync(
  * ble.sh snapshots PROMPT_COMMAND at attach time, restores its own copy
  * before every prompt and drops whatever was appended behind its back, so a
  * plain PROMPT_COMMAND hook never runs under it. The integration registers
- * `_terax_ble_precmd` on ble.sh's own PRECMD list instead (issue #1411); this
+ * `_maurf_ble_precmd` on ble.sh's own PRECMD list instead (issue #1411); this
  * drives the real rcfile against a stub that reproduces exactly that restore
  * behavior and counts the OSC 7 cwd reports across `cd`s.
  */
@@ -57,7 +57,7 @@ _ble_prompt
     input: `${fixture}\n${integration}\n${driver}`,
     encoding: "utf8",
     timeout: 10000,
-    env: { PATH: "/usr/bin:/bin", HOME: "/tmp/terax-no-ble-home" },
+    env: { PATH: "/usr/bin:/bin", HOME: "/tmp/maurf-no-ble-home" },
   });
   expect(result.error).toBeUndefined();
   expect(result.status).toBe(0);

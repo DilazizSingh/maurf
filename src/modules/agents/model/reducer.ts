@@ -15,7 +15,7 @@ import type {
 
 export const emptyRegistry: AgentRegistry = {};
 
-// Hooks come from a process Terax does not control, so every collection that
+// Hooks come from a process Maurf does not control, so every collection that
 // grows with them is bounded.
 const MAX_RUNNING_TOOLS = 64;
 const MAX_PENDING_PERMISSIONS = 8;

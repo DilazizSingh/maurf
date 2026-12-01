@@ -445,7 +445,7 @@ export async function ghosttyLeafHasForegroundProcess(
     });
   } catch (error) {
     console.error(
-      "[terax] Ghostty pty_has_foreground_process failed for leaf",
+      "[maurf] Ghostty pty_has_foreground_process failed for leaf",
       leafId,
       error,
     );
@@ -546,7 +546,7 @@ function ensureSession(
     pty: null,
     ptyResize,
     writer: new BoundedPtyWriter((error) => {
-      console.error("[terax] Ghostty PTY write failed:", error);
+      console.error("[maurf] Ghostty PTY write failed:", error);
     }),
     container: null,
     callbacks: {},
@@ -596,7 +596,7 @@ function initializeSession(session: GhosttySession): Promise<void> {
         session.ptyResize.reset();
       }
       session.startupError = toError(error).message;
-      console.error("[terax] Ghostty session initialization failed:", error);
+      console.error("[maurf] Ghostty session initialization failed:", error);
       session.callbacks.onError?.(sessionFailure(session));
     },
   );
@@ -656,7 +656,7 @@ async function initializeSessionGeneration(
     },
     onOverflow: (dropped) => {
       console.warn(
-        `[terax] Ghostty semantic event queue dropped ${dropped} event(s)`,
+        `[maurf] Ghostty semantic event queue dropped ${dropped} event(s)`,
       );
     },
     onPromptEnd: (reportsCommandStart) => {
@@ -788,7 +788,7 @@ async function initializeSessionGeneration(
   }
   if (webGpuPreload.error) {
     console.warn(
-      "[terax] WebGPU initialization failed; preserving the Ghostty session with WebGL:",
+      "[maurf] WebGPU initialization failed; preserving the Ghostty session with WebGL:",
       webGpuPreload.error.message,
     );
   }
@@ -820,7 +820,7 @@ async function initializeSessionGeneration(
       if (!surface) return;
       webGpuFallbackStarted = true;
       console.warn(
-        "[terax] WebGPU surface attachment failed; preserved the Ghostty session with WebGL:",
+        "[maurf] WebGPU surface attachment failed; preserved the Ghostty session with WebGL:",
         toError(error).message,
       );
     }
@@ -982,9 +982,9 @@ function applyBlockInputMode(
   if (!input || !blocks) return;
   const prompt = blocks.getMode() === "prompt";
   const changed =
-    input.getAttribute("data-terax-block-prompt") !== String(prompt);
+    input.getAttribute("data-maurf-block-prompt") !== String(prompt);
   if (!changed) return;
-  input.setAttribute("data-terax-block-prompt", String(prompt));
+  input.setAttribute("data-maurf-block-prompt", String(prompt));
   surface?.setCursorEnabled(!prompt);
   if (session.visible && session.focused) focusSessionSurface(session, surface);
 }
@@ -1083,7 +1083,7 @@ async function fallbackWebGpuSurface(
     return;
   }
   console.warn(
-    "[terax] WebGPU renderer failed; preserved the live Ghostty model, PTY, and scrollback with WebGL:",
+    "[maurf] WebGPU renderer failed; preserved the live Ghostty model, PTY, and scrollback with WebGL:",
     cause.message,
   );
 }
@@ -1160,7 +1160,7 @@ function sessionFailure(session: GhosttySession): GhosttySessionFailure | null {
 
 function logSurfaceError(backend: GhosttyBackend, error: Error): void {
   console.error(
-    `[terax] ${backend} surface failed:`,
+    `[maurf] ${backend} surface failed:`,
     error.message,
     error.stack ?? error,
   );

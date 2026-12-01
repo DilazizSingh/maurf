@@ -63,7 +63,7 @@ it("keeps separate histories for identical roots in local and WSL workspaces", (
   const root = "/repo";
   const entries = new Map([
     [
-      "terax-palette-recent-files",
+      "maurf-palette-recent-files",
       JSON.stringify({ [root]: ["/repo/local.ts"] }),
     ],
   ]);
@@ -97,7 +97,7 @@ it("upgrades only unambiguously local history from mixed legacy buckets", () => 
     [wslUncRoot]: [`${wslUncRoot}\\old.ts`],
   };
   const entries = new Map([
-    ["terax-palette-recent-files", JSON.stringify(legacy)],
+    ["maurf-palette-recent-files", JSON.stringify(legacy)],
   ]);
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => entries.get(key) ?? null,

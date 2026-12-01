@@ -14,7 +14,7 @@ static ENV: Once = Once::new();
 fn pin_environment() {
     ENV.call_once(|| {
         let empty =
-            std::env::temp_dir().join(format!("terax-test-gitconfig-{}", std::process::id()));
+            std::env::temp_dir().join(format!("maurf-test-gitconfig-{}", std::process::id()));
         std::fs::write(&empty, "").expect("write empty git config");
         std::env::set_var("GIT_CONFIG_GLOBAL", &empty);
         std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");

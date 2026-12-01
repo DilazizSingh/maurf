@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { TeraxGhostty } from "@terax/ghostty-core/adapted";
+import { MaurfGhostty } from "@maurf/ghostty-core/adapted";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { GhosttySemanticEventRouter } from "./core/GhosttySemanticEventRouter";
 import {
@@ -10,7 +10,7 @@ import {
 
 vi.mock("@/lib/platform", () => ({ IS_WINDOWS: true }));
 
-let ghostty: TeraxGhostty;
+let ghostty: MaurfGhostty;
 
 beforeAll(async () => {
   const file = await readFile(
@@ -19,7 +19,7 @@ beforeAll(async () => {
       import.meta.url,
     ),
   );
-  ghostty = await TeraxGhostty.loadBytes(Uint8Array.from(file).buffer);
+  ghostty = await MaurfGhostty.loadBytes(Uint8Array.from(file).buffer);
 });
 
 afterEach(() => vi.useRealTimers());

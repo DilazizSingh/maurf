@@ -1,15 +1,15 @@
 [package]
-name = "terax"
+name = "maurf"
 version = "0.9.0"
-description = "Terax — an open-source AI-native terminal emulator"
-authors = ["crynta"]
+description = "Maurf — an AI-native code editor and terminal"
+authors = ["Maurf"]
 license = "Apache-2.0"
 edition = "2021"
-default-run = "terax"
+default-run = "maurf"
 
 [workspace]
-members = ["crates/terax-cli", "crates/terax-control-protocol"]
-default-members = [".", "crates/terax-cli", "crates/terax-control-protocol"]
+members = ["crates/maurf-cli", "crates/maurf-control-protocol"]
+default-members = [".", "crates/maurf-cli", "crates/maurf-control-protocol"]
 resolver = "2"
 
 [workspace.package]
@@ -28,7 +28,7 @@ bench = []
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "terax_lib"
+name = "maurf_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -47,7 +47,7 @@ getrandom = "0.4"
 percent-encoding = "2"
 http-range = "0.1"
 memchr = "2"
-terax-control-protocol = { path = "crates/terax-control-protocol" }
+maurf-control-protocol = { path = "crates/maurf-control-protocol" }
 portable-pty = "0.9"
 dirs = "7"
 log = "0.4"
@@ -79,7 +79,7 @@ tempfile = "3"
 which = "8.0.4"
 
 [dev-dependencies]
-terax-cli = { path = "crates/terax-cli" }
+maurf-cli = { path = "crates/maurf-cli" }
 proptest = "1"
 tokio = { version = "1", features = ["macros", "rt", "test-util", "time"] }
 tempfile = "3"

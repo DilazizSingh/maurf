@@ -1,7 +1,7 @@
 import type { TerminalRendererSetting } from "@/modules/settings/store";
 import type { TerminalBackendKind } from "./contracts";
 
-const STORAGE_KEY = "terax.experimental.terminal-backend";
+const STORAGE_KEY = "maurf.experimental.terminal-backend";
 const DEFAULT_BACKEND: TerminalBackendKind = "ghostty-webgpu";
 export type Platform = "windows" | "linux" | "mac" | "other";
 

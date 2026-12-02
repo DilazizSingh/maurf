@@ -1,5 +1,6 @@
 pub mod branch;
 pub mod checkpoint;
+pub mod clone;
 pub mod commands;
 pub mod commands_review;
 pub mod diff;

@@ -48,6 +48,8 @@ type Props = {
   onSplitDown: () => void;
   /** Rendered under both regions (block shell input, AI composer). */
   footer: ReactNode;
+  /** Shown in the editor area while no document tab is open. */
+  welcome: ReactNode;
   compact: boolean;
 };
 
@@ -67,6 +69,7 @@ export function CenterArea({
   onSplitRight,
   onSplitDown,
   footer,
+  welcome,
   compact,
 }: Props) {
   const {
@@ -142,6 +145,7 @@ export function CenterArea({
                   tabs={tabs}
                   activeId={docId ?? -1}
                 />
+                {docTabs.length === 0 ? welcome : null}
               </div>
             </div>
           </section>

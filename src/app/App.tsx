@@ -142,7 +142,11 @@ import {
   TOGGLE_BLOCK_INPUT_EVENT,
   WorkspaceInputBar,
 } from "./components/WorkspaceInputBar";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { CenterArea } from "./components/CenterArea";
+import { CloneDialog } from "./components/CloneDialog";
+import { WelcomeScreen } from "./components/WelcomeScreen";
+import { pushRecentFolder, readRecentFolders } from "./lib/recentFolders";
 import {
   AGENT_PANEL_MAX_WIDTH,
   AGENT_PANEL_MIN_WIDTH,
@@ -698,6 +702,7 @@ export default function App() {
     [newTab],
   );
 
+
   const handleOpenFile = useCallback(
     (path: string, pin?: boolean, fragment?: string) => {
       // Markdown opens in its rendered view by default; a per-tab toggle flips
@@ -710,6 +715,34 @@ export default function App() {
     },
     [openFileTab, newMarkdownTab],
   );
+
+  // Welcome screen, menus and palette: open a folder (a terminal there drives
+  // the explorer, as "Open in Terminal" always has), a single file, or a clone.
+  const [recentFolders, setRecentFolders] = useState(readRecentFolders);
+  const [cloneOpen, setCloneOpen] = useState(false);
+  const openFolderPath = useCallback(
+    (path: string) => {
+      cdInNewTab(path);
+      setRecentFolders((list) => pushRecentFolder(list, path));
+      openSidebarView("explorer");
+    },
+    [cdInNewTab, openSidebarView],
+  );
+  const pickFolder = useCallback(async () => {
+    const picked = await openDialog({
+      directory: true,
+      defaultPath: explorerRoot ?? home ?? undefined,
+    });
+    if (typeof picked === "string") openFolderPath(picked);
+  }, [explorerRoot, home, openFolderPath]);
+  const pickFile = useCallback(async () => {
+    const picked = await openDialog({
+      directory: false,
+      multiple: false,
+      defaultPath: explorerRoot ?? home ?? undefined,
+    });
+    if (typeof picked === "string") handleOpenFile(picked, true);
+  }, [explorerRoot, home, handleOpenFile]);
 
   const openLaunchFiles = useCallback(
     (paths: string[]) => {
@@ -977,6 +1010,8 @@ export default function App() {
       "view.zoomOut": zoomOut,
       "view.zoomReset": zoomReset,
       "view.zenMode": () => setZenMode((v) => !v),
+      "workspace.openFolder": () => void pickFolder(),
+      "workspace.openFile": () => void pickFile(),
       "editor.undo": () => editorRefs.current.get(activeId)?.undo(),
       "editor.redo": () => editorRefs.current.get(activeId)?.redo(),
       "editor.save": () => {
@@ -1305,6 +1340,9 @@ export default function App() {
             toggleAi: togglePanelAndFocus,
             askAiSelection: askFromSelection,
             openSettings: () => void openSettingsWindow(),
+            openFolder: () => void pickFolder(),
+            openFile: () => void pickFile(),
+            cloneRepository: () => setCloneOpen(true),
             openKeyboardShortcuts: () => void openSettingsWindow("shortcuts"),
             spaces: useSpaces.getState().spaces,
             activeSpaceId,
@@ -1624,6 +1662,24 @@ export default function App() {
                     }}
                     onSplitRight={() => splitActivePaneInActiveTab("row")}
                     onSplitDown={() => splitActivePaneInActiveTab("col")}
+                    welcome={
+                      <WelcomeScreen
+                        onOpenFolder={() => void pickFolder()}
+                        onOpenFile={() => void pickFile()}
+                        onClone={() => setCloneOpen(true)}
+                        recent={[
+                          ...new Set([
+                            ...recentFolders,
+                            ...useSpaces
+                              .getState()
+                              .spaces.map((sp) => sp.root)
+                              .filter((r): r is string => !!r),
+                          ]),
+                        ].slice(0, 8)}
+                        onOpenRecent={openFolderPath}
+                        home={home}
+                      />
+                    }
                     footer={
                       <WorkspaceInputBar
                         isBlockTab={isBlockTab}
@@ -1735,6 +1791,13 @@ export default function App() {
             onOpenChange={setNewEditorOpen}
             rootPath={explorerRoot ?? home}
             onCreated={(path) => openFileTab(path)}
+          />
+
+          <CloneDialog
+            open={cloneOpen}
+            onOpenChange={setCloneOpen}
+            defaultParent={home}
+            onCloned={openFolderPath}
           />
 
           <UpdaterDialog />

@@ -33,6 +33,8 @@ export const MAC_DEFAULTS: Readonly<Record<ShortcutId, readonly KeyBinding[]>> =
     "commandPalette.files": [{ meta: true, key: "p" }],
     "commandPalette.content": [{ shift: true, meta: true, key: "h" }],
     "settings.open": [{ meta: true, key: "," }],
+    "workspace.openFolder": [{ alt: true, meta: true, key: "o" }],
+    "workspace.openFile": [{ meta: true, key: "o" }],
     "tab.new": [{ meta: true, key: "t" }],
     "tab.newBlock": [{ shift: true, meta: true, key: "t" }],
     "tab.newPrivate": [{ meta: true, key: "r" }],
@@ -98,6 +100,9 @@ export const WIN_LINUX_DEFAULTS: Readonly<
   "commandPalette.files": [{ ...CS, key: "o" }],
   "commandPalette.content": [{ ...CS, key: "h" }],
   "settings.open": [{ ctrl: true, key: "," }],
+  // Unbound: every free Ctrl+Shift letter is an editor chord (rebindable).
+  "workspace.openFolder": [],
+  "workspace.openFile": [],
   "tab.new": [{ ...CS, key: "t" }],
   "tab.newBlock": [{ ...CS, key: "q" }],
   "tab.newPrivate": [{ ...CS, key: "r" }],

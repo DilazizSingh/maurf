@@ -47,6 +47,8 @@ export type ShortcutId =
   | "ai.askSelection"
   | "agent.focusAttention"
   | "settings.open"
+  | "workspace.openFolder"
+  | "workspace.openFile"
   | "sidebar.toggle"
   | "editor.undo"
   | "editor.redo"
@@ -295,6 +297,16 @@ const SHORTCUT_META: Omit<Shortcut, "defaultBindings">[] = [
     id: "view.zoomReset",
     label: "Reset zoom",
     group: "View",
+  },
+  {
+    id: "workspace.openFolder",
+    label: "Open folder",
+    group: "General",
+  },
+  {
+    id: "workspace.openFile",
+    label: "Open file",
+    group: "General",
   },
   {
     id: "view.zenMode",

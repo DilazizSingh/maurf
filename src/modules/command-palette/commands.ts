@@ -4,8 +4,11 @@ import { leafIds } from "@/modules/terminal";
 import {
   Cancel01Icon,
   DashboardSquare01Icon,
+  File01Icon,
   FileEditIcon,
   FileSearchIcon,
+  FolderOpenIcon,
+  GitBranchIcon,
   Globe02Icon,
   IncognitoIcon,
   KeyboardIcon,
@@ -56,6 +59,9 @@ export type CommandPaletteActionContext = {
   toggleAi: () => void;
   askAiSelection: () => void;
   openSettings: () => void;
+  openFolder: () => void;
+  openFile: () => void;
+  cloneRepository: () => void;
   openKeyboardShortcuts: () => void;
   spaces: { id: string; name: string }[];
   activeSpaceId: string | null;
@@ -93,6 +99,32 @@ export function createCommandItems(
       icon: Settings01Icon,
       shortcutId: "settings.open",
       run: ctx.openSettings,
+    },
+    {
+      id: "workspace.openFolder",
+      title: "Open folder...",
+      group: "General",
+      keywords: ["folder", "project", "workspace", "directory"],
+      icon: FolderOpenIcon,
+      shortcutId: "workspace.openFolder",
+      run: ctx.openFolder,
+    },
+    {
+      id: "workspace.openFile",
+      title: "Open file...",
+      group: "General",
+      keywords: ["file", "open"],
+      icon: File01Icon,
+      shortcutId: "workspace.openFile",
+      run: ctx.openFile,
+    },
+    {
+      id: "workspace.clone",
+      title: "Clone repository...",
+      group: "General",
+      keywords: ["git", "clone", "repository", "github", "url"],
+      icon: GitBranchIcon,
+      run: ctx.cloneRepository,
     },
     {
       id: "theme.pick",

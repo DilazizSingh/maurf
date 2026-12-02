@@ -60,6 +60,8 @@ explorer.toggleHidden: Shift+Cmd+.
 view.zoomIn: Cmd+=, Shift+Cmd++
 view.zoomOut: Cmd+-, Shift+Cmd+_
 view.zoomReset: Cmd+0
+workspace.openFolder: Alt+Cmd+o
+workspace.openFile: Cmd+o
 view.zenMode: Shift+Cmd+'
 editor.undo: Cmd+z
 editor.redo: Cmd+y, Shift+Cmd+z
@@ -203,7 +205,13 @@ describe("Windows and Linux defaults", () => {
     "editor.redo",
   ]);
   /** Deliberately unbound: Ctrl+K is readline's kill-line. */
-  const UNBOUND: ReadonlySet<ShortcutId> = new Set(["terminal.clear"]);
+  const UNBOUND: ReadonlySet<ShortcutId> = new Set([
+    "terminal.clear",
+    // Every free Ctrl+Shift letter is a CodeMirror chord; reachable from
+    // the welcome screen, menus and palette, and rebindable.
+    "workspace.openFolder",
+    "workspace.openFile",
+  ]);
 
   it("covers every shortcut", () => {
     expect(Object.keys(table).sort()).toEqual([...ids].sort());

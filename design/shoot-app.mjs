@@ -8,6 +8,14 @@ const b = await chromium.launch({ executablePath: `${homedir()}/.cache/ms-playwr
 const p = await b.newPage({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1, colorScheme: scheme || "dark" });
 const errs = [], calls = new Set();
 p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); if (m.text().startsWith("IPC ")) calls.add(m.text()); });
+// Serve real repo files to the editor: /home/dev/code/maurf/<rel> -> <repo>/<rel>.
+const repo = new URL("..", import.meta.url).pathname;
+await p.exposeFunction("__readRepoFile", async (path) => {
+  const { readFile } = await import("node:fs/promises");
+  const rel = path.replace(/^.*\/code\/maurf\//, "");
+  return readFile(repo + rel, "utf8").catch(() => "");
+});
+if (process.env.FAKE_KEY) await p.addInitScript(() => { window.__FAKE_KEY = true; });
 await p.addInitScript(() => {
   let cb = 0; const cbs = {};
   window.__TAURI_INTERNALS__ = {
@@ -17,6 +25,7 @@ await p.addInitScript(() => {
     convertFileSrc: (p) => p,
     invoke: async (cmd, args) => {
       console.log("IPC " + cmd);
+      if (cmd === "secrets_get_all" && window.__FAKE_KEY) return (args?.accounts ?? []).map(() => "sk-preview");
       if (cmd === "plugin:event|listen") return 1;
       if (cmd.startsWith("plugin:store|")) return cmd.endsWith("|get") ? [null, false] : cmd.endsWith("|load") ? 1 : /(entries|keys|values)$/.test(cmd) ? [] : null;
       if (cmd === "plugin:os|platform") return "linux";
@@ -30,6 +39,10 @@ await p.addInitScript(() => {
       if (/(entries|keys|get_all|files|list|_ls|read_dir)$/.test(cmd)) return [];
       if (cmd === "pty_stream_open") return new Promise(() => {});
       if (cmd === "pty_shell_name") return "zsh";
+      if (cmd === "fs_read_file") {
+        const content = await window.__readRepoFile(String(args?.path ?? ""));
+        return { kind: "text", content, size: content.length, mtime: 0 };
+      }
       if (cmd === "plugin:app|version") return "0.9.0";
       return null;
     },
@@ -37,7 +50,12 @@ await p.addInitScript(() => {
   window.__TAURI_OS_PLUGIN_INTERNALS__ = { platform: "linux", os_type: "linux", family: "unix", version: "", arch: "x86_64", exe_extension: "", eol: "\n" };
 });
 await p.goto(url, { waitUntil: "networkidle", timeout: 30000 }).catch((e) => errs.push("goto: " + e.message));
-await p.waitForTimeout(3000);
+await p.waitForTimeout(2500);
+for (const name of (process.env.CLICK ?? "").split(",").filter(Boolean)) {
+  const target = name.startsWith("label:") ? p.getByLabel(name.slice(6), { exact: true }) : p.getByText(name, { exact: true });
+  await target.first().click().catch((e) => errs.push("click: " + e.message));
+  await p.waitForTimeout(1200);
+}
 await p.screenshot({ path: out });
 console.log("ERRORS", JSON.stringify([...new Set(errs)].slice(0, 8), null, 1));
 console.log("CALLS", [...calls].join(", ").slice(0, 1500));

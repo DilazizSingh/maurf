@@ -1,14 +1,19 @@
-import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { WindowControls } from "@/components/WindowControls";
 import { IS_MAC, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
+import { cn } from "@/lib/utils";
 import { NotificationBell } from "@/modules/agents";
-import type { AgentLaunchRequest } from "@/modules/agents/lib/launcher";
-import type { Tab } from "@/modules/tabs";
-import { TabBar } from "@/modules/tabs";
+import { useShortcutLabel } from "@/modules/shortcuts";
 import {
-  CommandIcon,
+  LayoutBottomIcon,
+  Search01Icon,
   Settings01Icon,
   SidebarLeftIcon,
+  SidebarRightIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -24,30 +29,15 @@ import {
   type SearchTarget,
 } from "./SearchInline";
 
+type IconData = Parameters<typeof HugeiconsIcon>[0]["icon"];
+
 type Props = {
-  tabs: Tab[];
-  activeId: number;
-  onSelect: (id: number) => void;
-  onNew: () => void;
-  onNewBlock: () => void;
-  onNewPrivate: () => void;
-  onNewPreview: () => void;
-  onNewEditor: () => void;
-  onNewGitGraph: () => void;
-  onLaunchAgents: (request: AgentLaunchRequest) => void;
-  onClose: (id: number) => void;
-  /** Chrome-style: close every tab to the right of the given tab. */
-  onCloseTabsToRight: (id: number) => void;
-  /** Chrome-style: close every tab except the given tab. */
-  onCloseOtherTabs: (id: number) => void;
-  /** Promote a preview (transient) tab to persistent. */
-  onPin: (id: number) => void;
-  /** Set a terminal tab's custom label; empty string resets to default. */
-  onRename: (id: number, title: string) => void;
-  /** Move a dragged tab to a new position (insertion gap index). */
-  onReorder: (fromId: number, toGapIndex: number) => void;
-  onOverrideLanguage?: (id: number, lang: string | null) => void;
   onToggleSidebar: () => void;
+  sidebarOpen: boolean;
+  onTogglePanel: () => void;
+  panelOpen: boolean;
+  onToggleAgentPanel: () => void;
+  agentPanelOpen: boolean;
   onOpenCommandPalette: () => void;
   onActivateAgent: (tabId: number, leafId: number) => void;
   onActivateLocalAgent: () => void;
@@ -59,25 +49,18 @@ type Props = {
 
 const COMPACT_WIDTH = 720;
 
+/**
+ * Title bar: space switcher, command center, find-in-tab, agent
+ * notifications, layout toggles and settings. Tabs live in the editor area
+ * and the terminal panel.
+ */
 export function Header({
-  tabs,
-  activeId,
-  onSelect,
-  onNew,
-  onNewBlock,
-  onNewPrivate,
-  onNewPreview,
-  onNewEditor,
-  onNewGitGraph,
-  onLaunchAgents,
-  onClose,
-  onCloseTabsToRight,
-  onCloseOtherTabs,
-  onPin,
-  onRename,
-  onReorder,
-  onOverrideLanguage,
   onToggleSidebar,
+  sidebarOpen,
+  onTogglePanel,
+  panelOpen,
+  onToggleAgentPanel,
+  agentPanelOpen,
   onOpenCommandPalette,
   onActivateAgent,
   onActivateLocalAgent,
@@ -88,6 +71,7 @@ export function Header({
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
+  const paletteKeys = useShortcutLabel("commandPalette.open");
 
   useEffect(() => {
     const el = rootRef.current;
@@ -100,110 +84,74 @@ export function Header({
     return () => ro.disconnect();
   }, []);
 
-  const settingsButton = (
-    <Button
-      variant="ghost"
-      size="icon"
-      className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-      onClick={onOpenSettings}
-      title="Settings"
-    >
-      <HugeiconsIcon icon={Settings01Icon} size={15} strokeWidth={1.75} />
-    </Button>
-  );
-
   return (
     <div
       ref={rootRef}
       data-tauri-drag-region
-      className={`flex h-10 shrink-0 items-center gap-2 select-none ${
-        IS_MAC ? "pr-2 pl-20" : "pr-0 pl-2"
-      }`}
+      className={cn(
+        "relative flex h-10 shrink-0 items-center gap-1 select-none",
+        IS_MAC ? "pr-2 pl-20" : "pr-0 pl-2",
+      )}
+      onContextMenu={(e) => {
+        // Empty chrome falls through to WebKit Reload, which reloads the
+        // webview and pty_close_all's every shell (#1242).
+        e.preventDefault();
+      }}
     >
-      <div className="flex shrink-0 items-center gap-0.5">
-        <Button
-          onClick={onToggleSidebar}
-          title="Toggle sidebar"
-          variant="ghost"
-          size="icon-sm"
-          className="shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <HugeiconsIcon icon={SidebarLeftIcon} size={18} strokeWidth={1.75} />
-        </Button>
+      {spaceSwitcher}
+      <div data-tauri-drag-region className="h-full min-w-2 flex-1" />
 
-        <Button
-          size="icon-sm"
-          variant="ghost"
+      {compact ? null : (
+        <button
+          type="button"
           onClick={onOpenCommandPalette}
-          title="Command palette"
-          className="shrink-0 gap-1.5 rounded-md px-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+          aria-label="Open command palette"
+          className="absolute top-1.5 left-1/2 flex h-7 w-[min(30rem,40vw)] -translate-x-1/2 cursor-pointer items-center gap-2 rounded-md border border-border/70 bg-foreground/[0.035] pr-1.5 pl-2.5 text-xs text-subtle-foreground outline-none transition-colors duration-[var(--dur-fast)] hover:border-border hover:bg-foreground/[0.06] hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <HugeiconsIcon icon={CommandIcon} size={14} strokeWidth={1.75} />
-        </Button>
-
-        {!IS_MAC && (
-          <NotificationBell
-            onActivate={onActivateAgent}
-            onActivateLocal={onActivateLocalAgent}
-          />
-        )}
-      </div>
-
-      {!IS_MAC && (
-        <span className="mx-1.5 h-4 w-px shrink-0 rounded-full bg-border" />
+          <HugeiconsIcon icon={Search01Icon} size={14} strokeWidth={1.75} />
+          <span className="flex-1 truncate text-left">
+            Search files, commands and agents
+          </span>
+          {paletteKeys ? (
+            <kbd className="rounded border border-border bg-raised px-1.5 font-sans text-2xs text-muted-foreground">
+              {paletteKeys}
+            </kbd>
+          ) : null}
+        </button>
       )}
 
-      {IS_MAC && (
-        <span className="mr-1.5 h-4 w-px shrink-0 rounded-full bg-border" />
-      )}
+      {/* Find-in-tab stays an icon until used; the command center is the main search. */}
+      <SearchInline ref={searchRef} target={searchTarget} compact />
 
-      <div
-        className="flex min-w-0 flex-1 items-center gap-2"
-        data-tauri-drag-region
-        onContextMenu={(e) => {
-          // Empty chrome falls through to WebKit Reload, which reloads the
-          // webview and pty_close_all's every shell (#1242). Per-tab menus
-          // still open: Radix handles the trigger before this bubbles.
-          e.preventDefault();
-        }}
-      >
-        {spaceSwitcher}
-        <TabBar
-          tabs={tabs}
-          activeId={activeId}
-          onSelect={onSelect}
-          onNew={onNew}
-          onNewBlock={onNewBlock}
-          onNewPrivate={onNewPrivate}
-          onNewPreview={onNewPreview}
-          onNewEditor={onNewEditor}
-          onNewGitGraph={onNewGitGraph}
-          onLaunchAgents={onLaunchAgents}
-          onClose={onClose}
-          onCloseTabsToRight={onCloseTabsToRight}
-          onCloseOtherTabs={onCloseOtherTabs}
-          onPin={onPin}
-          onRename={onRename}
-          onReorder={onReorder}
-          onOverrideLanguage={onOverrideLanguage}
-          compact={compact}
-        />
-        <div data-tauri-drag-region className="h-full min-w-2 flex-1" />
-      </div>
-
-      <SearchInline ref={searchRef} target={searchTarget} compact={compact} />
-
-      {IS_MAC && (
-        <>
-          <NotificationBell
-            onActivate={onActivateAgent}
-            onActivateLocal={onActivateLocalAgent}
-          />
-          {settingsButton}
-        </>
-      )}
-
-      {!IS_MAC && settingsButton}
+      <NotificationBell
+        onActivate={onActivateAgent}
+        onActivateLocal={onActivateLocalAgent}
+      />
+      <span className="mx-1 h-4 w-px shrink-0 bg-border" />
+      <ChromeButton
+        label="Toggle sidebar"
+        icon={SidebarLeftIcon}
+        pressed={sidebarOpen}
+        onClick={onToggleSidebar}
+      />
+      <ChromeButton
+        label="Toggle panel"
+        icon={LayoutBottomIcon}
+        pressed={panelOpen}
+        onClick={onTogglePanel}
+      />
+      <ChromeButton
+        label="Toggle agent panel"
+        icon={SidebarRightIcon}
+        pressed={agentPanelOpen}
+        onClick={onToggleAgentPanel}
+      />
+      <span className="mx-1 h-4 w-px shrink-0 bg-border" />
+      <ChromeButton
+        label="Settings"
+        icon={Settings01Icon}
+        onClick={onOpenSettings}
+      />
 
       {USE_CUSTOM_WINDOW_CONTROLS && (
         <>
@@ -212,5 +160,39 @@ export function Header({
         </>
       )}
     </div>
+  );
+}
+
+function ChromeButton({
+  label,
+  icon,
+  pressed,
+  onClick,
+}: {
+  label: string;
+  icon: IconData;
+  pressed?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          aria-pressed={pressed}
+          onClick={onClick}
+          className={cn(
+            "grid size-7 shrink-0 cursor-pointer place-items-center rounded-md outline-none transition-colors duration-[var(--dur-fast)] focus-visible:ring-2 focus-visible:ring-ring",
+            pressed
+              ? "bg-accent text-foreground"
+              : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          )}
+        >
+          <HugeiconsIcon icon={icon} size={16} strokeWidth={1.75} />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
   );
 }

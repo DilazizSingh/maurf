@@ -1,5 +1,6 @@
 export {
   AgentRunBridge,
+  AiAgentDock,
   AiInputBarConnect,
   AiMiniWindow,
   SelectionAskAi,

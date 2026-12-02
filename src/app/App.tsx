@@ -11,7 +11,7 @@ import { IS_MAC } from "@/lib/platform";
 import { quoteShellArg } from "@/lib/shellQuote";
 import { usePresence } from "@/lib/usePresence";
 import { useZoom } from "@/lib/useZoom";
-import { isMarkdownPath } from "@/lib/utils";
+import { cn, isMarkdownPath } from "@/lib/utils";
 import {
   type AgentLaunchRequest,
   AgentNotificationsBridge,
@@ -21,6 +21,7 @@ import {
 } from "@/modules/agents";
 import {
   AgentRunBridge,
+  AiAgentDock,
   AiMiniWindow,
   LocalAgentNotificationsBridge,
   SelectionAskAi,
@@ -67,7 +68,7 @@ import {
 import {
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
-  SidebarRail,
+  ActivityBar,
   useSidebarPanel,
 } from "@/modules/sidebar";
 import {
@@ -141,7 +142,13 @@ import {
   TOGGLE_BLOCK_INPUT_EVENT,
   WorkspaceInputBar,
 } from "./components/WorkspaceInputBar";
-import { WorkspaceSurface } from "./components/WorkspaceSurface";
+import { CenterArea } from "./components/CenterArea";
+import {
+  AGENT_PANEL_MAX_WIDTH,
+  AGENT_PANEL_MIN_WIDTH,
+  useAgentDock,
+} from "./hooks/useAgentDock";
+import { useWorkbenchRegions } from "./hooks/useWorkbenchRegions";
 import { useAppCloseGuard } from "./hooks/useAppCloseGuard";
 import {
   hasOpenPathTab,
@@ -336,7 +343,6 @@ export default function App() {
     sidebarView,
     sidebarCollapsed,
     initialSidebarCollapsed,
-    persistSidebarView,
     persistSidebarCollapsed,
     toggleSidebar,
     cycleSidebarView,
@@ -369,6 +375,11 @@ export default function App() {
   const { hasComposer, keysLoaded } = useAiBootstrap();
 
   const activeTab = tabs.find((t) => t.id === activeId);
+  const regions = useWorkbenchRegions(spaceTabs, activeId);
+  // The docked agent panel and the floating window show the same chat; only
+  // one is on screen at a time.
+  const agentDockOpen = hasComposer && panelOpen && !miniOpen;
+  const agentDock = useAgentDock(agentDockOpen);
   const isTerminalTab = activeTab?.kind === "terminal";
   const isBlockTab = activeTerminalTab?.blocks === true;
   const isEditorTab = activeTab?.kind === "editor";
@@ -1462,23 +1473,12 @@ export default function App() {
         <div className="relative flex h-screen flex-col overflow-hidden bg-frame text-foreground">
           {!zenMode && (
             <Header
-              tabs={spaceTabs}
-              activeId={activeId}
-              onSelect={setActiveId}
-              onNew={openNewTab}
-              onNewBlock={openNewBlockTab}
-              onNewPrivate={openNewPrivateTab}
-              onNewPreview={() => openPreviewTab("")}
-              onNewEditor={() => setNewEditorOpen(true)}
-              onNewGitGraph={openGitGraphFromContext}
-              onLaunchAgents={launchAgentGroup}
-              onClose={handleClose}
-              onCloseTabsToRight={handleCloseTabsToRight}
-              onCloseOtherTabs={handleCloseOtherTabs}
-              onPin={pinTab}
-              onRename={handleRenameTab}
-              onReorder={reorderTabByGap}
               onToggleSidebar={toggleSidebar}
+              sidebarOpen={!sidebarCollapsed}
+              onTogglePanel={regions.togglePanel}
+              panelOpen={!regions.panelHidden}
+              onToggleAgentPanel={togglePanelAndFocus}
+              agentPanelOpen={agentDockOpen}
               onOpenCommandPalette={() => openCommandPalette("commands")}
               onActivateAgent={onActivateAgent}
               onActivateLocalAgent={onActivateLocalAgent}
@@ -1486,17 +1486,31 @@ export default function App() {
               spaceSwitcher={spaceSwitcher}
               searchTarget={searchTarget}
               searchRef={searchInlineRef}
-              onOverrideLanguage={setOverrideLanguage}
             />
           )}
 
-          <main className="zoom-content flex min-h-0 flex-1 flex-col">
+          <main className="zoom-content flex min-h-0 flex-1">
+            <ActivityBar
+              activeView={sidebarView}
+              sidebarCollapsed={sidebarCollapsed}
+              onSelectView={cycleSidebarView}
+              onSearchFiles={() => {
+                openSidebarView("explorer");
+                requestAnimationFrame(() => explorerRef.current?.focusSearch());
+              }}
+              onOpenGitGraph={openGitGraphFromContext}
+              agentPanelOpen={agentDockOpen}
+              onToggleAgents={togglePanelAndFocus}
+              onOpenSettings={() => void openSettingsWindow()}
+              changedCount={sourceControl.changedCount}
+            />
             <ResizablePanelGroup
               orientation="horizontal"
               className="min-h-0 flex-1"
               onLayoutChanged={(_, { isUserInteraction }) => {
                 const width = sidebarRef.current?.getSize().inPixels ?? 0;
                 persistSidebarWidth(width, isUserInteraction);
+                agentDock.persistWidth(isUserInteraction);
               }}
             >
               <ResizablePanel
@@ -1515,7 +1529,7 @@ export default function App() {
                   persistSidebarCollapsed(size.inPixels <= 0);
                 }}
               >
-                <div className="h-full min-h-0 pl-2 pr-0.5">
+                <div className="h-full min-h-0 pr-0.5">
                   <div className="maurf-pane flex h-full min-h-0 flex-col">
                     <div
                       key={sidebarView}
@@ -1557,57 +1571,98 @@ export default function App() {
                         />
                       )}
                     </div>
-                    <SidebarRail
-                      activeView={sidebarView}
-                      onSelectView={persistSidebarView}
-                      changedCount={sourceControl.changedCount}
-                    />
+
                   </div>
                 </div>
               </ResizablePanel>
               <ResizableHandle className="w-1 rounded-full bg-transparent transition-colors duration-[var(--dur-fast)] after:w-4 hover:bg-border" />
               <ResizablePanel id="workspace" defaultSize="78%" minSize="30%">
-                <div className="h-full min-h-0 pl-0.5 pr-2">
-                  <div className="maurf-pane flex h-full min-h-0 flex-col">
-                    <div className="relative min-h-0 flex-1">
-                      <WorkspaceSurface
-                        tabs={tabs}
-                        activeId={activeId}
-                        activeTab={activeTab}
-                        registerTerminalHandle={registerTerminalHandle}
-                        onSearchReady={handleSearchReady}
-                        onCwd={handleTerminalCwd}
-                        onExit={handleLeafExit}
-                        onFocusLeaf={handleFocusLeaf}
-                        registerEditorHandle={registerEditorHandle}
-                        onEditorDirtyChange={handleEditorDirty}
-                        onEditorCloseTab={disposeTab}
-                        registerPreviewHandle={registerPreviewHandle}
-                        onPreviewUrlChange={handlePreviewUrl}
-                        onAiDiffAccept={(id) => respondToApproval(id, true)}
-                        onAiDiffReject={(id) => respondToApproval(id, false)}
-                        onOpenCommitFile={openCommitFileDiffTab}
-                        onGitHistorySearchHandle={setGitHistoryHandle}
-                        onSetMarkdownView={setMarkdownView}
-                        onOpenFile={handleOpenFile}
-                        pendingMarkdownFragment={pendingMarkdownFragment}
-                        onConsumePendingMarkdownFragment={consumePendingMarkdownFragment}
+                <div
+                  className={cn(
+                    "h-full min-h-0 pl-0.5",
+                    agentDockOpen ? "pr-0.5" : "pr-2",
+                  )}
+                >
+                  <CenterArea
+                    tabs={tabs}
+                    spaceTabs={spaceTabs}
+                    activeId={activeId}
+                    regions={regions}
+                    onSelect={setActiveId}
+                    compact={false}
+                    tabBar={{
+                      onNew: openNewTab,
+                      onNewBlock: openNewBlockTab,
+                      onNewPrivate: openNewPrivateTab,
+                      onNewPreview: () => openPreviewTab(""),
+                      onNewEditor: () => setNewEditorOpen(true),
+                      onNewGitGraph: openGitGraphFromContext,
+                      onLaunchAgents: launchAgentGroup,
+                      onClose: handleClose,
+                      onCloseTabsToRight: handleCloseTabsToRight,
+                      onCloseOtherTabs: handleCloseOtherTabs,
+                      onPin: pinTab,
+                      onRename: handleRenameTab,
+                      onReorder: reorderTabByGap,
+                      onOverrideLanguage: setOverrideLanguage,
+                    }}
+                    surface={{
+                      registerTerminalHandle,
+                      onSearchReady: handleSearchReady,
+                      onCwd: handleTerminalCwd,
+                      onExit: handleLeafExit,
+                      onFocusLeaf: handleFocusLeaf,
+                      registerEditorHandle,
+                      onEditorDirtyChange: handleEditorDirty,
+                      onEditorCloseTab: disposeTab,
+                      registerPreviewHandle,
+                      onPreviewUrlChange: handlePreviewUrl,
+                      onAiDiffAccept: (id) => respondToApproval(id, true),
+                      onAiDiffReject: (id) => respondToApproval(id, false),
+                      onOpenCommitFile: openCommitFileDiffTab,
+                      onGitHistorySearchHandle: setGitHistoryHandle,
+                      onSetMarkdownView: setMarkdownView,
+                      onOpenFile: handleOpenFile,
+                      pendingMarkdownFragment,
+                      onConsumePendingMarkdownFragment:
+                        consumePendingMarkdownFragment,
+                    }}
+                    onSplitRight={() => splitActivePaneInActiveTab("row")}
+                    onSplitDown={() => splitActivePaneInActiveTab("col")}
+                    footer={
+                      <WorkspaceInputBar
+                        isBlockTab={isBlockTab}
+                        isTerminalTab={isTerminalTab}
+                        activeLeafId={activeLeafId}
+                        cwd={activeCwd}
+                        home={home}
+                        hasComposer={hasComposer}
+                        panelOpen={panelOpen}
+                        keysLoaded={keysLoaded}
+                        onConnect={() => void openSettingsWindow("models")}
                       />
-                    </div>
-
-                    <WorkspaceInputBar
-                      isBlockTab={isBlockTab}
-                      isTerminalTab={isTerminalTab}
-                      activeLeafId={activeLeafId}
-                      cwd={activeCwd}
-                      home={home}
-                      hasComposer={hasComposer}
-                      panelOpen={panelOpen}
-                      keysLoaded={keysLoaded}
-                      onConnect={() => void openSettingsWindow("models")}
-                    />
-                  </div>
+                    }
+                  />
                 </div>
+              </ResizablePanel>
+              <ResizableHandle
+                disabled={!agentDockOpen}
+                className="w-1 rounded-full bg-transparent transition-colors duration-[var(--dur-fast)] after:w-4 hover:bg-border"
+              />
+              <ResizablePanel
+                id="agent"
+                panelRef={agentDock.dockRef}
+                defaultSize={agentDock.defaultSize}
+                minSize={`${AGENT_PANEL_MIN_WIDTH}px`}
+                maxSize={`${AGENT_PANEL_MAX_WIDTH}px`}
+                collapsible
+                collapsedSize={0}
+              >
+                <aside aria-label="Agent panel" className="h-full min-h-0 pr-2">
+                  <div className="maurf-pane h-full min-h-0">
+                    {agentDockOpen ? <AiAgentDock /> : null}
+                  </div>
+                </aside>
               </ResizablePanel>
             </ResizablePanelGroup>
           </main>

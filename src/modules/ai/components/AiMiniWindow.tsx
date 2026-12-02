@@ -21,9 +21,11 @@ import {
   Add01Icon,
   AlertCircleIcon,
   ArrowDown01Icon,
+  ArrowUpRight01Icon,
   Cancel01Icon,
   Delete02Icon,
   FilterIcon,
+  SidebarRightIcon,
   TerminalIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -129,6 +131,38 @@ export function AiMiniWindow({ state }: { state: PresenceState }) {
   );
 }
 
+/**
+ * The same conversation, docked as the workbench's right-hand agent panel.
+ * It shows while the AI panel is open and the floating window is not.
+ */
+export function AiAgentDock() {
+  const sessionId = useChatStore((s) => s.activeSessionId);
+  const closePanel = useChatStore((s) => s.closePanel);
+  const openMini = useChatStore((s) => s.openMini);
+  const noDrag = () => {};
+  return (
+    <div className="no-scrollbar-deep relative flex h-full min-h-0 flex-col text-[12px]">
+      {sessionId ? (
+        <Body
+          docked
+          sessionId={sessionId}
+          onClose={closePanel}
+          onExpand={openMini}
+          onHeaderPointerDown={noDrag}
+        />
+      ) : (
+        <EmptyShell
+          docked
+          onClose={closePanel}
+          onExpand={openMini}
+          onHeaderPointerDown={noDrag}
+        />
+      )}
+      <PlanDiffReview />
+    </div>
+  );
+}
+
 const RESIZE_HANDLE_CLASS: Record<ResizeDir, string> = {
   n: "top-0 left-3 right-3 h-1.5 cursor-ns-resize",
   s: "bottom-0 left-3 right-3 h-1.5 cursor-ns-resize",
@@ -163,7 +197,9 @@ function Body({
   onClose,
   onExpand,
   onHeaderPointerDown,
+  docked = false,
 }: {
+  docked?: boolean;
   sessionId: string;
   onClose: () => void;
   onExpand: () => void;
@@ -180,6 +216,7 @@ function Body({
   return (
     <>
       <Header
+        docked={docked}
         step={step}
         isBusy={isBusy}
         onClose={onClose}
@@ -240,7 +277,9 @@ function EmptyShell({
   onClose,
   onExpand,
   onHeaderPointerDown,
+  docked = false,
 }: {
+  docked?: boolean;
   onClose: () => void;
   onExpand: () => void;
   onHeaderPointerDown: (e: React.PointerEvent) => void;
@@ -248,6 +287,7 @@ function EmptyShell({
   return (
     <>
       <Header
+        docked={docked}
         step={null}
         isBusy={false}
         onClose={onClose}
@@ -265,9 +305,12 @@ function Header({
   step,
   isBusy,
   onClose,
+  onExpand,
   messages,
   onHeaderPointerDown,
+  docked,
 }: {
+  docked: boolean;
   step: string | null;
   isBusy: boolean;
   onClose: () => void;
@@ -281,7 +324,10 @@ function Header({
   return (
     <div
       onPointerDown={onHeaderPointerDown}
-      className="relative flex h-11 shrink-0 cursor-grab items-center justify-between gap-2 border-b border-border/60 px-3 active:cursor-grabbing"
+      className={cn(
+        "relative flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3",
+        !docked && "cursor-grab active:cursor-grabbing",
+      )}
     >
       <div className="flex min-w-0 items-center gap-1.5">
         <AgentSwitcher isMiniWindow />
@@ -301,10 +347,25 @@ function Header({
           type="button"
           size="icon"
           variant="ghost"
+          onClick={onExpand}
+          className="size-5"
+          aria-label={docked ? "Pop out to a floating window" : "Dock to the side"}
+          title={docked ? "Pop out" : "Dock to the side"}
+        >
+          <HugeiconsIcon
+            icon={docked ? ArrowUpRight01Icon : SidebarRightIcon}
+            size={11}
+            strokeWidth={1.75}
+          />
+        </Button>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
           onClick={onClose}
           className="size-5"
           aria-label="Close"
-          title="Close (Esc)"
+          title={docked ? "Close agent panel" : "Close (Esc)"}
         >
           <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={1.75} />
         </Button>

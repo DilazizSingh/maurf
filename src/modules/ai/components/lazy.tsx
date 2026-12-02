@@ -11,6 +11,10 @@ const AiMiniWindowInner = lazy(() =>
   import("./AiMiniWindow").then((m) => ({ default: m.AiMiniWindow })),
 );
 
+const AiAgentDockInner = lazy(() =>
+  import("./AiMiniWindow").then((m) => ({ default: m.AiAgentDock })),
+);
+
 const AiInputBarConnectInner = lazy(() =>
   import("./AiInputBar").then((m) => ({ default: m.AiInputBarConnect })),
 );
@@ -31,6 +35,14 @@ export function AiMiniWindow({ state }: { state: PresenceState }) {
   return (
     <Suspense fallback={null}>
       <AiMiniWindowInner state={state} />
+    </Suspense>
+  );
+}
+
+export function AiAgentDock() {
+  return (
+    <Suspense fallback={null}>
+      <AiAgentDockInner />
     </Suspense>
   );
 }

@@ -1,4 +1,5 @@
 import { isMarkdownPath } from "@/lib/utils";
+import { regionOf } from "./tabRegions";
 import {
   type AgentInstanceCount,
   createAgentPanePlan,
@@ -318,8 +319,13 @@ export function nextActiveInSpace(
   if (!closing) return null;
   const sameSpace = tabs.filter((t) => t.spaceId === closing.spaceId);
   if (sameSpace.length <= 1) return null;
-  const idx = sameSpace.findIndex((t) => t.id === closingId);
-  return (sameSpace[idx - 1] ?? sameSpace[idx + 1]).id;
+  // Stay in the closing tab's region (editor area or terminal panel) if it has
+  // another tab; otherwise hand focus to the other region.
+  const region = regionOf(closing);
+  const sameRegion = sameSpace.filter((t) => regionOf(t) === region);
+  const pool = sameRegion.length > 1 ? sameRegion : sameSpace;
+  const idx = pool.findIndex((t) => t.id === closingId);
+  return (pool[idx - 1] ?? pool[idx + 1]).id;
 }
 
 // Gap index is relative to the space's own strip, including the dragged tab.
@@ -355,7 +361,10 @@ export function planCloseTabsToRight(
 ): CloseTabsPlan {
   const anchor = tabs.find((t) => t.id === anchorId);
   if (!anchor) return { closeIds: [], nextActiveId: activeId };
-  const sameSpace = tabs.filter((t) => t.spaceId === anchor.spaceId);
+  // Scoped to the anchor's tab strip: same space and same region.
+  const sameSpace = tabs.filter(
+    (t) => t.spaceId === anchor.spaceId && regionOf(t) === regionOf(anchor),
+  );
   const idx = sameSpace.findIndex((t) => t.id === anchorId);
   const closeIds = sameSpace.slice(idx + 1).map((t) => t.id);
   if (closeIds.length === 0) return { closeIds, nextActiveId: activeId };
@@ -377,7 +386,10 @@ export function planCloseOtherTabs(
 ): CloseTabsPlan {
   const anchor = tabs.find((t) => t.id === anchorId);
   if (!anchor) return { closeIds: [], nextActiveId: activeId };
-  const sameSpace = tabs.filter((t) => t.spaceId === anchor.spaceId);
+  // Scoped to the anchor's tab strip: same space and same region.
+  const sameSpace = tabs.filter(
+    (t) => t.spaceId === anchor.spaceId && regionOf(t) === regionOf(anchor),
+  );
   const closeIds = sameSpace.filter((t) => t.id !== anchorId).map((t) => t.id);
   if (closeIds.length === 0) return { closeIds, nextActiveId: activeId };
   return {

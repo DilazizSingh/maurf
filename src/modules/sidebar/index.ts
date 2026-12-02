@@ -1,4 +1,4 @@
-export { SidebarRail } from "./SidebarRail";
+export { ActivityBar } from "./ActivityBar";
 export type { SidebarViewId } from "./types";
 export {
   useSidebarPanel,

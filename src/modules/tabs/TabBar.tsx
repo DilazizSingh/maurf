@@ -86,6 +86,8 @@ type Props = {
   onReorder: (fromId: number, toGapIndex: number) => void;
   onOverrideLanguage?: (id: number, lang: string | null) => void;
   compact?: boolean;
+  /** Tabs of the same space shown in the other region's strip. */
+  otherTabCount?: number;
 };
 
 export function TabBar({
@@ -107,6 +109,7 @@ export function TabBar({
   onReorder,
   onOverrideLanguage,
   compact,
+  otherTabCount = 0,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -248,7 +251,8 @@ export function TabBar({
               }
             />
             {tabs.map((t, i) => {
-              const canClose = tabs.length > 1 || canReplaceLastTab(t);
+              const canClose =
+                tabs.length + otherTabCount > 1 || canReplaceLastTab(t);
               const isPreview =
                 (t.kind === "editor" || t.kind === "git-diff") && t.preview;
               const isActive = t.id === activeId;

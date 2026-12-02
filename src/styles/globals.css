@@ -250,6 +250,10 @@ html:not([data-theme]) {
   box-shadow: var(--pane-shadow);
   overflow: hidden;
 }
+/* The region (editor area or terminal panel) the focused tab lives in. */
+.maurf-pane-focused {
+  border-color: color-mix(in oklab, var(--border) 70%, var(--foreground) 30%);
+}
 
 /* Window vibrancy (macOS NSVisualEffectView / Windows Mica). Only the frame
  * goes translucent: panes keep `--background` so terminal and editor text

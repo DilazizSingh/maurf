@@ -5,6 +5,7 @@ import { GitHistoryStack } from "@/modules/git-history";
 import { MarkdownStack } from "@/modules/markdown";
 import { PreviewStack } from "@/modules/preview";
 import type { Tab } from "@/modules/tabs";
+import type { TabRegion } from "@/modules/tabs/lib/tabRegions";
 import { TerminalStack } from "@/modules/terminal";
 
 type TerminalStackProps = ComponentProps<typeof TerminalStack>;
@@ -14,9 +15,11 @@ type AiDiffStackProps = ComponentProps<typeof AiDiffStack>;
 type GitHistoryStackProps = ComponentProps<typeof GitHistoryStack>;
 
 type Props = {
+  /** Which tab strip this surface renders: the editor area or the panel. */
+  region: TabRegion;
   tabs: Tab[];
+  /** The tab this region shows (not necessarily the focused one). */
   activeId: number;
-  activeTab: Tab | undefined;
   registerTerminalHandle: TerminalStackProps["registerHandle"];
   onSearchReady: TerminalStackProps["onSearchReady"];
   onCwd: TerminalStackProps["onCwd"];
@@ -40,17 +43,19 @@ type Props = {
 const LAYER = "absolute inset-0";
 
 /**
- * Stacks every tab-kind surface absolutely on top of each other and toggles
- * visibility off the active tab, so panes keep their mounted state (terminal
- * buffers, editor scroll, ...) when switching tabs.
+ * Stacks every tab-kind surface of one region absolutely on top of each other
+ * and toggles visibility off the region's shown tab, so panes keep their
+ * mounted state (terminal buffers, editor scroll, ...) when switching tabs.
+ * The terminal region never moves between containers, so terminals are
+ * never remounted by layout changes.
  *
  * Layers sit flush inside the workspace pane; only the terminal layer is inset,
  * because the terminal draws glyphs right up to its container edge.
  */
 export function WorkspaceSurface({
+  region,
   tabs,
   activeId,
-  activeTab,
   registerTerminalHandle,
   onSearchReady,
   onCwd,
@@ -70,8 +75,24 @@ export function WorkspaceSurface({
   pendingMarkdownFragment,
   onConsumePendingMarkdownFragment,
 }: Props) {
-  const kind = activeTab?.kind;
-  const isTerminalTab = kind === "terminal";
+  const kind = tabs.find((t) => t.id === activeId)?.kind;
+  if (region === "terminals") {
+    return (
+      <div className="relative h-full min-h-0">
+        <div className={cn(LAYER, "px-3 pt-2 pb-2")}>
+          <TerminalStack
+            tabs={tabs}
+            activeId={activeId}
+            registerHandle={registerTerminalHandle}
+            onSearchReady={onSearchReady}
+            onCwd={onCwd}
+            onExit={onExit}
+            onFocusLeaf={onFocusLeaf}
+          />
+        </div>
+      </div>
+    );
+  }
   const isEditorTab = kind === "editor";
   const isPreviewTab = kind === "preview";
   const isMarkdownTab = kind === "markdown";
@@ -81,24 +102,6 @@ export function WorkspaceSurface({
 
   return (
     <div className="relative h-full min-h-0">
-      <div
-        className={cn(
-          LAYER,
-          "px-3 pt-2 pb-2",
-          !isTerminalTab && "invisible pointer-events-none",
-        )}
-        aria-hidden={!isTerminalTab}
-      >
-        <TerminalStack
-          tabs={tabs}
-          activeId={activeId}
-          registerHandle={registerTerminalHandle}
-          onSearchReady={onSearchReady}
-          onCwd={onCwd}
-          onExit={onExit}
-          onFocusLeaf={onFocusLeaf}
-        />
-      </div>
       <div
         className={cn(LAYER, !isEditorTab && "invisible pointer-events-none")}
         aria-hidden={!isEditorTab}

@@ -11,7 +11,6 @@ import { useShortcutLabel } from "@/modules/shortcuts";
 import {
   LayoutBottomIcon,
   Search01Icon,
-  Settings01Icon,
   SidebarLeftIcon,
   SidebarRightIcon,
 } from "@hugeicons/core-free-icons";
@@ -41,7 +40,6 @@ type Props = {
   onOpenCommandPalette: () => void;
   onActivateAgent: (tabId: number, leafId: number) => void;
   onActivateLocalAgent: () => void;
-  onOpenSettings: () => void;
   spaceSwitcher: ReactNode;
   searchTarget: SearchTarget;
   searchRef: RefObject<SearchInlineHandle | null>;
@@ -64,7 +62,6 @@ export function Header({
   onOpenCommandPalette,
   onActivateAgent,
   onActivateLocalAgent,
-  onOpenSettings,
   spaceSwitcher,
   searchTarget,
   searchRef,
@@ -145,12 +142,6 @@ export function Header({
         icon={SidebarRightIcon}
         pressed={agentPanelOpen}
         onClick={onToggleAgentPanel}
-      />
-      <span className="mx-1 h-4 w-px shrink-0 bg-border" />
-      <ChromeButton
-        label="Settings"
-        icon={Settings01Icon}
-        onClick={onOpenSettings}
       />
 
       {USE_CUSTOM_WINDOW_CONTROLS && (

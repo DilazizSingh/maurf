@@ -53,9 +53,10 @@ function readSidebarView(): SidebarViewId {
 
 function readSidebarCollapsed(): boolean {
   try {
-    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "1";
+    // Closed on first launch; afterwards the user's last choice.
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 

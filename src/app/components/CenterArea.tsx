@@ -186,20 +186,16 @@ export function CenterArea({
                   icon={LayoutBottomIcon}
                   onClick={onSplitDown}
                 />
-                {docTabs.length > 0 ? (
-                  <PanelAction
-                    label={panelMaximized ? "Restore panel" : "Maximize panel"}
-                    icon={panelMaximized ? ArrowShrinkIcon : ArrowExpandIcon}
-                    onClick={toggleMaximizePanel}
-                  />
-                ) : null}
-                {docTabs.length > 0 ? (
-                  <PanelAction
-                    label="Hide panel"
-                    icon={ArrowDown01Icon}
-                    onClick={togglePanel}
-                  />
-                ) : null}
+                <PanelAction
+                  label={panelMaximized ? "Restore panel" : "Maximize panel"}
+                  icon={panelMaximized ? ArrowShrinkIcon : ArrowExpandIcon}
+                  onClick={toggleMaximizePanel}
+                />
+                <PanelAction
+                  label="Hide panel"
+                  icon={ArrowDown01Icon}
+                  onClick={togglePanel}
+                />
               </div>
               <div className="relative min-h-0 flex-1">
                 <WorkspaceSurface

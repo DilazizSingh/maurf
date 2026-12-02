@@ -225,6 +225,17 @@ export function flushPersist(id?: string): void {
   for (const key of Array.from(pendingPersist.keys())) flushPersistEntry(key);
 }
 
+const PANEL_OPEN_KEY = "maurf.aiPanel.open";
+
+/** The AI panel opens on first launch; afterwards it remembers the user's choice. */
+function readPanelOpen(): boolean {
+  try {
+    return localStorage.getItem(PANEL_OPEN_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
 export const useChatStore = create<StoreState>((set, get) => ({
   live: NOOP_LIVE,
   setLive: (live) => set({ live }),
@@ -256,7 +267,7 @@ export const useChatStore = create<StoreState>((set, get) => ({
   closeMini: () => set({ mini: { open: false } }),
   toggleMini: () => set((s) => ({ mini: { open: !s.mini.open } })),
 
-  panelOpen: false,
+  panelOpen: readPanelOpen(),
   openPanel: () => set({ panelOpen: true }),
   closePanel: () => set({ panelOpen: false }),
   togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
@@ -457,3 +468,12 @@ export function getChat(sessionId?: string): Chat<UIMessage> | undefined {
   const id = useChatStore.getState().activeSessionId;
   return id ? chats.get(id) : undefined;
 }
+
+useChatStore.subscribe((state, prev) => {
+  if (state.panelOpen === prev.panelOpen) return;
+  try {
+    localStorage.setItem(PANEL_OPEN_KEY, state.panelOpen ? "1" : "0");
+  } catch {
+    // storage may fail in private mode
+  }
+});

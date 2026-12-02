@@ -76,16 +76,13 @@ export function useWorkbenchRegions(spaceTabs: Tab[], activeId: number) {
   const heightRef = useRef(readHeight());
   const [initial] = useState(() => {
     const hidden = readHidden();
-    const hasDocs = docTabs.length > 0;
     const hasTerms = termTabs.length > 0;
-    if (!hasDocs) return { editor: "0%", panel: "100%" };
     if (!hasTerms || hidden) return { editor: "100%", panel: "0%" };
     return { editor: undefined, panel: `${heightRef.current}px` };
   });
   const [panelHidden, setPanelHidden] = useState(initial.panel === "0%");
-  const [panelMaximized, setPanelMaximized] = useState(initial.editor === "0%");
+  const [panelMaximized, setPanelMaximized] = useState(false);
 
-  const hasDocs = docTabs.length > 0;
   const hasTerms = termTabs.length > 0;
   // Keep the region that holds the focused tab on screen, collapse a region
   // that has nothing to show, and never leave both collapsed.
@@ -94,7 +91,6 @@ export function useWorkbenchRegions(spaceTabs: Tab[], activeId: number) {
     const panel = panelRef.current;
     if (!editor || !panel) return;
     if (!hasTerms) panel.collapse();
-    if (!hasDocs && hasTerms) editor.collapse();
     if (activeRegion === "documents" && editor.isCollapsed()) {
       editor.expand();
       if (!panel.isCollapsed()) panel.resize(`${heightRef.current}px`);
@@ -103,7 +99,7 @@ export function useWorkbenchRegions(spaceTabs: Tab[], activeId: number) {
       panel.resize(`${heightRef.current}px`);
     }
     if (editor.isCollapsed() && panel.isCollapsed()) editor.expand();
-  }, [hasDocs, hasTerms, activeRegion]);
+  }, [hasTerms, activeRegion]);
 
   const togglePanel = useCallback(() => {
     const panel = panelRef.current;

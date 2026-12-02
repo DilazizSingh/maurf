@@ -78,7 +78,7 @@ export function ActivityBar({
         onClick={onOpenGitGraph}
       />
       <ActivityButton
-        label="Agents"
+        label="AI panel"
         icon={AiChat02Icon}
         shortcut="ai.toggle"
         active={agentPanelOpen}

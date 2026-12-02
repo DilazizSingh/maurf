@@ -378,7 +378,7 @@ export default function App() {
   const regions = useWorkbenchRegions(spaceTabs, activeId);
   // The docked agent panel and the floating window show the same chat; only
   // one is on screen at a time.
-  const agentDockOpen = hasComposer && panelOpen && !miniOpen;
+  const agentDockOpen = panelOpen && !miniOpen;
   const agentDock = useAgentDock(agentDockOpen);
   const isTerminalTab = activeTab?.kind === "terminal";
   const isBlockTab = activeTerminalTab?.blocks === true;
@@ -560,17 +560,13 @@ export default function App() {
   }, [tabs, activeId]);
 
   const togglePanelAndFocus = useCallback(() => {
-    if (!hasComposer) {
-      void openSettingsWindow("models");
-      return;
-    }
     if (panelOpen) {
       useChatStore.getState().closePanel();
     } else {
       openPanel();
       focusInput(null);
     }
-  }, [hasComposer, panelOpen, openPanel, focusInput]);
+  }, [panelOpen, openPanel, focusInput]);
 
   const attachSelection = useChatStore((s) => s.attachSelection);
 
@@ -1482,7 +1478,6 @@ export default function App() {
               onOpenCommandPalette={() => openCommandPalette("commands")}
               onActivateAgent={onActivateAgent}
               onActivateLocalAgent={onActivateLocalAgent}
-              onOpenSettings={() => void openSettingsWindow()}
               spaceSwitcher={spaceSwitcher}
               searchTarget={searchTarget}
               searchRef={searchInlineRef}

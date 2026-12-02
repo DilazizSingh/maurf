@@ -71,8 +71,7 @@ pub fn classify(stderr: &str) -> CloneError {
     let last = stderr
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .last()
+        .rfind(|l| !l.is_empty())
         .unwrap_or("git clone failed")
         .to_string();
     if has(&["already exists and is not an empty directory"]) {

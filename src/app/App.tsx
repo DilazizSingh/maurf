@@ -151,7 +151,10 @@ import {
   WorkspaceInputBar,
 } from "./components/WorkspaceInputBar";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { readText } from "@tauri-apps/plugin-clipboard-manager";
+import { AppMenuBar } from "./components/AppMenuBar";
 import { CenterArea } from "./components/CenterArea";
+import type { MenuCommandId } from "./lib/appMenu";
 import { CloneDialog } from "./components/CloneDialog";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import { pushRecentFolder, readRecentFolders } from "./lib/recentFolders";
@@ -1129,6 +1132,69 @@ export default function App() {
 
   useGlobalShortcuts(shortcutHandlers, { isDisabled: shortcutsDisabled });
 
+  // Menu bar (Windows/Linux) and native macOS menus: shortcut items run the
+  // shortcut's own handler; the rest are menu-only commands.
+  const runMenuCommand = useCallback(
+    (id: MenuCommandId) => {
+      const handler = shortcutHandlers[id as ShortcutId];
+      if (handler) {
+        handler(new KeyboardEvent("keydown"));
+        return;
+      }
+      // Edit commands run after the menu hands focus back to the text.
+      const afterMenu = (fn: () => void) => setTimeout(fn, 0);
+      switch (id) {
+        case "workspace.clone":
+          setCloneOpen(true);
+          break;
+        case "git.graph":
+          openGitGraphFromContext();
+          break;
+        case "view.togglePanel":
+          regions.togglePanel();
+          break;
+        case "ai.settings":
+          useChatStore.getState().openAiSettings();
+          break;
+        case "help.shortcuts":
+          void openSettingsWindow("shortcuts");
+          break;
+        case "help.about":
+          void openSettingsWindow("about");
+          break;
+        case "edit.cut":
+          afterMenu(() => document.execCommand("cut"));
+          break;
+        case "edit.copy":
+          afterMenu(() => document.execCommand("copy"));
+          break;
+        case "edit.selectAll":
+          afterMenu(() => document.execCommand("selectAll"));
+          break;
+        case "edit.paste":
+          afterMenu(() => {
+            void readText().then((text) =>
+              document.execCommand("insertText", false, text),
+            );
+          });
+          break;
+        case "app.quit":
+          // Goes through the same close guard as the window's close button.
+          void getCurrentWindow().close();
+          break;
+      }
+    },
+    [shortcutHandlers, openGitGraphFromContext, regions.togglePanel],
+  );
+
+  useEffect(() => {
+    if (!IS_MAC) return;
+    const un = listen<string>("maurf:menu", (e) =>
+      runMenuCommand(e.payload as MenuCommandId),
+    );
+    return () => void un.then((fn) => fn());
+  }, [runMenuCommand]);
+
   const registerTerminalHandle = useCallback(
     (leafId: number, h: TerminalPaneHandle | null) => {
       if (h) terminalRefs.current.set(leafId, h);
@@ -1536,6 +1602,7 @@ export default function App() {
               onOpenCommandPalette={() => openCommandPalette("commands")}
               onActivateAgent={onActivateAgent}
               onActivateLocalAgent={onActivateLocalAgent}
+              menuBar={IS_MAC ? null : <AppMenuBar onCommand={runMenuCommand} />}
               spaceSwitcher={spaceSwitcher}
               leading={<WorkspaceEnvSelector onSelect={handleWorkspaceChange} />}
               trailing={<AgentStatusPill onClick={openMini} />}

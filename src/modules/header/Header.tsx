@@ -40,6 +40,8 @@ type Props = {
   onOpenCommandPalette: () => void;
   onActivateAgent: (tabId: number, leafId: number) => void;
   onActivateLocalAgent: () => void;
+  /** Windows / Linux: logo and File, Edit, View… menus. */
+  menuBar?: ReactNode;
   spaceSwitcher: ReactNode;
   /** After the space switcher (Windows: workspace environment). */
   leading?: ReactNode;
@@ -66,6 +68,7 @@ export function Header({
   onOpenCommandPalette,
   onActivateAgent,
   onActivateLocalAgent,
+  menuBar,
   spaceSwitcher,
   leading,
   trailing,
@@ -101,6 +104,7 @@ export function Header({
         e.preventDefault();
       }}
     >
+      {menuBar}
       {spaceSwitcher}
       {leading}
       <div data-tauri-drag-region className="h-full min-w-2 flex-1" />

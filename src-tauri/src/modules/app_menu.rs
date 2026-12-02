@@ -2,8 +2,10 @@ use std::io;
 
 use tauri::{
     menu::{Menu, MenuEvent, MenuId, MenuItem},
-    AppHandle, Manager, Runtime,
+    AppHandle, Emitter, Manager, Runtime,
 };
+
+use crate::modules::app_menu_items;
 
 const GUARDED_QUIT_MENU_ID: &str = "maurf.quit";
 const QUIT_ACCELERATOR: &str = "Command+Q";
@@ -49,10 +51,17 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     app_menu.remove_at(quit_index)?;
     app_menu.insert(&guarded_quit, quit_index)?;
 
+    app_menu_items::install(app, &menu)?;
     Ok(menu)
 }
 
 pub fn handle_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
+    if let Some(command) = app_menu_items::command_for(event.id().as_ref()) {
+        if let Err(error) = app.emit_to("main", app_menu_items::MENU_EVENT, command) {
+            log::error!("could not forward menu command {command}: {error}");
+        }
+        return;
+    }
     if !is_guarded_quit(event.id()) {
         return;
     }

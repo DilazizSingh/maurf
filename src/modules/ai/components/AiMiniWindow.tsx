@@ -131,38 +131,6 @@ export function AiMiniWindow({ state }: { state: PresenceState }) {
   );
 }
 
-/**
- * The same conversation, docked as the workbench's right-hand agent panel.
- * It shows while the AI panel is open and the floating window is not.
- */
-export function AiAgentDock() {
-  const sessionId = useChatStore((s) => s.activeSessionId);
-  const closePanel = useChatStore((s) => s.closePanel);
-  const openMini = useChatStore((s) => s.openMini);
-  const noDrag = () => {};
-  return (
-    <div className="no-scrollbar-deep relative flex h-full min-h-0 flex-col text-[12px]">
-      {sessionId ? (
-        <Body
-          docked
-          sessionId={sessionId}
-          onClose={closePanel}
-          onExpand={openMini}
-          onHeaderPointerDown={noDrag}
-        />
-      ) : (
-        <EmptyShell
-          docked
-          onClose={closePanel}
-          onExpand={openMini}
-          onHeaderPointerDown={noDrag}
-        />
-      )}
-      <PlanDiffReview />
-    </div>
-  );
-}
-
 const RESIZE_HANDLE_CLASS: Record<ResizeDir, string> = {
   n: "top-0 left-3 right-3 h-1.5 cursor-ns-resize",
   s: "bottom-0 left-3 right-3 h-1.5 cursor-ns-resize",
@@ -192,7 +160,7 @@ function ResizeHandle({
   );
 }
 
-function Body({
+export function Body({
   sessionId,
   onClose,
   onExpand,
@@ -215,15 +183,17 @@ function Body({
 
   return (
     <>
-      <Header
-        docked={docked}
-        step={step}
-        isBusy={isBusy}
-        onClose={onClose}
-        onExpand={onExpand}
-        messages={helpers.messages}
-        onHeaderPointerDown={onHeaderPointerDown}
-      />
+      {docked ? null : (
+        <Header
+          docked={docked}
+          step={step}
+          isBusy={isBusy}
+          onClose={onClose}
+          onExpand={onExpand}
+          messages={helpers.messages}
+          onHeaderPointerDown={onHeaderPointerDown}
+        />
+      )}
 
       <PlanModeStrip />
 
@@ -398,7 +368,7 @@ function formatTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(2)}M`;
 }
 
-function ContextIndicator({ messages }: { messages: UIMessage[] }) {
+export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
   const modelId = useChatStore((s) => s.selectedModelId);
   const tokens = useChatStore((s) => s.agentMeta.tokens);
   const lastInput = useChatStore((s) => s.agentMeta.lastInputTokens);
@@ -496,7 +466,7 @@ function ContextIndicator({ messages }: { messages: UIMessage[] }) {
   );
 }
 
-function SessionPicker() {
+export function SessionPicker() {
   const sessions = useChatStore((s) => s.sessions);
   const activeId = useChatStore((s) => s.activeSessionId);
   const switchSession = useChatStore((s) => s.switchSession);

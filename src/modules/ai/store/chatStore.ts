@@ -122,6 +122,11 @@ type StoreState = {
   toggleMini: () => void;
 
   panelOpen: boolean;
+  /** What the AI panel shows: the conversation or AI settings. */
+  aiView: "chat" | "settings";
+  setAiView: (view: "chat" | "settings") => void;
+  /** Opens the docked AI panel on Models & API Keys. */
+  openAiSettings: () => void;
   openPanel: () => void;
   closePanel: () => void;
   togglePanel: () => void;
@@ -268,6 +273,10 @@ export const useChatStore = create<StoreState>((set, get) => ({
   toggleMini: () => set((s) => ({ mini: { open: !s.mini.open } })),
 
   panelOpen: readPanelOpen(),
+  aiView: "chat",
+  setAiView: (aiView) => set({ aiView }),
+  openAiSettings: () =>
+    set({ panelOpen: true, aiView: "settings", mini: { open: false } }),
   openPanel: () => set({ panelOpen: true }),
   closePanel: () => set({ panelOpen: false }),
   togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),

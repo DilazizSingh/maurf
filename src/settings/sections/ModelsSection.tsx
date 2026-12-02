@@ -156,7 +156,20 @@ function reportPartialRemovalError(error: unknown): void {
   });
 }
 
-export function ModelsSection() {
+/** Providers whose cards are always shown (cloud, key only). */
+function isCloudKeyProvider(id: ProviderId): boolean {
+  return !isLocalProvider(id) && id !== "openrouter" && id !== "openai-compatible";
+}
+
+/** First-run providers shown inline in the AI panel. */
+const ONBOARDING_PROVIDERS: readonly ProviderId[] = ["openai", "anthropic", "google"];
+
+export function ModelsSection({
+  variant = "full",
+}: {
+  /** "onboarding": only the headline providers' key cards, for first run. */
+  variant?: "full" | "onboarding";
+} = {}) {
   const [keys, setKeys] = useState<KeysMap | null>(null);
   const [epKeys, setEpKeys] = useState<CustomEndpointKeys>({});
   const [adding, setAdding] = useState<Set<ProviderId>>(new Set());
@@ -334,12 +347,28 @@ export function ModelsSection() {
   if (!keys) {
     return <div className="text-[12px] text-muted-foreground">Loading…</div>;
   }
+  if (variant === "onboarding") {
+    return (
+      <div className="flex flex-col gap-2">
+        {PROVIDERS.filter((p) => ONBOARDING_PROVIDERS.includes(p.id)).map((p) => (
+          <ProviderKeyCard
+            key={p.id}
+            provider={p}
+            currentKey={keys[p.id]}
+            onSave={(v) => onSaveKey(p.id, v)}
+            onClear={() => onClearKey(p.id).catch(reportCredentialRemovalError)}
+          />
+        ))}
+      </div>
+    );
+  }
 
   const configuredIds = new Set(
     PROVIDERS.filter((p) => isConfigured(p.id)).map((p) => p.id),
   );
   const visibleIds = new Set<ProviderId>(configuredIds);
   for (const id of adding) visibleIds.add(id);
+  for (const p of PROVIDERS) if (isCloudKeyProvider(p.id)) visibleIds.add(p.id);
   const visibleProviders = PROVIDERS.filter(
     (p) => p.id !== "openai-compatible" && visibleIds.has(p.id),
   );
@@ -376,18 +405,9 @@ export function ModelsSection() {
   return (
     <div className="flex flex-col gap-7">
       <SectionHeader
-        title="Models"
-        description="Connect the providers you use. Keys live in your OS keychain and are used only by Maurf."
+        title="Models & API Keys"
+        description="Add your API key to unlock models and start prompting. Keys stay in your OS keychain and are used only by Maurf."
       />
-
-      <DefaultsBlock
-        defaultModel={defaultModel}
-        configuredIds={configuredIds}
-        keys={keys}
-        customEndpoints={customEndpoints}
-      />
-
-      <VoiceBlock />
 
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
@@ -451,9 +471,6 @@ export function ModelsSection() {
                   onClear={() =>
                     onClearKey(p.id).catch(reportCredentialRemovalError)
                   }
-                  onRemove={() =>
-                    removeProvider(p.id).catch(reportCredentialRemovalError)
-                  }
                 />
               ),
             )}
@@ -477,6 +494,55 @@ export function ModelsSection() {
           </div>
         )}
       </div>
+
+      <AvailableModels configuredIds={configuredIds} />
+
+      <DefaultsBlock
+        defaultModel={defaultModel}
+        configuredIds={configuredIds}
+        keys={keys}
+        customEndpoints={customEndpoints}
+      />
+
+      <VoiceBlock />
+    </div>
+  );
+}
+
+/** Every built-in model; usable only once its provider has a key. */
+function AvailableModels({ configuredIds }: { configuredIds: Set<ProviderId> }) {
+  const anyKey = configuredIds.size > 0;
+  return (
+    <div className="flex flex-col gap-3">
+      <Label>Models</Label>
+      {!anyKey ? (
+        <p className="text-[12px] text-muted-foreground">
+          Add an API key above to enable models.
+        </p>
+      ) : null}
+      <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
+        {MODELS.map((m) => {
+          const enabled = configuredIds.has(m.provider);
+          return (
+            <li
+              key={m.id}
+              aria-disabled={!enabled || undefined}
+              className={cn("flex items-center gap-2 px-3 py-2", !enabled && "opacity-60")}
+            >
+              <ProviderIcon provider={m.provider} size={13} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[12.5px] font-medium">{m.label}</span>
+                <span className="block truncate text-[11px] text-muted-foreground">
+                  {enabled ? m.description : "Add an API key to enable this model."}
+                </span>
+              </span>
+              <span className="shrink-0 text-[11px] text-muted-foreground">
+                {getProvider(m.provider).label}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

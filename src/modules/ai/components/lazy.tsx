@@ -12,11 +12,7 @@ const AiMiniWindowInner = lazy(() =>
 );
 
 const AiAgentDockInner = lazy(() =>
-  import("./AiMiniWindow").then((m) => ({ default: m.AiAgentDock })),
-);
-
-const AiInputBarConnectInner = lazy(() =>
-  import("./AiInputBar").then((m) => ({ default: m.AiInputBarConnect })),
+  import("./AiAgentPanel").then((m) => ({ default: m.AiAgentPanel })),
 );
 
 const SelectionAskAiInner = lazy(() =>
@@ -39,18 +35,10 @@ export function AiMiniWindow({ state }: { state: PresenceState }) {
   );
 }
 
-export function AiAgentDock() {
+export function AiAgentDock({ hasComposer }: { hasComposer: boolean }) {
   return (
     <Suspense fallback={null}>
-      <AiAgentDockInner />
-    </Suspense>
-  );
-}
-
-export function AiInputBarConnect({ onAdd }: { onAdd: () => void }) {
-  return (
-    <Suspense fallback={null}>
-      <AiInputBarConnectInner onAdd={onAdd} />
+      <AiAgentDockInner hasComposer={hasComposer} />
     </Suspense>
   );
 }

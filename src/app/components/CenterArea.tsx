@@ -50,6 +50,10 @@ type Props = {
   footer: ReactNode;
   /** Shown in the editor area while no document tab is open. */
   welcome: ReactNode;
+  /** Right end of the editor tab strip (language server, diagnostics). */
+  docStripEnd?: ReactNode;
+  /** Terminal panel header, before its actions (cwd, private pill). */
+  termStripEnd?: ReactNode;
   compact: boolean;
 };
 
@@ -70,6 +74,8 @@ export function CenterArea({
   onSplitDown,
   footer,
   welcome,
+  docStripEnd,
+  termStripEnd,
   compact,
 }: Props) {
   const {
@@ -136,7 +142,12 @@ export function CenterArea({
               )}
             >
               <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border/70 px-1.5">
-                {strip(docTabs, docId, termTabs.length)}
+                <div className="min-w-0 flex-1">
+                  {strip(docTabs, docId, termTabs.length)}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5 text-[11px]">
+                  {docStripEnd}
+                </div>
               </div>
               <div className="relative min-h-0 flex-1">
                 <WorkspaceSurface
@@ -174,6 +185,9 @@ export function CenterArea({
               <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border/70 pr-1 pl-1.5">
                 <div className="min-w-0 flex-1">
                   {strip(termTabs, termId, docTabs.length)}
+                </div>
+                <div className="flex min-w-0 shrink items-center gap-1.5 text-[11px]">
+                  {termStripEnd}
                 </div>
                 <PanelAction
                   label="New terminal"

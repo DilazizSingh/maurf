@@ -82,7 +82,14 @@ import {
   useSpaces,
   useSpacesBoot,
 } from "@/modules/spaces";
-import { StatusBar } from "@/modules/statusbar";
+import {
+  CwdBreadcrumb,
+  DiagnosticsBadge,
+  PrivatePill,
+  WorkspaceEnvSelector,
+} from "@/modules/statusbar";
+import { LspStatusPill } from "@/modules/lsp";
+import { AgentStatusPill } from "@/modules/ai/components/AgentStatusPill";
 import {
   TabSwitcherHud,
   type CloseTabsPlan,
@@ -126,6 +133,7 @@ import {
 } from "@/modules/workspace";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { OPEN_AI_SETTINGS_EVENT } from "@/modules/settings/openSettingsWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   lazy,
@@ -376,10 +384,12 @@ export default function App() {
   const setLive = useChatStore((s) => s.setLive);
   const respondToApproval = useChatStore((s) => s.respondToApproval);
 
-  const { hasComposer, keysLoaded } = useAiBootstrap();
+  const { hasComposer } = useAiBootstrap();
 
   const activeTab = tabs.find((t) => t.id === activeId);
   const regions = useWorkbenchRegions(spaceTabs, activeId);
+  const termTab = tabs.find((t) => t.id === regions.termId);
+  const docTab = tabs.find((t) => t.id === regions.docId);
   // The docked agent panel and the floating window show the same chat; only
   // one is on screen at a time.
   const agentDockOpen = panelOpen && !miniOpen;
@@ -563,6 +573,15 @@ export default function App() {
     return null;
   }, [tabs, activeId]);
 
+  // The Settings window points here for models, keys and agents.
+  useEffect(() => {
+    const un = listen(OPEN_AI_SETTINGS_EVENT, () => {
+      useChatStore.getState().openAiSettings();
+      void getCurrentWindow().setFocus();
+    });
+    return () => void un.then((fn) => fn());
+  }, []);
+
   const togglePanelAndFocus = useCallback(() => {
     if (panelOpen) {
       useChatStore.getState().closePanel();
@@ -577,7 +596,7 @@ export default function App() {
   const handleAttachFileToAgent = useCallback(
     (path: string) => {
       if (!hasComposer) {
-        void openSettingsWindow("models");
+        useChatStore.getState().openAiSettings();
         return;
       }
       // Dispatch a window event the composer listens for. Same pattern as
@@ -593,7 +612,7 @@ export default function App() {
 
   const askFromSelection = useCallback(() => {
     if (!hasComposer) {
-      void openSettingsWindow("models");
+      useChatStore.getState().openAiSettings();
       return;
     }
     const selection = captureActiveSelection();
@@ -811,21 +830,22 @@ export default function App() {
         null)
       : null;
 
-  const activeFilePath = (() => {
-    if (activeTab?.kind === "editor") return activeTab.path;
-    if (activeTab?.kind === "git-diff") {
-      if (/^([A-Za-z]:|\/|\\)/.test(activeTab.path)) return activeTab.path;
-      const root = activeTab.repoRoot.replace(/[\\/]+$/, "");
-      const rel = activeTab.path.replace(/^[\\/]+/, "");
+  // The editor area's file, for the language server and diagnostics badges.
+  const docPath = ((t: typeof docTab) => {
+    if (t?.kind === "editor") return t.path;
+    if (t?.kind === "git-diff") {
+      if (/^([A-Za-z]:|\/|\\)/.test(t.path)) return t.path;
+      const root = t.repoRoot.replace(/[\\/]+$/, "");
+      const rel = t.path.replace(/^[\\/]+/, "");
       return `${root}/${rel}`;
     }
-    if (activeTab?.kind === "git-commit-file") {
-      const root = activeTab.repoRoot.replace(/[\\/]+$/, "");
-      const rel = activeTab.path.replace(/^[\\/]+/, "");
+    if (t?.kind === "git-commit-file") {
+      const root = t.repoRoot.replace(/[\\/]+$/, "");
+      const rel = t.path.replace(/^[\\/]+/, "");
       return `${root}/${rel}`;
     }
     return null;
-  })();
+  })(docTab);
   const explorerActiveFilePath =
     activeTab?.kind === "editor" || activeTab?.kind === "markdown"
       ? activeTab.path
@@ -992,7 +1012,7 @@ export default function App() {
       "ai.toggle": togglePanelAndFocus,
       "ai.toggleMini": () => {
         if (!hasComposer) {
-          void openSettingsWindow("models");
+          useChatStore.getState().openAiSettings();
           return;
         }
         toggleMini();
@@ -1517,6 +1537,8 @@ export default function App() {
               onActivateAgent={onActivateAgent}
               onActivateLocalAgent={onActivateLocalAgent}
               spaceSwitcher={spaceSwitcher}
+              leading={<WorkspaceEnvSelector onSelect={handleWorkspaceChange} />}
+              trailing={<AgentStatusPill onClick={openMini} />}
               searchTarget={searchTarget}
               searchRef={searchInlineRef}
             />
@@ -1680,6 +1702,33 @@ export default function App() {
                         home={home}
                       />
                     }
+                    docStripEnd={
+                      docPath ? (
+                        <>
+                          <LspStatusPill filePath={docPath} />
+                          <DiagnosticsBadge filePath={docPath} />
+                        </>
+                      ) : null
+                    }
+                    termStripEnd={
+                      <>
+                        {termTab?.kind === "terminal" && termTab.private ? (
+                          <PrivatePill />
+                        ) : null}
+                        <CwdBreadcrumb
+                          cwd={
+                            regions.activeRegion === "terminals"
+                              ? activeCwd
+                              : termTab?.kind === "terminal"
+                                ? (termTab.cwd ?? null)
+                                : null
+                          }
+                          filePath={null}
+                          home={home}
+                          onCd={sendCd}
+                        />
+                      </>
+                    }
                     footer={
                       <WorkspaceInputBar
                         isBlockTab={isBlockTab}
@@ -1688,9 +1737,6 @@ export default function App() {
                         cwd={activeCwd}
                         home={home}
                         hasComposer={hasComposer}
-                        panelOpen={panelOpen}
-                        keysLoaded={keysLoaded}
-                        onConnect={() => void openSettingsWindow("models")}
                       />
                     }
                   />
@@ -1711,28 +1757,13 @@ export default function App() {
               >
                 <aside aria-label="Agent panel" className="h-full min-h-0 pr-2">
                   <div className="maurf-pane h-full min-h-0">
-                    {agentDockOpen ? <AiAgentDock /> : null}
+                    {agentDockOpen ? <AiAgentDock hasComposer={hasComposer} /> : null}
                   </div>
                 </aside>
               </ResizablePanel>
             </ResizablePanelGroup>
           </main>
 
-          {!zenMode && (
-            <StatusBar
-              cwd={activeCwd}
-              filePath={activeFilePath}
-              home={home}
-              onCd={sendCd}
-              onWorkspaceChange={handleWorkspaceChange}
-              onOpenMini={openMini}
-              onOpenAi={togglePanelAndFocus}
-              hasComposer={hasComposer}
-              privateActive={
-                activeTab?.kind === "terminal" && activeTab.private === true
-              }
-            />
-          )}
 
           <WindowVibrancyBridge />
           {IS_MAC ? <LivePageResizeBridge /> : null}

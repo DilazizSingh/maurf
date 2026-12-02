@@ -51,10 +51,15 @@ await p.addInitScript(() => {
 });
 await p.goto(url, { waitUntil: "networkidle", timeout: 30000 }).catch((e) => errs.push("goto: " + e.message));
 await p.waitForTimeout(2500);
+// FILL="Label=value;Label2=value": type into inputs found by accessible label.
+for (const pair of (process.env.FILL ?? "").split(";").filter(Boolean)) {
+  const [label, ...rest] = pair.split("=");
+  await p.getByLabel(label, { exact: true }).first().fill(rest.join("=")).catch((e) => errs.push("fill: " + e.message));
+}
 for (const name of (process.env.CLICK ?? "").split(",").filter(Boolean)) {
   const target = name.startsWith("label:") ? p.getByLabel(name.slice(6), { exact: true }) : p.getByText(name, { exact: true });
   await target.first().click().catch((e) => errs.push("click: " + e.message));
-  await p.waitForTimeout(1200);
+  await p.waitForTimeout(Number(process.env.CLICK_WAIT ?? 1200));
 }
 await p.screenshot({ path: out });
 console.log("ERRORS", JSON.stringify([...new Set(errs)].slice(0, 8), null, 1));

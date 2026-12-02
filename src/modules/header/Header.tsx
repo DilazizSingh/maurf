@@ -41,6 +41,10 @@ type Props = {
   onActivateAgent: (tabId: number, leafId: number) => void;
   onActivateLocalAgent: () => void;
   spaceSwitcher: ReactNode;
+  /** After the space switcher (Windows: workspace environment). */
+  leading?: ReactNode;
+  /** Before the notification bell (agent status). */
+  trailing?: ReactNode;
   searchTarget: SearchTarget;
   searchRef: RefObject<SearchInlineHandle | null>;
 };
@@ -63,6 +67,8 @@ export function Header({
   onActivateAgent,
   onActivateLocalAgent,
   spaceSwitcher,
+  leading,
+  trailing,
   searchTarget,
   searchRef,
 }: Props) {
@@ -96,6 +102,7 @@ export function Header({
       }}
     >
       {spaceSwitcher}
+      {leading}
       <div data-tauri-drag-region className="h-full min-w-2 flex-1" />
 
       {compact ? null : (
@@ -120,6 +127,7 @@ export function Header({
       {/* Find-in-tab stays an icon until used; the command center is the main search. */}
       <SearchInline ref={searchRef} target={searchTarget} compact />
 
+      {trailing}
       <NotificationBell
         onActivate={onActivateAgent}
         onActivateLocal={onActivateLocalAgent}

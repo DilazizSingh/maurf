@@ -5,11 +5,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Kbd } from "@/components/ui/kbd";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
-import { useShortcutHint } from "@/modules/shortcuts";
 import {
   Add01Icon,
   AiBookIcon,
@@ -30,7 +27,6 @@ import {
   GoogleGeminiIcon,
   Grok02Icon,
   MistralIcon,
-  Message01Icon,
   Mic01Icon,
   PlugIcon,
   ServerStack01Icon,
@@ -77,34 +73,12 @@ const PROVIDER_ICON = {
   ollama: ServerStack01Icon,
 } as const satisfies Record<ProviderId, typeof ChatGptIcon>;
 
-export function AiOpenButton({ onOpen }: { onOpen: () => void }) {
-  const hint = useShortcutHint("ai.toggle");
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className={cn(
-        "flex h-6 items-center gap-1.5 rounded-md border border-border/60 bg-card px-2 text-xs",
-        "text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground",
-        "animate-in slide-in-from-top-2 duration-200 ease-out",
-      )}
-      title="Open AI agent"
-    >
-      <span>Open AI agent</span>
-      <Kbd className="h-4 min-w-4 px-1">{hint}</Kbd>
-    </button>
-  );
-}
 
-export function AiStatusBarControls() {
+
+/** Attach, voice, send / stop: the composer's own actions, for the AI panel. */
+export function ComposerActions() {
   const c = useComposer();
-  const toggleHint = useShortcutHint("ai.toggle");
-  const miniHint = useShortcutHint("ai.toggleMini");
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const toggleMini = useChatStore((s) => s.toggleMini);
-  const miniOpen = useChatStore((s) => s.mini.open);
-  const closePanel = useChatStore((s) => s.closePanel);
-
   return (
     <div className="flex items-center gap-0.5">
       <input
@@ -118,15 +92,13 @@ export function AiStatusBarControls() {
           e.target.value = "";
         }}
       />
-
       <IconBtn
         title="Attach file or image"
         onClick={() => fileInputRef.current?.click()}
         disabled={c.isBusy}
       >
-        <HugeiconsIcon icon={Add01Icon} size={13} strokeWidth={2} />
+        <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={2} />
       </IconBtn>
-
       {c.voice.supported && (
         <IconBtn
           title={
@@ -144,7 +116,7 @@ export function AiStatusBarControls() {
           disabled={c.isBusy || c.voice.transcribing || !c.voice.hasKey}
           className={cn(
             c.voice.recording &&
-            "bg-destructive/10 text-destructive hover:bg-destructive/15",
+              "bg-destructive/10 text-destructive hover:bg-destructive/15",
           )}
         >
           {c.voice.recording ? (
@@ -152,44 +124,22 @@ export function AiStatusBarControls() {
           ) : c.voice.transcribing ? (
             <Spinner className="size-3" />
           ) : (
-            <HugeiconsIcon icon={Mic01Icon} size={13} strokeWidth={1.75} />
+            <HugeiconsIcon icon={Mic01Icon} size={14} strokeWidth={1.75} />
           )}
         </IconBtn>
       )}
-
-      <ModelDropdown />
-
-      <span className="mx-1 h-8 w-px bg-border" aria-hidden />
-      <Button
-        onClick={closePanel}
-        title="Close AI panel"
-        size="xs"
-        variant="ghost"
-        aria-label="Close AI panel"
-        className="text-[11px] text-foreground/85 px-1"
-      >
-        <Kbd className="h-4 gap-px px-2 font-mono text-[11px]">
-          {toggleHint}
-        </Kbd>
-      </Button>
-      <IconBtn
-        title={`${miniOpen ? "Close" : "Open"} AI chat window (${miniHint})`}
-        onClick={toggleMini}
-      >
-        <HugeiconsIcon icon={Message01Icon} size={13} strokeWidth={1.75} />
-      </IconBtn>
-
+      <span className="flex-1" />
       {c.isBusy ? (
         <Button
           type="button"
           size="icon"
           variant="ghost"
           onClick={c.stop}
-          className="size-6"
+          className="size-7"
           aria-label="Stop"
           title="Stop"
         >
-          <HugeiconsIcon icon={StopCircleIcon} size={13} strokeWidth={1.75} />
+          <HugeiconsIcon icon={StopCircleIcon} size={15} strokeWidth={1.75} />
         </Button>
       ) : (
         <Button
@@ -197,11 +147,11 @@ export function AiStatusBarControls() {
           size="icon"
           onClick={c.submit}
           disabled={!c.canSend}
-          className="h-5.5 w-7.5 ml-1"
+          className="size-7 rounded-full"
           aria-label="Send"
           title="Send (Enter)"
         >
-          <HugeiconsIcon icon={ArrowUpIcon} size={13} strokeWidth={1.75} />
+          <HugeiconsIcon icon={ArrowUpIcon} size={14} strokeWidth={2} />
         </Button>
       )}
     </div>
@@ -210,7 +160,7 @@ export function AiStatusBarControls() {
 
 type Tab = "all" | "favorites" | "recent";
 
-function ModelDropdown() {
+export function ModelDropdown() {
   const selected = useChatStore((s) => s.selectedModelId);
   const apiKeys = useChatStore((s) => s.apiKeys);
   const setSelected = useChatStore((s) => s.setSelectedModelId);
@@ -439,7 +389,7 @@ function ModelDropdown() {
                   showProviderIcon={activeProvider === null}
                   onPick={() => {
                     if (!isCompatModelId(m.id) && !hasKeyFor(m.provider)) {
-                      void openSettingsWindow("models");
+                      useChatStore.getState().openAiSettings();
                       return;
                     }
                     setSelected(m.id);
@@ -543,7 +493,7 @@ function ProviderConfigureCTA({ providerId }: { providerId: ProviderId }) {
   return (
     <button
       type="button"
-      onClick={() => void openSettingsWindow("models")}
+      onClick={() => useChatStore.getState().openAiSettings()}
       className="group mx-2 mb-1 flex w-[calc(100%-1rem)] items-center gap-2 rounded-md border border-dashed border-border/70 bg-muted/20 px-3 py-2 text-left text-[11px] text-muted-foreground transition-colors hover:border-border hover:bg-accent/40 hover:text-foreground"
     >
       <HugeiconsIcon icon={Settings01Icon} size={13} strokeWidth={1.75} />

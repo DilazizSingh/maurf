@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { openAiSettingsInMain } from "@/modules/settings/openSettingsWindow";
 import {
   Select,
   SelectContent,
@@ -191,6 +192,22 @@ export function GeneralSection() {
         title="General"
         description="Mode, terminal, and startup."
       />
+
+      <div className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-medium">Models, API keys and agents</p>
+          <p className="text-[12px] text-muted-foreground">
+            These live in the AI panel of the main window.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void openAiSettingsInMain()}
+          className="h-8 shrink-0 cursor-pointer rounded-md bg-primary px-3 text-[12px] font-semibold text-primary-foreground outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Open AI settings
+        </button>
+      </div>
 
       <div className="flex flex-col gap-2">
         <Label>Appearance</Label>

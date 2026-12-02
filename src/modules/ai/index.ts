@@ -1,7 +1,6 @@
 export {
   AgentRunBridge,
   AiAgentDock,
-  AiInputBarConnect,
   AiMiniWindow,
   SelectionAskAi,
 } from "./components/lazy";

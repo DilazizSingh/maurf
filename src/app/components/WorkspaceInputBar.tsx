@@ -1,9 +1,7 @@
 import { homeRelativePath } from "@/lib/homeRelativePath";
 import { cn } from "@/lib/utils";
-import { AiInputBarConnect } from "@/modules/ai";
+import { useChatStore } from "@/modules/ai";
 import { Chip } from "@/modules/ai/components/Chip";
-import { ChipsRow } from "@/modules/ai/components/ChipsRow";
-import { useComposer } from "@/modules/ai/lib/composer";
 import { useBlockController } from "@/modules/terminal/lib/blockController";
 import { focusLeafInput } from "@/modules/terminal/lib/terminalSessionApi";
 import {
@@ -20,11 +18,6 @@ import { useGitBranch } from "./useGitBranch";
 import { useSystemInfo } from "./useSystemInfo";
 
 const ShellInput = lazy(() => import("@/modules/terminal/block/ShellInput"));
-const AiComposerInput = lazy(() =>
-  import("@/modules/ai/components/AiComposerInput").then((m) => ({
-    default: m.AiComposerInput,
-  })),
-);
 
 export const TOGGLE_BLOCK_INPUT_EVENT = "maurf:toggle-block-input";
 
@@ -34,12 +27,14 @@ type Props = {
   activeLeafId: number | null;
   cwd: string | null;
   home: string | null;
+  /** A provider key or local model exists, so "AI" can jump to the panel. */
   hasComposer: boolean;
-  panelOpen: boolean;
-  keysLoaded: boolean;
-  onConnect: () => void;
 };
 
+/**
+ * The block terminal's shell input, under the editor and panel. The AI
+ * composer lives in the AI panel; the Shell | AI toggle jumps to it.
+ */
 export function WorkspaceInputBar({
   isBlockTab,
   isTerminalTab,
@@ -47,11 +42,7 @@ export function WorkspaceInputBar({
   cwd,
   home,
   hasComposer,
-  panelOpen,
-  keysLoaded,
-  onConnect,
 }: Props) {
-  const c = useComposer();
   const { os, shell } = useSystemInfo();
 
   const controller = useBlockController(isBlockTab ? activeLeafId : null);
@@ -69,39 +60,22 @@ export function WorkspaceInputBar({
   const branch = useGitBranch(isTerminalTab ? cwd : null, promptNonce);
 
   const showToggle = isBlockTab && hasComposer;
-  const [mode, setMode] = useState<"shell" | "ai">("shell");
-  const effectiveMode = !isBlockTab ? "ai" : hasComposer ? mode : "shell";
-
-  const mounted = keysLoaded || isBlockTab;
-  const open = isBlockTab || (keysLoaded && panelOpen);
-
-  const [aiLoaded, setAiLoaded] = useState(false);
-  useEffect(() => {
-    if (open && effectiveMode === "ai") setAiLoaded(true);
-  }, [open, effectiveMode]);
-  const renderAi = hasComposer && aiLoaded;
-
   const switchMode = (next: "shell" | "ai") => {
-    setMode(next);
-    requestAnimationFrame(() => {
-      if (next === "ai") c.textareaRef.current?.focus();
-      else if (activeLeafId != null) focusLeafInput(activeLeafId);
-    });
+    if (next === "ai") useChatStore.getState().focusInput(null);
+    else if (activeLeafId != null)
+      requestAnimationFrame(() => focusLeafInput(activeLeafId));
   };
 
-  const modeRef = useRef(mode);
-  modeRef.current = mode;
   const switchModeRef = useRef(switchMode);
   switchModeRef.current = switchMode;
   useEffect(() => {
     if (!showToggle) return;
-    const onToggle = () =>
-      switchModeRef.current(modeRef.current === "shell" ? "ai" : "shell");
+    const onToggle = () => switchModeRef.current("ai");
     window.addEventListener(TOGGLE_BLOCK_INPUT_EVENT, onToggle);
     return () => window.removeEventListener(TOGGLE_BLOCK_INPUT_EVENT, onToggle);
   }, [showToggle]);
 
-  if (!mounted) return null;
+  if (!isBlockTab) return null;
 
   const terminalChips = isTerminalTab ? (
     <>
@@ -124,80 +98,45 @@ export function WorkspaceInputBar({
     </>
   ) : null;
 
-  const content =
-    !hasComposer && !isBlockTab ? (
-      <AiInputBarConnect onAdd={onConnect} />
-    ) : (
-      <div className="shrink-0 border-t border-border/60 bg-foreground/[0.02] px-3 py-2">
-        <div className="flex flex-col gap-2 rounded-lg px-1 py-1">
-          <ChipsRow
-            leading={terminalChips}
-            files={c.files}
-            onRemoveFile={c.removeFile}
-            snippets={c.pickedSnippets}
-            onRemoveSnippet={(id) => {
-              const snip = c.pickedSnippets.find((s) => s.id === id);
-              c.removeSnippet(id);
-              if (!snip) return;
-              const re = new RegExp(`(^|\\s)#${snip.handle}\\b ?`);
-              c.setValue((v) => v.replace(re, (_m, lead: string) => lead));
-            }}
-            commands={c.pickedCommands}
-            onRemoveCommand={(name) => c.removeCommand(name)}
-          />
-
-          <div className="flex items-end gap-2.5">
-            <div className="relative min-w-0 flex-1">
-              {isBlockTab && controller && activeLeafId != null && (
-                <div className={cn(effectiveMode !== "shell" && "hidden")}>
-                  {blockMode === "plain" ? (
-                    <button
-                      type="button"
-                      className="text-sm text-muted-foreground hover:text-foreground"
-                      onClick={() => focusLeafInput(activeLeafId)}
-                    >
-                      Type directly in the terminal
-                    </button>
-                  ) : (
-                    <Suspense fallback={null}>
-                      <ShellInput
-                        leafId={activeLeafId}
-                        mode={blockMode}
-                        focused={effectiveMode === "shell"}
-                        onSubmit={controller.submitCommand}
-                        onInterrupt={controller.interrupt}
-                        getCwd={controller.getCwd}
-                      />
-                    </Suspense>
-                  )}
-                </div>
-              )}
-              {renderAi && (
-                <div className={cn(effectiveMode !== "ai" && "hidden")}>
-                  <Suspense fallback={null}>
-                    <AiComposerInput />
-                  </Suspense>
-                </div>
-              )}
-            </div>
-            {showToggle && (
-              <div className="shrink-0 pb-px">
-                <ModeToggle mode={mode} onChange={switchMode} />
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-
   return (
     <div
       data-ai-input-bar
-      data-state={open ? "open" : "closed"}
-      className="maurf-reveal"
-      aria-hidden={!open}
+      className="shrink-0 border-t border-border/60 bg-foreground/[0.02] px-3 py-2"
     >
-      <div>{content}</div>
+      <div className="flex flex-col gap-2 rounded-lg px-1 py-1">
+        <div className="flex flex-wrap items-center gap-1.5">{terminalChips}</div>
+        <div className="flex items-end gap-2.5">
+          <div className="relative min-w-0 flex-1">
+            {controller && activeLeafId != null ? (
+              blockMode === "plain" ? (
+                <button
+                  type="button"
+                  className="text-sm text-muted-foreground hover:text-foreground"
+                  onClick={() => focusLeafInput(activeLeafId)}
+                >
+                  Type directly in the terminal
+                </button>
+              ) : (
+                <Suspense fallback={null}>
+                  <ShellInput
+                    leafId={activeLeafId}
+                    mode={blockMode}
+                    focused
+                    onSubmit={controller.submitCommand}
+                    onInterrupt={controller.interrupt}
+                    getCwd={controller.getCwd}
+                  />
+                </Suspense>
+              )
+            ) : null}
+          </div>
+          {showToggle && (
+            <div className="shrink-0 pb-px">
+              <ModeToggle mode="shell" onChange={switchMode} />
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

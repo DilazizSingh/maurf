@@ -77,7 +77,7 @@ import { ModelsSection } from "./ModelsSection";
 function card(
   node: ReactNode,
   id: string,
-): { onRemove: () => Promise<void> } | undefined {
+): { onRemove?: () => Promise<void>; onClear?: () => Promise<void> } | undefined {
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = card(child, id);
@@ -87,7 +87,8 @@ function card(
     isValidElement<{
       provider?: { id: string };
       endpoint?: { id: string };
-      onRemove: () => Promise<void>;
+      onRemove?: () => Promise<void>;
+      onClear?: () => Promise<void>;
       children?: ReactNode;
     }>(node)
   ) {
@@ -114,7 +115,8 @@ it.each(["openai", "openrouter", "custom"])(
   async (id) => {
     const target = card(ModelsSection(), id);
     expect(target).toBeDefined();
-    await target?.onRemove();
+    // Cloud providers keep their card; removing clears the key instead.
+    await (target?.onRemove ?? target?.onClear)?.();
     expect(state.error).toHaveBeenCalledWith("Could not remove credential", {
       description: "Error: keychain denied",
     });
@@ -128,7 +130,7 @@ it.each(["openai", "openrouter", "custom"])(
 it("keeps endpoint removal moving after a settings write fails", async () => {
   state.invoke.mockResolvedValue(undefined);
   state.setFavoriteModelIds.mockRejectedValue(new Error("settings failed"));
-  await card(ModelsSection(), "custom")?.onRemove();
+  await card(ModelsSection(), "custom")?.onRemove?.();
   expect(state.setCustomEndpoints).toHaveBeenCalledWith([]);
   expect(state.emitKeysChanged).toHaveBeenCalled();
   expect(state.error).toHaveBeenCalledWith(
@@ -142,7 +144,7 @@ it("keeps endpoint removal moving after a settings write fails", async () => {
 it("reports a notification failure after successful deletion without abandoning provider cleanup", async () => {
   state.invoke.mockResolvedValue(undefined);
   state.emitKeysChanged.mockRejectedValue(new Error("notification failed"));
-  await card(ModelsSection(), "openrouter")?.onRemove();
+  await card(ModelsSection(), "openrouter")?.onRemove?.();
   expect(state.setOpenrouterModelId).toHaveBeenCalledWith("");
   expect(state.error).toHaveBeenCalledWith(
     "Credential removed; settings may be incomplete",

@@ -73,6 +73,8 @@ export function applyTheme(theme: Theme, mode: ThemeMode): void {
   for (const v of ALL_VARS) root.style.removeProperty(v);
   if (colors) writeColors(root, colors);
   if (terminal) writeTerminal(root, terminal);
+  // globals.css gives the unmarked default theme its own frame colour.
+  root.dataset.theme = theme.id;
   lastApplied = theme.id;
 }
 
@@ -80,6 +82,7 @@ export function clearTheme(): void {
   if (lastApplied === null) return;
   const root = document.documentElement;
   for (const v of ALL_VARS) root.style.removeProperty(v);
+  delete root.dataset.theme;
   lastApplied = null;
 }
 

@@ -3,9 +3,12 @@ import type { Theme, ThemeVariant } from "./types";
 
 const removed: string[] = [];
 const written = new Map<string, string>();
+let dataset: Record<string, string> = {};
 
 function stubDocument() {
+  dataset = {};
   const root = {
+    dataset,
     style: {
       removeProperty: vi.fn((v: string) => {
         removed.push(v);
@@ -70,6 +73,16 @@ describe("theme application", () => {
     expect(written.get("--terminal-ansi-black")).toBe("#010101");
     expect(written.get("--terminal-ansi-red")).toBe("#020202");
     expect(written.get("--terminal-ansi-bright-white")).toBe("#101010");
+  });
+
+  it("marks a non-default theme on <html> and unmarks it on clear", async () => {
+    const { applyTheme, clearTheme } = await loadModule();
+
+    applyTheme(theme({ dark: variant({ colors: { background: "#111111" } }) }, "nord"), "dark");
+    expect(dataset.theme).toBe("nord");
+
+    clearTheme();
+    expect(dataset.theme).toBeUndefined();
   });
 
   it("falls back to dark then light when the mode is missing", async () => {

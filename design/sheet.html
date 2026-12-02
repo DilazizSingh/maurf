@@ -1,0 +1,891 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Maurf · Interface redesign</title>
+<link rel="stylesheet" href="../src/styles/theme.css" />
+<style>
+@font-face { font-family: "Inter Variable"; font-weight: 100 900; src: url("../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("../node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 700; src: url("../node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff2") format("woff2"); }
+
+/* ---------- syntax palette (editor theme "Maurf") ---------- */
+:root, .light { --syn-kw:#3b4fc4; --syn-str:#4c7000; --syn-fn:#875700; --syn-type:#00718c; --syn-num:#a04c00; --syn-com:#62665e; --syn-punct:#50544d;
+  --diff-add: color-mix(in oklab, var(--mf-lime) 30%, var(--mf-pane)); --diff-add-strong: color-mix(in oklab, var(--mf-lime) 60%, var(--mf-pane));
+  --diff-del: color-mix(in oklab, var(--mf-danger) 10%, var(--mf-pane)); }
+.dark { --syn-kw:#a3b2ff; --syn-str:#d4efa4; --syn-fn:#ffd27d; --syn-type:#86d3ea; --syn-num:#f7b27a; --syn-com:#8d9188; --syn-punct:#b4b7b0;
+  --diff-add: color-mix(in oklab, var(--mf-lime) 9%, var(--mf-pane)); --diff-add-strong: color-mix(in oklab, var(--mf-lime) 22%, var(--mf-pane));
+  --diff-del: color-mix(in oklab, var(--mf-danger) 11%, var(--mf-pane)); }
+
+* { box-sizing: border-box; }
+html { -webkit-font-smoothing: antialiased; }
+body { margin: 0; font-family: var(--mf-font-sans); font-feature-settings: var(--mf-font-features); background: var(--mf-frame); color: var(--mf-fg); }
+.ic { display: inline-flex; width: 16px; height: 16px; flex: none; color: inherit; }
+.ic svg { width: 100%; height: 100%; stroke-width: 1.75; }
+.mono { font-family: var(--mf-font-mono); font-variant-ligatures: contextual; }
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* ================= SHEET LAYOUT ================= */
+.sheet { width: 2400px; padding: 112px 120px 120px; }
+.band { margin-top: 152px; }
+.h2 { font-size: 44px; line-height: 52px; font-weight: 600; letter-spacing: -0.028em; margin: 0; text-wrap: balance; }
+.lede { font-size: 19px; line-height: 30px; color: var(--mf-fg-muted); margin: 16px 0 0; max-width: 62ch; text-wrap: pretty; }
+.head { display: grid; grid-template-columns: 820px 1fr; gap: 80px; align-items: end; margin-bottom: 56px; }
+.head .lede { margin: 0; }
+.h3 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.012em; margin: 0 0 6px; }
+.note { font-size: 15px; line-height: 24px; color: var(--mf-fg-muted); margin: 0; text-wrap: pretty; }
+.card { background: var(--mf-pane); border: 1px solid var(--mf-border-subtle); border-radius: 16px; padding: 32px; }
+.stage { border-radius: 24px; padding: 56px; background: color-mix(in oklab, var(--mf-frame) 60%, #000); border: 1px solid var(--mf-border-subtle); }
+
+/* masthead */
+.mast { display: grid; grid-template-columns: 1fr 1fr; gap: 96px; align-items: end; }
+.mast img { width: 620px; display: block; margin-left: -10px; }
+.mast h1 { font-size: 92px; line-height: 92px; letter-spacing: -0.045em; font-weight: 640; margin: 0; text-wrap: balance; }
+.mast h1 em { font-style: normal; color: var(--mf-lime); }
+.mast .lede { font-size: 22px; line-height: 34px; margin-top: 28px; }
+.facts { margin-top: 72px; display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--mf-border); }
+.facts div { padding: 22px 28px 0 0; }
+.facts dt { font-size: 14px; color: var(--mf-fg-subtle); }
+.facts dd { margin: 6px 0 0; font-size: 19px; line-height: 28px; font-weight: 500; }
+
+/* hero + callouts */
+.hero { display: grid; grid-template-columns: 1760px 1fr; gap: 56px; align-items: start; }
+.callouts { list-style: none; margin: 0; padding: 8px 0 0; display: grid; gap: 30px; }
+.callouts li { display: grid; grid-template-columns: 34px 1fr; gap: 14px; }
+.callouts b { display: block; font-size: 16px; line-height: 24px; font-weight: 600; }
+.callouts div > span { font-size: 15px; line-height: 23px; color: var(--mf-fg-muted); }
+.pin { width: 26px; height: 26px; border-radius: 50%; background: var(--mf-lime); color: var(--mf-ink); font: 600 13px/26px var(--mf-font-sans); text-align: center; box-shadow: 0 0 0 4px var(--mf-frame); }
+.hero-wrap { position: relative; }
+.hero-wrap .pin { position: absolute; z-index: 5; }
+
+/* ================= THE PRODUCT SCREEN ================= */
+.win { --gut: 6px; width: 1760px; height: 1080px; display: grid; grid-template-rows: var(--mf-titlebar-h) 1fr var(--mf-statusbar-h);
+  background: var(--mf-frame); border: 1px solid var(--mf-border); border-radius: 12px; overflow: hidden; box-shadow: var(--mf-shadow-3), var(--mf-highlight);
+  font-size: var(--mf-text-base); line-height: 20px; color: var(--mf-fg); position: relative; }
+.pane { background: var(--mf-pane); border: 1px solid var(--mf-border-subtle); border-radius: var(--mf-radius-lg); overflow: hidden; min-height: 0; min-width: 0; display: flex; flex-direction: column; box-shadow: var(--mf-highlight); }
+
+/* buttons inside the screen */
+.ib { width: 28px; height: 28px; border-radius: var(--mf-radius-sm); display: inline-grid; place-items: center; color: var(--mf-fg-muted); position: relative; flex: none; }
+.ib .ic { width: 16px; height: 16px; }
+.ib.on { color: var(--mf-fg); background: var(--mf-hover); }
+.ib.sm { width: 24px; height: 24px; } .ib.sm .ic { width: 14px; height: 14px; }
+kbd, .kbd { font: 500 var(--mf-text-2xs)/16px var(--mf-font-sans); color: var(--mf-fg-muted); padding: 0 5px; min-width: 18px; text-align: center; border-radius: var(--mf-radius-xs); background: var(--mf-raised); border: 1px solid var(--mf-border); box-shadow: 0 1px 0 var(--mf-border); display: inline-block; }
+
+/* title bar */
+.tb { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 80px; position: relative; }
+.lights { position: absolute; left: 16px; top: 14px; display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / .2); }
+.lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+.space { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px 0 6px; border-radius: var(--mf-radius-sm); font-size: var(--mf-text-sm); font-weight: 550; }
+.space .av { width: 18px; height: 18px; border-radius: 5px; background: var(--mf-lime); color: var(--mf-ink); display: grid; place-items: center; font: 700 11px/1 var(--mf-font-sans); }
+.space .ic { width: 12px; height: 12px; color: var(--mf-fg-subtle); }
+.space small { color: var(--mf-fg-subtle); font-weight: 400; font-size: var(--mf-text-sm); }
+.cc { position: absolute; left: 50%; top: 7px; translate: -50% 0; width: 520px; height: 26px; border-radius: var(--mf-radius-sm);
+  background: color-mix(in oklab, var(--mf-fg) 4%, transparent); border: 1px solid var(--mf-border-subtle); display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; color: var(--mf-fg-subtle); font-size: var(--mf-text-sm); }
+.cc .ic { width: 14px; height: 14px; } .cc span { flex: 1; } .cc kbd { background: transparent; box-shadow: none; }
+.tb .sp { flex: 1; }
+.vr { width: 1px; height: 16px; background: var(--mf-border); margin: 0 4px; }
+.badge { position: absolute; top: 2px; right: 1px; min-width: 14px; height: 14px; border-radius: 7px; padding: 0 3px; font: 600 9px/14px var(--mf-font-sans); text-align: center; color: #fff; background: var(--mf-attention); box-shadow: 0 0 0 2px var(--mf-frame); }
+.dark .badge { color: var(--mf-ink); }
+.badge.n { background: var(--mf-active); color: var(--mf-fg); }
+
+/* body */
+.bd { display: grid; grid-template-columns: var(--mf-activitybar-w) 264px 1fr 384px; gap: var(--gut); padding: 0 var(--gut) 0 0; min-height: 0; }
+.ab { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 2px; }
+.ab .ib { width: 36px; height: 36px; border-radius: var(--mf-radius-md); }
+.ab .ib .ic { width: 20px; height: 20px; }
+.ab .ib.on { background: color-mix(in oklab, var(--mf-brand-strong) 14%, transparent); color: var(--mf-brand-strong); }
+.ab .ib .badge { top: 3px; right: 2px; }
+.ab .sp { flex: 1; }
+
+/* pane header */
+.ph { height: var(--mf-panel-header-h); flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--mf-border-subtle); }
+.ph h4 { margin: 0; font-size: var(--mf-text-sm); font-weight: 600; flex: 1; display: flex; align-items: center; gap: 8px; }
+.ph h4 small { font-weight: 400; color: var(--mf-fg-subtle); }
+
+/* tree */
+.tree { padding: 6px; font-size: var(--mf-text-sm); line-height: var(--mf-row-h); }
+.row { display: flex; align-items: center; gap: 6px; height: var(--mf-row-h); border-radius: var(--mf-radius-sm); padding-right: 8px; color: var(--mf-fg); white-space: nowrap; }
+.row .ic { width: 14px; height: 14px; color: var(--mf-fg-subtle); }
+.row .chev { width: 12px; height: 12px; }
+.row .n { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.row .g { font: 500 11px/1 var(--mf-font-mono); }
+.g-m { color: var(--mf-warning); } .g-u { color: var(--mf-success); }
+.row.mod .n { color: var(--mf-warning); } .row.new .n { color: var(--mf-success); }
+.row.sel { background: color-mix(in oklab, var(--mf-brand-strong) 13%, transparent); }
+.row.sel .n { color: var(--mf-fg); }
+.row.hov { background: var(--mf-hover); }
+.row.focus { box-shadow: inset 0 0 0 1.5px var(--mf-brand-strong); }
+
+/* editor */
+.tabs { height: var(--mf-tab-h); flex: none; display: flex; align-items: stretch; background: color-mix(in oklab, var(--mf-frame) 55%, var(--mf-pane)); border-bottom: 1px solid var(--mf-border-subtle); }
+.tab { display: flex; align-items: center; gap: 7px; padding: 0 10px 0 12px; font-size: var(--mf-text-sm); color: var(--mf-fg-muted); border-right: 1px solid var(--mf-border-subtle); white-space: nowrap; }
+.tab .ic { width: 14px; height: 14px; }
+.tab .x { width: 16px; height: 16px; display: grid; place-items: center; border-radius: 4px; color: var(--mf-fg-subtle); }
+.tab .x .ic { width: 12px; height: 12px; }
+.tab .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mf-fg-muted); margin: 0 4px; }
+.tab.on { background: var(--mf-pane); color: var(--mf-fg); margin-bottom: -1px; }
+.tab .ai { color: var(--mf-brand-strong); }
+.tabs .sp { flex: 1; }
+.tabs .acts { display: flex; align-items: center; gap: 2px; padding: 0 6px; }
+.crumbs { height: 32px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 14px; font-size: var(--mf-text-sm); color: var(--mf-fg-subtle); border-bottom: 1px solid var(--mf-border-subtle); }
+.crumbs .ic { width: 12px; height: 12px; }
+.crumbs b { color: var(--mf-fg); font-weight: 500; }
+.crumbs .sp { flex: 1; }
+.code { flex: 1; overflow: hidden; font: 13px/21px var(--mf-font-mono); font-variant-ligatures: contextual; padding: 8px 0; }
+.ln { display: grid; grid-template-columns: 44px 44px 22px 1fr; white-space: pre; color: var(--mf-fg); }
+.ln > :nth-child(-n+2) { text-align: right; padding-right: 10px; color: color-mix(in oklab, var(--mf-fg-subtle) 75%, transparent); font-size: 12px; }
+.ln > :nth-child(3) { color: var(--mf-fg-subtle); text-align: center; }
+.ln.add { background: var(--diff-add); } .ln.add > :nth-child(3) { color: var(--mf-success); }
+.ln.del { background: var(--diff-del); } .ln.del > :nth-child(3) { color: var(--mf-danger); }
+.ln.add em { background: var(--diff-add-strong); font-style: normal; border-radius: 2px; }
+.ln.cur { background: color-mix(in oklab, var(--mf-fg) 4%, transparent); }
+.k { color: var(--syn-kw); } .s { color: var(--syn-str); } .f { color: var(--syn-fn); } .t { color: var(--syn-type); } .nu { color: var(--syn-num); } .c { color: var(--syn-com); font-style: italic; } .p { color: var(--syn-punct); }
+.reviewbar { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border-top: 1px solid var(--mf-border-subtle); background: color-mix(in oklab, var(--mf-attention) 6%, var(--mf-pane)); font-size: var(--mf-text-sm); }
+.reviewbar .sp { flex: 1; }
+.reviewbar .who { display: flex; align-items: center; gap: 8px; color: var(--mf-fg-muted); }
+.reviewbar .who b { color: var(--mf-fg); font-weight: 600; }
+
+/* generic controls used in screen + specimens */
+.btn { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: var(--mf-radius-sm); font: 550 var(--mf-text-sm)/1 var(--mf-font-sans); border: 1px solid transparent; white-space: nowrap; color: var(--mf-fg); }
+.btn .ic { width: 14px; height: 14px; }
+.btn kbd { margin-left: 2px; }
+.btn.pri { background: var(--mf-primary); color: var(--mf-primary-fg); box-shadow: var(--mf-shadow-1); }
+.btn.pri kbd { background: color-mix(in oklab, var(--mf-primary-fg) 14%, transparent); border-color: transparent; color: inherit; box-shadow: none; opacity: .8; }
+.btn.sec { background: var(--mf-raised); border-color: var(--mf-border); box-shadow: var(--mf-shadow-1); }
+.btn.gh { color: var(--mf-fg-muted); }
+.btn.dan { background: var(--mf-danger); color: #fff; }
+.dark .btn.dan { color: #1a0a04; }
+.btn.sm { height: 24px; padding: 0 9px; font-size: var(--mf-text-xs); }
+.btn.lg { height: 32px; padding: 0 14px; font-size: var(--mf-text-base); }
+
+/* bottom panel */
+.mid { display: grid; grid-template-rows: 1fr 268px; gap: var(--gut); min-height: 0; }
+.ptabs { display: flex; align-items: center; gap: 2px; flex: 1; }
+.ptab { height: 24px; padding: 0 10px; border-radius: var(--mf-radius-sm); display: flex; align-items: center; gap: 6px; font-size: var(--mf-text-sm); color: var(--mf-fg-muted); font-weight: 500; }
+.ptab.on { color: var(--mf-fg); background: var(--mf-hover); }
+.cnt { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--mf-active); font: 600 10px/16px var(--mf-font-sans); color: var(--mf-fg); text-align: center; }
+.term-wrap { flex: 1; display: grid; grid-template-columns: 1fr 210px; min-height: 0; }
+.term { padding: 10px 14px; font: 12.5px/19px var(--mf-font-mono); white-space: pre; color: var(--mf-fg); overflow: hidden; }
+.a-g { color: var(--mf-success); } .a-d { color: var(--mf-fg-subtle); } .a-y { color: var(--mf-warning); } .a-b { color: var(--mf-info); } .a-r { color: var(--mf-danger); }
+.cursor { display: inline-block; width: 8px; height: 16px; background: var(--mf-lime); vertical-align: -3px; }
+.sess { border-left: 1px solid var(--mf-border-subtle); padding: 6px; display: flex; flex-direction: column; gap: 2px; font-size: var(--mf-text-sm); }
+.sess .row { padding-left: 8px; }
+
+/* agent panel */
+.agent .list { padding: 6px; display: grid; gap: 2px; border-bottom: 1px solid var(--mf-border-subtle); }
+.ses { display: grid; grid-template-columns: 22px 1fr auto; column-gap: 10px; row-gap: 2px; align-items: center; padding: 7px 8px; border-radius: var(--mf-radius-md); }
+.ses.sel { background: var(--mf-hover); }
+.ses .ag { grid-row: span 2; width: 22px; height: 22px; border-radius: 6px; background: var(--mf-raised); border: 1px solid var(--mf-border); display: grid; place-items: center; color: var(--mf-fg-muted); }
+.ses .ag .ic { width: 13px; height: 13px; }
+.ses .ag.me { background: var(--mf-lime); border-color: transparent; }
+.ses .ag.me svg { width: 16px; height: 16px; color: var(--mf-ink); }
+.ses .tt { font-size: var(--mf-text-sm); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ses .mt { font-size: var(--mf-text-xs); color: var(--mf-fg-subtle); white-space: nowrap; }
+.ses .st { grid-row: span 2; justify-self: end; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 10px; font: 550 var(--mf-text-xs)/1 var(--mf-font-sans); white-space: nowrap; }
+.chip .ic { width: 12px; height: 12px; }
+.chip.needs { color: var(--mf-attention); background: color-mix(in oklab, var(--mf-attention) 13%, transparent); }
+.chip.work { color: var(--mf-brand-strong); background: color-mix(in oklab, var(--mf-brand-strong) 12%, transparent); }
+.chip.done { color: var(--mf-fg-muted); background: var(--mf-hover); }
+.chip.err { color: var(--mf-danger); background: color-mix(in oklab, var(--mf-danger) 12%, transparent); }
+.chip.warn { color: var(--mf-warning); background: color-mix(in oklab, var(--mf-warning) 13%, transparent); }
+.convo { flex: 1; padding: 14px 14px 0; display: flex; flex-direction: column; gap: 12px; overflow: hidden; font-size: var(--mf-text-base); line-height: 20px; }
+.convo h5 { margin: 0; font-size: var(--mf-text-md); font-weight: 600; letter-spacing: -0.006em; }
+.convo .meta { font-size: var(--mf-text-xs); color: var(--mf-fg-subtle); margin-top: 2px; display: flex; gap: 6px; align-items: center; }
+.msg-u { background: var(--mf-raised); border: 1px solid var(--mf-border-subtle); border-radius: var(--mf-radius-md); padding: 9px 12px; }
+.msg-a { color: var(--mf-fg); text-wrap: pretty; }
+code.i { font: 12px/1 var(--mf-font-mono); background: var(--mf-hover); padding: 2px 5px; border-radius: 4px; }
+.steps { display: grid; }
+.step { display: grid; grid-template-columns: 22px 1fr; column-gap: 10px; position: relative; }
+.step::before { content: ""; position: absolute; left: 10px; top: 18px; bottom: -6px; width: 2px; background: var(--rail, var(--mf-border)); border-radius: 1px; }
+.step:last-child::before { display: none; }
+.step.done { --rail: color-mix(in oklab, var(--mf-brand-strong) 55%, transparent); }
+.seg { width: 12px; height: 12px; border-radius: 50%; margin: 5px 0 0 5px; background: var(--mf-brand-strong); box-shadow: 0 0 0 3px var(--mf-pane); position: relative; z-index: 1; }
+.step.todo .seg { background: var(--mf-pane); box-shadow: 0 0 0 3px var(--mf-pane), inset 0 0 0 1.5px var(--mf-control); }
+.shead { width: 24px; height: 24px; margin: -2px 0 0 -1px; position: relative; z-index: 1; color: var(--mf-attention); }
+.step .line { display: flex; align-items: center; gap: 7px; min-height: 22px; font-size: var(--mf-text-sm); white-space: nowrap; }
+.step .line .ic { width: 14px; height: 14px; color: var(--mf-fg-subtle); }
+.step .line b { font-weight: 600; }
+.step .line .tg { font: 12px/1 var(--mf-font-mono); color: var(--mf-fg-muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; padding: 2px 0; }
+.step .line .r, .step .line .chip { flex: none; }
+.step > div { min-width: 0; }
+.step .line .sp { flex: 1; }
+.step .line .r { color: var(--mf-fg-subtle); font-size: var(--mf-text-xs); }
+.step + .step { margin-top: 6px; }
+.appr { margin: 8px 0 4px; border: 1px solid color-mix(in oklab, var(--mf-attention) 45%, var(--mf-border)); border-radius: var(--mf-radius-md); overflow: hidden; background: var(--mf-raised); }
+.appr .ah { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: var(--mf-text-sm); border-bottom: 1px solid var(--mf-border-subtle); }
+.appr .ah .sp { flex: 1; }
+.appr .mini { font: 12px/18px var(--mf-font-mono); padding: 6px 0; white-space: pre; }
+.appr .mini div { padding: 0 10px; } .appr .mini .add { background: var(--diff-add); } .appr .mini .del { background: var(--diff-del); }
+.appr .af { display: flex; justify-content: flex-end; gap: 6px; padding: 8px; border-top: 1px solid var(--mf-border-subtle); }
+.composer { margin: 12px; border: 1px solid var(--mf-border); border-radius: var(--mf-radius-md); background: var(--mf-raised); box-shadow: var(--mf-shadow-1); }
+.composer .ctx { display: flex; gap: 6px; padding: 8px 8px 0; }
+.ctxchip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 6px 0 6px; border-radius: var(--mf-radius-sm); background: var(--mf-hover); font: 12px/1 var(--mf-font-mono); color: var(--mf-fg-muted); }
+.ctxchip .ic { width: 12px; height: 12px; }
+.composer .ta { padding: 8px 12px; min-height: 52px; color: var(--mf-fg-subtle); font-size: var(--mf-text-base); }
+.composer .cf { display: flex; align-items: center; gap: 4px; padding: 0 6px 6px 8px; font-size: var(--mf-text-xs); color: var(--mf-fg-muted); }
+.composer .cf .sp { flex: 1; }
+.sel-pill { height: 24px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; border-radius: var(--mf-radius-sm); font-size: var(--mf-text-xs); color: var(--mf-fg-muted); }
+.sel-pill .ic { width: 12px; height: 12px; }
+.send { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--mf-primary); color: var(--mf-primary-fg); }
+.send .ic { width: 14px; height: 14px; }
+.stopb { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--mf-hover); color: var(--mf-fg); border: 1px solid var(--mf-border); }
+.stopb i { width: 9px; height: 9px; border-radius: 2px; background: currentColor; display: block; }
+.meter { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--mf-fg-muted) 18%, var(--mf-active) 0); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+
+/* the crawl, compact (horizontal) */
+.crawl { display: inline-flex; align-items: center; }
+.crawl i { width: 7px; height: 7px; border-radius: 50%; background: var(--mf-brand-strong); box-shadow: 0 0 0 1.5px var(--cbg, var(--mf-pane)); margin-left: -1px; display: block; }
+.crawl i.t { background: var(--cbg, var(--mf-pane)); box-shadow: 0 0 0 1.5px var(--cbg, var(--mf-pane)), inset 0 0 0 1.25px var(--mf-control); }
+.crawl svg { width: 14px; height: 14px; margin-left: -1px; position: relative; }
+.crawl.needs svg { color: var(--mf-attention); } .crawl.work svg { color: var(--mf-brand-strong); } .crawl.err svg { color: var(--mf-danger); } .crawl.done svg { color: var(--mf-brand-strong); }
+.crawl.err i { background: color-mix(in oklab, var(--mf-brand-strong) 45%, var(--mf-control)); }
+
+/* status bar */
+.sb { display: flex; align-items: center; gap: 2px; padding: 0 10px 0 8px; font-size: var(--mf-text-xs); color: var(--mf-fg-muted); }
+.sbi { height: 20px; display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; border-radius: var(--mf-radius-xs); white-space: nowrap; }
+.sbi .ic { width: 12px; height: 12px; }
+.sbi .dotok { width: 6px; height: 6px; border-radius: 50%; background: var(--mf-success); }
+.sb .sp { flex: 1; }
+.sbi.attn { color: var(--mf-fg); }
+.sbi.priv { color: var(--mf-warning); background: color-mix(in oklab, var(--mf-warning) 12%, transparent); }
+
+/* variants */
+.win.light { box-shadow: var(--mf-shadow-3); }
+.zoom-78 { zoom: .78; } .zoom-40 { zoom: .40; } .zoom-36 { zoom: .36; }
+.win.compact { width: 1180px; } .win.compact .bd { grid-template-columns: var(--mf-activitybar-w) 1fr; }
+.win.compact .bd > .side, .win.compact .bd > .agent { display: none; }
+.win.compact .cc { width: 380px; }
+.win.ultra { width: 3200px; height: 1240px; } .win.ultra .bd { grid-template-columns: var(--mf-activitybar-w) 300px 1fr 440px; }
+
+/* ================= SPECIMENS ================= */
+.card.z > :not(.h3) { zoom: 1.2; }
+.chip.big { height: 28px; padding: 0 12px; font-size: 14px; border-radius: 14px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
+.spec-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.spec-label { font-size: 13px; color: var(--mf-fg-subtle); margin: 22px 0 10px; }
+.spec-label:first-of-type { margin-top: 18px; }
+.sw-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+.sw { border-radius: 12px; border: 1px solid var(--mf-border); overflow: hidden; background: var(--mf-pane); }
+.sw .chipc { height: 88px; display: flex; align-items: flex-end; justify-content: space-between; padding: 10px 12px; font: 600 14px/1 var(--mf-font-sans); }
+.sw .lbl { padding: 10px 12px 12px; font-size: 13px; line-height: 18px; }
+.sw .lbl span { display: block; color: var(--mf-fg-subtle); font: 12px/18px var(--mf-font-mono); }
+.ratio { font: 500 12px/1 var(--mf-font-mono); padding: 4px 6px; border-radius: 6px; background: color-mix(in srgb, currentColor 14%, transparent); }
+.typeline { display: grid; grid-template-columns: 150px 1fr 280px; align-items: baseline; gap: 24px; padding: 14px 0; border-bottom: 1px solid var(--mf-border-subtle); }
+.typeline .m { font: 13px/18px var(--mf-font-mono); color: var(--mf-fg-subtle); }
+.typeline .u { font-size: 14px; color: var(--mf-fg-muted); }
+.lig { font: 30px/44px var(--mf-font-mono); font-variant-ligatures: contextual; letter-spacing: 0; }
+.bar { height: 12px; border-radius: 3px; background: var(--mf-brand-strong); }
+.tok { display: grid; grid-template-columns: 90px 1fr 70px; gap: 16px; align-items: center; font-size: 14px; padding: 7px 0; }
+.tok .m { font: 13px/1 var(--mf-font-mono); color: var(--mf-fg-subtle); }
+.rad { width: 88px; height: 64px; background: var(--mf-raised); border: 1px solid var(--mf-border); }
+.elev { height: 96px; border-radius: 12px; background: var(--mf-raised); border: 1px solid var(--mf-border-subtle); display: flex; align-items: flex-end; padding: 12px; font-size: 13px; color: var(--mf-fg-muted); }
+.curve { width: 100%; height: 150px; }
+
+.input { height: 30px; border-radius: var(--mf-radius-sm); border: 1px solid var(--mf-control); background: var(--mf-pane); padding: 0 10px; display: flex; align-items: center; gap: 8px; font-size: var(--mf-text-base); color: var(--mf-fg); width: 280px; }
+.input .ph2 { color: var(--mf-fg-subtle); flex: 1; }
+.input .ic { width: 14px; height: 14px; color: var(--mf-fg-subtle); }
+.input.focus { border-color: var(--mf-brand-strong); box-shadow: 0 0 0 3px color-mix(in oklab, var(--mf-brand-strong) 25%, transparent); }
+.input.err { border-color: var(--mf-danger); }
+.fld label { display: block; font-size: var(--mf-text-sm); font-weight: 550; margin-bottom: 6px; }
+.fld .hint { font-size: var(--mf-text-xs); color: var(--mf-fg-subtle); margin-top: 6px; display: flex; gap: 5px; align-items: center; }
+.fld .hint.e { color: var(--mf-danger); } .fld .hint .ic { width: 12px; height: 12px; }
+.btn.focusring, .focusring { box-shadow: 0 0 0 2px var(--mf-pane), 0 0 0 4px var(--mf-brand-strong); }
+.menu { width: 300px; background: var(--mf-raised); border: 1px solid var(--mf-border); border-radius: var(--mf-radius-md); box-shadow: var(--mf-shadow-2), var(--mf-highlight); padding: 4px; font-size: var(--mf-text-sm); }
+.mi { height: 28px; display: flex; align-items: center; gap: 9px; padding: 0 8px; border-radius: var(--mf-radius-sm); }
+.mi .ic { width: 14px; height: 14px; color: var(--mf-fg-subtle); }
+.mi .sp { flex: 1; }
+.mi .sc { font-size: var(--mf-text-xs); color: var(--mf-fg-subtle); }
+.mi.hl { background: var(--mf-hover); } .mi.dng { color: var(--mf-danger); } .mi.dng .ic { color: var(--mf-danger); }
+.msep { height: 1px; background: var(--mf-border-subtle); margin: 4px -4px; }
+.tip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: var(--mf-radius-sm); background: var(--mf-fg); color: var(--mf-frame); font-size: var(--mf-text-xs); font-weight: 500; box-shadow: var(--mf-shadow-2); }
+.tip kbd { background: color-mix(in oklab, var(--mf-frame) 18%, transparent); border-color: transparent; box-shadow: none; color: inherit; opacity: .8; }
+.toast { width: 380px; background: var(--mf-raised); border: 1px solid var(--mf-border); border-radius: var(--mf-radius-md); box-shadow: var(--mf-shadow-2), var(--mf-highlight); padding: 12px; display: grid; grid-template-columns: 22px 1fr; gap: 10px; font-size: var(--mf-text-sm); }
+.toast b { font-weight: 600; display: block; } .toast p { margin: 2px 0 0; color: var(--mf-fg-muted); }
+.toast .acts { display: flex; gap: 6px; margin-top: 10px; }
+.dlg { width: 480px; background: var(--mf-raised); border: 1px solid var(--mf-border); border-radius: var(--mf-radius-xl); box-shadow: var(--mf-shadow-3), var(--mf-highlight); }
+.dlg .b { padding: 20px 20px 18px; } .dlg h4 { margin: 0; font-size: var(--mf-text-lg); font-weight: 600; letter-spacing: -0.01em; }
+.dlg p { margin: 8px 0 0; color: var(--mf-fg-muted); font-size: var(--mf-text-base); line-height: 20px; }
+.dlg .f { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--mf-border-subtle); background: color-mix(in oklab, var(--mf-frame) 40%, var(--mf-raised)); border-radius: 0 0 var(--mf-radius-xl) var(--mf-radius-xl); }
+.pal { width: 560px; background: var(--mf-raised); border: 1px solid var(--mf-border); border-radius: var(--mf-radius-xl); box-shadow: var(--mf-shadow-3), var(--mf-highlight); overflow: hidden; }
+.pal .q { height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--mf-border-subtle); font-size: 15px; }
+.pal .q .ic { width: 16px; height: 16px; color: var(--mf-fg-subtle); }
+.pal .q .caret { width: 1.5px; height: 18px; background: var(--mf-brand-strong); margin-left: -8px; }
+.pal .grp { padding: 8px 8px 4px; }
+.pal .gl { font-size: var(--mf-text-xs); color: var(--mf-fg-subtle); padding: 4px 8px 6px; }
+.pal .it { height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: var(--mf-radius-sm); font-size: var(--mf-text-base); }
+.pal .it .ic { width: 15px; height: 15px; color: var(--mf-fg-subtle); }
+.pal .it .sp { flex: 1; } .pal .it mark { background: none; color: var(--mf-brand-strong); font-weight: 600; }
+.pal .it.hl { background: var(--mf-hover); }
+.pal .ft { display: flex; gap: 16px; padding: 8px 16px; border-top: 1px solid var(--mf-border-subtle); font-size: var(--mf-text-xs); color: var(--mf-fg-subtle); }
+.pal .ft span { display: inline-flex; gap: 6px; align-items: center; }
+.empty { text-align: center; padding: 40px 24px; }
+.empty svg.mk { width: 56px; height: 56px; color: var(--mf-fg-subtle); --mark-tip: currentColor; }
+.empty h4 { margin: 14px 0 0; font-size: var(--mf-text-lg); font-weight: 600; }
+.empty p { margin: 6px auto 16px; color: var(--mf-fg-muted); font-size: var(--mf-text-base); max-width: 34ch; }
+.skel { height: 10px; border-radius: 4px; background: var(--mf-hover); }
+.switch { width: 30px; height: 18px; border-radius: 9px; background: var(--mf-active); position: relative; border: 1px solid var(--mf-control); }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--mf-fg-muted); }
+.switch.on { background: var(--mf-brand-strong); border-color: transparent; } .switch.on::after { left: 14px; background: var(--mf-pane); }
+.cb { width: 16px; height: 16px; border-radius: var(--mf-radius-xs); border: 1px solid var(--mf-control); display: grid; place-items: center; }
+.cb.on { background: var(--mf-brand-strong); border-color: transparent; color: var(--mf-pane); }
+.cb .ic { width: 12px; height: 12px; }
+.seg-ctl { display: inline-flex; padding: 2px; border-radius: var(--mf-radius-sm); background: var(--mf-hover); gap: 2px; }
+.seg-ctl span { height: 24px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: 4px; font-size: var(--mf-text-sm); color: var(--mf-fg-muted); }
+.seg-ctl span .ic { width: 13px; height: 13px; }
+.seg-ctl .on { background: var(--mf-raised); color: var(--mf-fg); box-shadow: var(--mf-shadow-1); }
+.state-tile { padding: 22px; border-radius: 14px; background: var(--mf-pane); border: 1px solid var(--mf-border-subtle); }
+.state-tile .big { display: flex; align-items: center; height: 48px; }
+.state-tile .big .crawl i { width: 22px; height: 22px; box-shadow: 0 0 0 4px var(--mf-pane); margin-left: -3px; }
+.state-tile .big .crawl i.t { box-shadow: 0 0 0 4px var(--mf-pane), inset 0 0 0 2.5px var(--mf-control); }
+.state-tile .big .crawl svg { width: 44px; height: 44px; margin-left: -3px; }
+.state-tile h4 { margin: 16px 0 4px; font-size: 16px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.state-tile p { margin: 0; font-size: 14px; line-height: 21px; color: var(--mf-fg-muted); }
+.anat { position: relative; height: 260px; display: grid; place-items: center; }
+.anat .crawl i { width: 46px; height: 46px; box-shadow: 0 0 0 7px var(--mf-pane); margin-left: -6px; }
+.anat .crawl i.t { box-shadow: 0 0 0 7px var(--mf-pane), inset 0 0 0 4px var(--mf-control); }
+.anat .crawl svg { width: 104px; height: 104px; margin-left: -8px; }
+.anat .lb { position: absolute; font-size: 14px; color: var(--mf-fg-muted); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.anat .lb::before { content: ""; width: 1px; height: 30px; background: var(--mf-border-strong, var(--mf-control)); order: var(--o, 0); margin-left: 10px; }
+.chrome-strip { border-radius: 12px; overflow: hidden; border: 1px solid var(--mf-border); background: var(--mf-frame); }
+.chrome-strip .tb { padding-left: 12px; height: 40px; }
+.wc { display: flex; align-self: stretch; margin-right: -8px; }
+.wc span { width: 46px; display: grid; place-items: center; color: var(--mf-fg-muted); }
+.wc span .ic { width: 14px; height: 14px; }
+
+.wcl { display: flex; gap: 8px; margin-left: 6px; }
+.wcl span { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--mf-hover); color: var(--mf-fg-muted); }
+.wcl span .ic { width: 12px; height: 12px; }
+.mark-sm { width: 18px; height: 18px; color: var(--mf-lime); }
+.light-scope .mark-sm { color: var(--mf-fg); }
+.foot { margin-top: 152px; padding-top: 40px; border-top: 1px solid var(--mf-border); display: flex; justify-content: space-between; align-items: center; color: var(--mf-fg-subtle); font-size: 15px; }
+.foot .l { display: flex; align-items: center; gap: 14px; }
+.foot svg { width: 28px; height: 28px; color: var(--mf-lime); }
+</style>
+</head>
+<body class="dark">
+
+<!-- Brand symbols, traced from logos/dark_icon.WEBP (see assets/maurf-mark.svg). -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <mask id="gapm"><rect width="1000" height="1000" fill="#fff"/><circle cx="460.5" cy="621" r="287" fill="#000"/></mask>
+    <mask id="eyem"><rect width="1000" height="1000" fill="#fff"/><circle cx="586" cy="609.5" r="35" fill="#000"/></mask>
+    <mask id="hm"><rect x="-50" y="-50" width="200" height="200" fill="#fff"/><circle cx="64" cy="58" r="9" fill="#000"/></mask>
+  </defs>
+  <symbol id="mark" viewBox="0 40 860 880">
+    <circle cx="124.5" cy="695" r="205" fill="currentColor" mask="url(#gapm)"/>
+    <g mask="url(#eyem)" stroke="currentColor" stroke-linecap="round" fill="none">
+      <circle cx="460.5" cy="621" r="259.5" fill="currentColor" stroke="none"/>
+      <path d="M540 440 L588 215 C602 146 660 113 750 116" stroke-width="69"/>
+      <path d="M494 288 H650" stroke-width="61"/>
+    </g>
+    <circle cx="765.5" cy="119" r="52" fill="var(--mark-tip, #F28583)"/>
+  </symbol>
+  <!-- The Crawl's head: one body segment with the mark's eye and antenna. The antenna tip lights only when the agent needs you. -->
+  <symbol id="head" viewBox="0 0 100 100" overflow="visible">
+    <g mask="url(#hm)"><circle cx="50" cy="60" r="34" fill="currentColor"/></g>
+    <path d="M61 30 L66 14 C68 7 74 4 82 5" stroke="currentColor" stroke-width="8" stroke-linecap="round" fill="none"/>
+    <circle cx="86" cy="5" r="8" fill="var(--tip, currentColor)"/>
+  </symbol>
+</svg>
+
+<!-- ======================= THE SCREEN (template) ======================= -->
+<template id="screen">
+<div class="tb">
+  <div class="lights"><i></i><i></i><i></i></div>
+  <div class="space"><span class="av">m</span>maurf <small>· 4 tabs</small><i class="ic" data-i="ArrowDown01Icon"></i></div>
+  <div class="cc"><i class="ic" data-i="Search01Icon"></i><span>Search files, commands and agents</span><kbd>⌘</kbd><kbd>K</kbd></div>
+  <div class="sp"></div>
+  <span class="ib"><i class="ic" data-i="Notification03Icon"></i><span class="badge">1</span></span>
+  <span class="vr"></span>
+  <span class="ib on"><i class="ic" data-i="SidebarLeftIcon"></i></span>
+  <span class="ib on"><i class="ic" data-i="LayoutBottomIcon"></i></span>
+  <span class="ib on"><i class="ic" data-i="SidebarRightIcon"></i></span>
+  <span class="vr"></span>
+  <span class="ib"><i class="ic" data-i="Settings01Icon"></i></span>
+</div>
+
+<div class="bd">
+  <!-- activity bar -->
+  <nav class="ab">
+    <span class="ib on"><i class="ic" data-i="FolderTreeIcon"></i></span>
+    <span class="ib"><i class="ic" data-i="Search01Icon"></i></span>
+    <span class="ib"><i class="ic" data-i="GitBranchIcon"></i><span class="badge n">3</span></span>
+    <span class="ib"><i class="ic" data-i="GitCommitIcon"></i></span>
+    <span class="ib"><i class="ic" data-i="AiChat02Icon"></i><span class="badge">1</span></span>
+    <span class="sp"></span>
+    <span class="ib"><i class="ic" data-i="Settings01Icon"></i></span>
+  </nav>
+
+  <!-- sidebar: explorer -->
+  <section class="pane side">
+    <div class="ph"><h4>maurf <small>main</small></h4>
+      <span class="ib sm"><i class="ic" data-i="FileEditIcon"></i></span><span class="ib sm"><i class="ic" data-i="Folder01Icon"></i></span><span class="ib sm"><i class="ic" data-i="RefreshIcon"></i></span></div>
+    <div class="tree">
+      <div class="row"><i class="ic chev" data-i="ArrowDown01Icon"></i><i class="ic" data-i="FolderOpenIcon"></i><span class="n">src</span></div>
+      <div class="row" style="padding-left:18px"><i class="ic chev" data-i="ArrowRight01Icon"></i><i class="ic" data-i="Folder01Icon"></i><span class="n">app</span></div>
+      <div class="row" style="padding-left:18px"><i class="ic chev" data-i="ArrowRight01Icon"></i><i class="ic" data-i="Folder01Icon"></i><span class="n">components</span></div>
+      <div class="row" style="padding-left:18px"><i class="ic chev" data-i="ArrowDown01Icon"></i><i class="ic" data-i="FolderOpenIcon"></i><span class="n">modules</span></div>
+      <div class="row" style="padding-left:36px"><i class="ic chev" data-i="ArrowRight01Icon"></i><i class="ic" data-i="Folder01Icon"></i><span class="n">agents</span></div>
+      <div class="row" style="padding-left:36px"><i class="ic chev" data-i="ArrowRight01Icon"></i><i class="ic" data-i="Folder01Icon"></i><span class="n">ai</span></div>
+      <div class="row" style="padding-left:36px"><i class="ic chev" data-i="ArrowRight01Icon"></i><i class="ic" data-i="Folder01Icon"></i><span class="n">editor</span></div>
+      <div class="row" style="padding-left:36px"><i class="ic chev" data-i="ArrowDown01Icon"></i><i class="ic" data-i="FolderOpenIcon"></i><span class="n">source-control</span><span class="g g-m">●</span></div>
+      <div class="row" style="padding-left:66px"><i class="ic" data-i="SourceCodeIcon"></i><span class="n">SourceControlPanel.tsx</span></div>
+      <div class="row hov" style="padding-left:66px"><i class="ic" data-i="SourceCodeIcon"></i><span class="n">useSourceControl.ts</span></div>
+      <div class="row" style="padding-left:66px"><i class="ic" data-i="SourceCodeIcon"></i><span class="n">repositoryTarget.ts</span></div>
+      <div class="row sel mod" style="padding-left:66px"><i class="ic" data-i="SourceCodeIcon"></i><span class="n">watchSourceControl.ts</span><span class="g g-m">M</span></div>
+      <div class="row mod" style="padding-left:66px"><i class="ic" data-i="SourceCodeIcon"></i><span class="n">watchSourceControl.test.ts</span><span class="g g-m">M</span></div>
+      <div class="row" style="padding-left:36px"><i class="ic chev" data-i="ArrowRight01Icon"></i><i class="ic" data-i="Folder01Icon"></i><span class="n">spaces</span></div>
+      <div class="row" style="padding-left:36px"><i class="ic chev" data-i="ArrowRight01Icon"></i><i class="ic" data-i="Folder01Icon"></i><span class="n">terminal</span></div>
+      <div class="row" style="padding-left:36px"><i class="ic chev" data-i="ArrowRight01Icon"></i><i class="ic" data-i="Folder01Icon"></i><span class="n">theme</span></div>
+      <div class="row" style="padding-left:18px"><i class="ic chev" data-i="ArrowRight01Icon"></i><i class="ic" data-i="Folder01Icon"></i><span class="n">styles</span></div>
+      <div class="row" style="padding-left:18px"><i class="ic chev" data-i="ArrowRight01Icon"></i><i class="ic" data-i="Folder01Icon"></i><span class="n">settings</span></div>
+      <div class="row"><i class="ic chev" data-i="ArrowRight01Icon"></i><i class="ic" data-i="Folder01Icon"></i><span class="n">src-tauri</span></div>
+      <div class="row" style="padding-left:18px"><i class="ic" data-i="File01Icon"></i><span class="n">package.json</span></div>
+      <div class="row new" style="padding-left:18px"><i class="ic" data-i="File01Icon"></i><span class="n">PRODUCT.md</span><span class="g g-u">U</span></div>
+      <div class="row" style="padding-left:18px"><i class="ic" data-i="File01Icon"></i><span class="n">README.md</span></div>
+    </div>
+  </section>
+
+  <!-- editor + bottom panel -->
+  <div class="mid">
+    <section class="pane">
+      <div class="tabs">
+        <div class="tab on"><i class="ic ai" data-i="GitCompareIcon"></i>watchSourceControl.ts<span style="color:var(--mf-fg-subtle)">· AI diff</span><span class="x"><i class="ic" data-i="Cancel01Icon"></i></span></div>
+        <div class="tab"><i class="ic" data-i="SourceCodeIcon"></i>watchSourceControl.test.ts<span class="dot"></span></div>
+        <div class="tab"><i class="ic" data-i="SourceCodeIcon"></i>useSourceControl.ts</div>
+        <div class="tab"><i class="ic" data-i="File01Icon"></i>PRODUCT.md</div>
+        <div class="sp"></div>
+        <div class="acts"><span class="ib sm"><i class="ic" data-i="LayoutTwoColumnIcon"></i></span><span class="ib sm"><i class="ic" data-i="MoreHorizontalIcon"></i></span></div>
+      </div>
+      <div class="crumbs">src<i class="ic" data-i="ArrowRight01Icon"></i>modules<i class="ic" data-i="ArrowRight01Icon"></i>source-control<i class="ic" data-i="ArrowRight01Icon"></i><b>watchSourceControl.ts</b><span class="sp"></span><span class="chip needs"><i class="ic" data-i="Clock01Icon"></i>Pending review</span></div>
+      <div class="code">
+<div class="ln"><span>1</span><span>1</span><span></span><span><span class="k">import</span> <span class="p">{</span> subscribeGitChanges <span class="p">}</span> <span class="k">from</span> <span class="s">"@/modules/git"</span><span class="p">;</span></span></div>
+<div class="ln"><span>2</span><span>2</span><span></span><span></span></div>
+<div class="ln del"><span>3</span><span></span><span>−</span><span><span class="k">const</span> REFRESH_DELAY_MS <span class="p">=</span> <span class="nu">200</span><span class="p">;</span></span></div>
+<div class="ln add"><span></span><span>3</span><span>+</span><span><span class="c">/** Coalesces a burst of git events into one refresh. */</span></span></div>
+<div class="ln add"><span></span><span>4</span><span>+</span><span><em><span class="k">export</span></em> <span class="k">const</span> REFRESH_DELAY_MS <span class="p">=</span> <span class="nu">200</span><span class="p">;</span></span></div>
+<div class="ln"><span>4</span><span>5</span><span></span><span></span></div>
+<div class="ln"><span>5</span><span>6</span><span></span><span><span class="k">export function</span> <span class="f">watchSourceControl</span><span class="p">(</span></span></div>
+<div class="ln"><span>6</span><span>7</span><span></span><span>  repoRoot<span class="p">:</span> <span class="t">string</span><span class="p">,</span></span></div>
+<div class="ln"><span>7</span><span>8</span><span></span><span>  refresh<span class="p">:</span> <span class="p">()</span> <span class="k">=></span> <span class="t">Promise</span><span class="p">&lt;</span><span class="t">void</span><span class="p">&gt;,</span></span></div>
+<div class="ln"><span>8</span><span>9</span><span></span><span>  currentRefresh<span class="p">:</span> <span class="p">()</span> <span class="k">=></span> <span class="t">Promise</span><span class="p">&lt;</span><span class="t">void</span><span class="p">&gt;</span> <span class="p">|</span> <span class="t">undefined</span><span class="p">,</span></span></div>
+<div class="ln add"><span></span><span>10</span><span>+</span><span>  <em>delayMs <span class="p">=</span> REFRESH_DELAY_MS<span class="p">,</span></em></span></div>
+<div class="ln"><span>9</span><span>11</span><span></span><span><span class="p">):</span> <span class="p">()</span> <span class="k">=></span> <span class="t">void</span> <span class="p">{</span></span></div>
+<div class="ln"><span>10</span><span>12</span><span></span><span>  <span class="k">let</span> disposed <span class="p">=</span> <span class="k">false</span><span class="p">;</span></span></div>
+<div class="ln"><span>11</span><span>13</span><span></span><span>  <span class="k">let</span> pending <span class="p">=</span> <span class="k">false</span><span class="p">;</span></span></div>
+<div class="ln"><span>12</span><span>14</span><span></span><span>  <span class="k">let</span> running <span class="p">=</span> <span class="k">false</span><span class="p">;</span></span></div>
+<div class="ln"><span>13</span><span>15</span><span></span><span>  <span class="k">let</span> timer<span class="p">:</span> <span class="t">ReturnType</span><span class="p">&lt;</span><span class="k">typeof</span> setTimeout<span class="p">&gt;</span> <span class="p">|</span> <span class="t">undefined</span><span class="p">;</span></span></div>
+<div class="ln"><span>14</span><span>16</span><span></span><span></span></div>
+<div class="ln cur"><span>15</span><span>17</span><span></span><span>  <span class="k">const</span> <span class="f">schedule</span> <span class="p">=</span> <span class="p">()</span> <span class="k">=></span> <span class="p">{</span></span></div>
+<div class="ln"><span>16</span><span>18</span><span></span><span>    <span class="k">if</span> <span class="p">(</span>disposed <span class="p">||</span> running <span class="p">||</span> timer <span class="p">!==</span> <span class="t">undefined</span> <span class="p">||</span> <span class="p">!</span>pending<span class="p">)</span> <span class="k">return</span><span class="p">;</span></span></div>
+<div class="ln"><span>17</span><span>19</span><span></span><span>    timer <span class="p">=</span> <span class="f">setTimeout</span><span class="p">(()</span> <span class="k">=></span> <span class="p">{</span></span></div>
+<div class="ln"><span>18</span><span>20</span><span></span><span>      timer <span class="p">=</span> <span class="t">undefined</span><span class="p">;</span></span></div>
+<div class="ln"><span>19</span><span>21</span><span></span><span>      <span class="k">void</span> <span class="f">run</span><span class="p">();</span></span></div>
+<div class="ln del"><span>20</span><span></span><span>−</span><span>    <span class="p">},</span> REFRESH_DELAY_MS<span class="p">);</span></span></div>
+<div class="ln add"><span></span><span>22</span><span>+</span><span>    <span class="p">},</span> <em>delayMs</em><span class="p">);</span></span></div>
+<div class="ln"><span>21</span><span>23</span><span></span><span>  <span class="p">};</span></span></div>
+<div class="ln"><span>22</span><span>24</span><span></span><span></span></div>
+<div class="ln"><span>23</span><span>25</span><span></span><span>  <span class="k">const</span> <span class="f">run</span> <span class="p">=</span> <span class="k">async</span> <span class="p">()</span> <span class="k">=></span> <span class="p">{</span></span></div>
+<div class="ln"><span>24</span><span>26</span><span></span><span>    running <span class="p">=</span> <span class="k">true</span><span class="p">;</span></span></div>
+<div class="ln"><span>25</span><span>27</span><span></span><span>    <span class="k">try</span> <span class="p">{</span></span></div>
+<div class="ln"><span>26</span><span>28</span><span></span><span>      <span class="c">// A request begun before the event may contain the old snapshot.</span></span></div>
+<div class="ln"><span>27</span><span>29</span><span></span><span>      <span class="k">await</span> <span class="f">currentRefresh</span><span class="p">();</span></span></div>
+      </div>
+      <div class="reviewbar">
+        <span class="who"><span class="crawl needs" style="--cbg:color-mix(in oklab, var(--mf-attention) 6%, var(--mf-pane))"><i></i><i></i><i></i><svg viewBox="0 0 100 100" style="--tip:var(--mf-attention)"><use href="#head"/></svg></span><b>Maurf agent</b> wants to edit this file · <span class="tnum">+4 −2</span></span>
+        <span class="sp"></span>
+        <span class="btn gh sm">Open file</span>
+        <span class="btn sec sm">Deny<kbd>⌘⌫</kbd></span>
+        <span class="btn pri sm"><i class="ic" data-i="Tick02Icon"></i>Approve edit<kbd>⌘↵</kbd></span>
+      </div>
+    </section>
+
+    <section class="pane">
+      <div class="ph" style="padding-left:6px">
+        <div class="ptabs"><span class="ptab on"><i class="ic" style="width:14px;height:14px" data-i="TerminalIcon"></i>Terminal</span><span class="ptab">Problems <span class="cnt">2</span></span><span class="ptab">Output</span></div>
+        <span class="ib sm"><i class="ic" data-i="Add01Icon"></i></span><span class="ib sm"><i class="ic" data-i="LayoutTwoColumnIcon"></i></span><span class="ib sm"><i class="ic" data-i="Delete02Icon"></i></span><span class="ib sm"><i class="ic" data-i="ArrowExpandIcon"></i></span><span class="ib sm"><i class="ic" data-i="Cancel01Icon"></i></span>
+      </div>
+      <div class="term-wrap">
+<div class="term"><span class="a-b">~/code/maurf</span> <span class="a-d">on</span> <span class="a-g">main</span> <span class="a-d">›</span> pnpm vitest run source-control
+
+ <span class="a-b">RUN</span>  <span class="a-d">v4.1.11 ~/code/maurf</span>
+
+ <span class="a-g">✓</span> src/modules/source-control/repositoryTarget.test.ts <span class="a-d">(12 tests)</span> <span class="a-y">18ms</span>
+ <span class="a-g">✓</span> src/modules/source-control/statusConsumers.test.ts <span class="a-d">(9 tests)</span> <span class="a-y">11ms</span>
+ <span class="a-g">✓</span> src/modules/source-control/watchSourceControl.test.ts <span class="a-d">(6 tests)</span> <span class="a-y">1214ms</span>
+ <span class="a-g">✓</span> src/modules/source-control/useSourceControl.watch.test.tsx <span class="a-d">(14 tests)</span> <span class="a-y">2890ms</span>
+
+ <span class="a-d">Test Files</span>  <span class="a-g">4 passed</span> (4)
+      <span class="a-d">Tests</span>  <span class="a-g">41 passed</span> (41)
+   <span class="a-d">Duration</span>  4.21s
+
+<span class="a-b">~/code/maurf</span> <span class="a-d">on</span> <span class="a-g">main</span> <span class="a-d">›</span> <span class="cursor"></span></div>
+        <div class="sess">
+          <div class="row sel"><i class="ic" data-i="TerminalIcon"></i><span class="n">zsh</span><span class="g" style="color:var(--mf-fg-subtle)">maurf</span></div>
+          <div class="row"><i class="ic" data-i="CommandLineIcon"></i><span class="n">claude</span><span class="crawl work"><i></i><i></i><i></i><i></i><svg viewBox="0 0 100 100"><use href="#head"/></svg></span></div>
+          <div class="row"><i class="ic" data-i="CommandLineIcon"></i><span class="n">codex</span><span class="crawl done"><i></i><i></i><svg viewBox="0 0 100 100"><use href="#head"/></svg></span></div>
+          <div class="row"><i class="ic" data-i="IncognitoIcon"></i><span class="n">private</span><span class="g" style="color:var(--mf-warning)">hidden from AI</span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- agent panel -->
+  <section class="pane agent">
+    <div class="ph"><h4>Agents <small>4 sessions</small></h4><span class="ib sm"><i class="ic" data-i="Add01Icon"></i></span><span class="ib sm"><i class="ic" data-i="ArrowUpRight01Icon"></i></span><span class="ib sm"><i class="ic" data-i="MoreHorizontalIcon"></i></span></div>
+    <div class="list">
+      <div class="ses sel" style="--cbg:var(--mf-hover)"><span class="ag me"><svg viewBox="0 40 860 880"><use href="#mark"/></svg></span><span class="tt">Speed up the watcher tests</span><span class="st"><span class="chip needs">Needs approval</span></span><span class="mt">Maurf agent · sonnet-5.5 · 1m 12s</span></div>
+      <div class="ses"><span class="ag"><i class="ic" data-i="CommandLineIcon"></i></span><span class="tt">Refactor tab close guards</span><span class="st"><span class="chip work"><span class="crawl work" style="--cbg:color-mix(in oklab, var(--mf-brand-strong) 12%, var(--mf-pane))"><i></i><i></i><svg viewBox="0 0 100 100"><use href="#head"/></svg></span>Working</span></span><span class="mt">Claude Code · step 7 · 4m</span></div>
+      <div class="ses"><span class="ag"><i class="ic" data-i="CommandLineIcon"></i></span><span class="tt">Document Spaces in README</span><span class="st"><span class="chip done"><i class="ic" data-i="Tick02Icon"></i>Done</span></span><span class="mt">Codex · 9 steps · 2m ago</span></div>
+      <div class="ses"><span class="ag"><i class="ic" data-i="CommandLineIcon"></i></span><span class="tt">Bump window-vibrancy</span><span class="st"><span class="chip err"><i class="ic" data-i="Alert02Icon"></i>Error</span></span><span class="mt">Gemini · exited with code 1</span></div>
+    </div>
+    <div class="convo">
+      <div><h5>Speed up the watcher tests</h5><div class="meta">sonnet-5.5 <span>·</span> <span class="tnum">18% context</span> <span>·</span> <span class="tnum">$0.04</span></div></div>
+      <div class="msg-u">The watcher tests wait 200 ms per refresh. Let them pass a shorter delay.</div>
+      <div class="msg-a"><code class="i">watchSourceControl</code> hard-codes <code class="i">REFRESH_DELAY_MS</code>. I'll take the delay as an optional argument that defaults to it, then pass <code class="i">0</code> from the tests.</div>
+      <div class="steps">
+        <div class="step done"><span class="seg"></span><div class="line"><i class="ic" data-i="FileSearchIcon"></i><b>Read</b><span class="tg">watchSourceControl.ts</span><span class="sp"></span><span class="r tnum">60 lines</span></div></div>
+        <div class="step done"><span class="seg"></span><div class="line"><i class="ic" data-i="FileSearchIcon"></i><b>Read</b><span class="tg">watchSourceControl.test.ts</span><span class="sp"></span><span class="r tnum">142 lines</span></div></div>
+        <div class="step done"><span class="seg"></span><div class="line"><i class="ic" data-i="Search01Icon"></i><b>Search</b><span class="tg">REFRESH_DELAY_MS</span><span class="sp"></span><span class="r tnum">3 results</span></div></div>
+        <div class="step"><svg class="shead" viewBox="0 0 100 100" style="--tip:var(--mf-attention)"><use href="#head"/></svg>
+          <div><div class="line"><i class="ic" data-i="FileEditIcon"></i><b>Edit file</b><span class="tg">watchSourceControl.ts</span></div>
+            <div class="appr">
+              <div class="ah"><span class="chip needs">Needs approval</span><span class="sp"></span><span class="tnum" style="color:var(--mf-fg-subtle);font-size:var(--mf-text-xs)">+4 −2</span></div>
+              <div class="mini"><div class="del">- const REFRESH_DELAY_MS = 200;</div><div class="add">+ export const REFRESH_DELAY_MS = 200;</div><div class="add">+   delayMs = REFRESH_DELAY_MS,</div><div class="del">-     }, REFRESH_DELAY_MS);</div><div class="add">+     }, delayMs);</div></div>
+              <div class="af"><span class="btn gh sm">View diff</span><span class="sp" style="flex:1"></span><span class="btn sec sm">Deny</span><span class="btn pri sm"><i class="ic" data-i="Tick02Icon"></i>Approve</span></div>
+            </div>
+          </div></div>
+        <div class="step todo"><span class="seg"></span><div class="line" style="color:var(--mf-fg-muted)"><i class="ic" data-i="FileEditIcon"></i>Edit file<span class="tg">watchSourceControl.test.ts</span></div></div>
+        <div class="step todo"><span class="seg"></span><div class="line" style="color:var(--mf-fg-muted)"><i class="ic" data-i="TerminalIcon"></i>Run shell command<span class="tg">pnpm vitest run source-control</span></div></div>
+      </div>
+    </div>
+    <div class="composer">
+      <div class="ctx"><span class="ctxchip"><i class="ic" data-i="SourceCodeIcon"></i>watchSourceControl.ts<i class="ic" data-i="Cancel01Icon"></i></span><span class="ctxchip"><i class="ic" data-i="Folder01Icon"></i>source-control/</span></div>
+      <div class="ta">Reply to Maurf · @ files · # snippets</div>
+      <div class="cf"><span class="sel-pill" style="color:var(--mf-fg)"><i class="ic" data-i="AiBrain01Icon"></i>sonnet-5.5<i class="ic" data-i="ArrowDown01Icon"></i></span><span class="sel-pill"><i class="ic" data-i="Task01Icon"></i>Plan</span><span class="ib sm"><i class="ic" data-i="Attachment01Icon"></i></span><span class="sp"></span><span class="meter"></span><span class="stopb"><i></i></span></div>
+    </div>
+  </section>
+</div>
+
+<footer class="sb">
+  <span class="sbi"><i class="ic" data-i="ComputerTerminal01Icon"></i>Local</span>
+  <span class="sbi"><i class="ic" data-i="GitBranchIcon"></i>main</span>
+  <span class="sbi">~/code/maurf/src/modules/source-control</span>
+  <span class="sbi"><span class="dotok"></span>TypeScript</span>
+  <span class="sbi" style="color:var(--mf-warning)"><i class="ic" data-i="Alert02Icon"></i><span class="tnum">2</span></span>
+  <span class="sp"></span>
+  <span class="sbi attn" style="--cbg:var(--mf-frame)"><span class="crawl needs"><i></i><i></i><i></i><svg viewBox="0 0 100 100" style="--tip:var(--mf-attention)"><use href="#head"/></svg></span><span style="color:var(--mf-attention)">1 needs you</span><span>· 1 working</span></span>
+  <span class="sbi"><i class="ic" data-i="AiBrain01Icon"></i>sonnet-5.5</span>
+</footer>
+</template>
+
+<main class="sheet">
+
+  <!-- ===== MASTHEAD ===== -->
+  <header class="mast">
+    <div><img src="assets/wordmark-dark.png" alt="Maurf" /></div>
+    <div>
+      <h1>The workspace where agents <em>crawl</em>, and you decide.</h1>
+      <p class="lede">A redesign of the Maurf desktop IDE. Ink grounds tinted from the logo, one lime accent, and a single state language for every agent you run: Maurf's own and the CLI agents beside it.</p>
+    </div>
+  </header>
+  <dl class="facts">
+    <div><dt>Platforms</dt><dd>macOS, Windows, Linux</dd></div>
+    <div><dt>Built with</dt><dd>Tauri 2 · React 19 · Tailwind 4</dd></div>
+    <div><dt>Themes</dt><dd>Dark default · Light · Follows system</dd></div>
+    <div><dt>Accessibility</dt><dd id="aa-summary">WCAG 2.2 AA</dd></div>
+  </dl>
+
+  <!-- ===== HERO ===== -->
+  <section class="band">
+    <div class="head"><h2 class="h2">One window for code, terminals and every agent</h2><p class="lede">The layout every IDE user already reads: activity bar, explorer, editor, bottom panel. The new piece is the agent panel on the right, where Maurf's agent and CLI agents share one list, one timeline and one approval flow.</p></div>
+    <div class="hero">
+      <div class="hero-wrap">
+        <div class="win" id="hero-screen"></div>
+        <span class="pin" style="left:867px;top:-42px">1</span>
+        <span class="pin" style="left:-44px;top:150px">2</span>
+        <span class="pin" style="left:1553px;top:-42px">3</span>
+        <span class="pin" style="left:1774px;top:690px">4</span>
+        <span class="pin" style="left:640px;top:-42px">5</span>
+        <span class="pin" style="left:-44px;top:900px">6</span>
+        <span class="pin" style="left:1405px;top:1094px">7</span>
+      </div>
+      <ol class="callouts">
+        <li><span class="pin">1</span><div><b>Command center</b><span>One field for files, commands, history and agents. Same palette as ⌘K, now always visible.</span></div></li>
+        <li><span class="pin">2</span><div><b>Activity bar</b><span>Files, Search, Source control, Git graph and Agents. Badges carry counts; a coral badge means an agent needs you.</span></div></li>
+        <li><span class="pin">3</span><div><b>Agent sessions</b><span>Maurf's agent and CLI agents (Claude Code, Codex, Gemini…) in one list, each with its live state.</span></div></li>
+        <li><span class="pin">4</span><div><b>The Crawl</b><span>Every step is a body segment. The head shows where the agent is; its antenna lights coral when it is waiting on you.</span></div></li>
+        <li><span class="pin">5</span><div><b>Review in place</b><span>The AI diff opens as an editor tab. Approve or deny from the review bar, the timeline, or the keyboard.</span></div></li>
+        <li><span class="pin">6</span><div><b>Bottom panel</b><span>Terminal, Problems, Output. Terminals keep splits, blocks and private mode; CLI agents show their state beside their shell.</span></div></li>
+        <li><span class="pin">7</span><div><b>Status bar</b><span>Environment, branch, language server, diagnostics, and a one-glance agent summary.</span></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ===== THE CRAWL ===== -->
+  <section class="band">
+    <div class="head"><h2 class="h2">The Crawl: agent progress drawn as the mark</h2><p class="lede">The logo is a caterpillar; its segments become the steps of an agent run. Done steps fill with lime, planned ones are rings, and the head carries the state. The antenna tip, coral in the logo, lights only when the agent is waiting for you.</p></div>
+    <div class="grid2" style="grid-template-columns: 1.05fr 1fr; gap: 32px">
+      <div class="card">
+        <div class="anat">
+          <span class="crawl needs" style="--cbg:var(--mf-pane)"><i></i><i></i><i></i><i></i><i></i><svg viewBox="0 0 100 100" style="--tip:var(--mf-attention)"><use href="#head"/></svg></span>
+        </div>
+        <div class="grid3" style="gap:24px;margin-top:8px">
+          <div><h3 class="h3">Segments</h3><p class="note">One per finished tool call or step. The body only trails: planned steps appear in the timeline, as rings. Compact crawls cap at 12 segments.</p></div>
+          <div><h3 class="h3">Gap ring</h3><p class="note">Each segment is cut from the next by a ring of the surface colour, the same gap that separates the body circles in the logo.</p></div>
+          <div><h3 class="h3">Head</h3><p class="note">Larger, with the mark's eye. Its colour is the run's state. Running heads tick at 4 fps (stepped, paused when the window is inactive).</p></div>
+        </div>
+      </div>
+      <div class="grid2" style="gap:16px">
+        <div class="state-tile"><div class="big"><span class="crawl work"><i></i><i></i><i></i><svg viewBox="0 0 100 100"><use href="#head"/></svg></span></div><h4>Working</h4><p>Lime head. Ticks while output streams.</p></div>
+        <div class="state-tile"><div class="big"><span class="crawl needs"><i></i><i></i><i></i><svg viewBox="0 0 100 100" style="--tip:var(--mf-attention)"><use href="#head"/></svg></span></div><h4>Needs approval or input</h4><p>Coral head and antenna. Outside the logo, the only coral in the product.</p></div>
+        <div class="state-tile"><div class="big"><span class="crawl err"><i></i><i></i><i></i><svg viewBox="0 0 100 100"><use href="#head"/></svg></span></div><h4>Error</h4><p>Orange-red head, body dims. Always paired with the error text.</p></div>
+        <div class="state-tile"><div class="big"><span class="crawl done"><i></i><i></i><i></i><i></i><svg viewBox="0 0 100 100"><use href="#head"/></svg></span></div><h4>Done</h4><p>Every segment lime, head at rest. Idle sessions show no head.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== LIGHT + ADAPTIVE ===== -->
+  <section class="band">
+    <div class="head"><h2 class="h2">Light, dark, and every window size</h2><p class="lede">Light mode keeps the same structure on paper-white panes; lime moves from text to fills, and an olive does lime's job wherever contrast needs it. The theme follows the OS by default. Panel sizes persist per window.</p></div>
+    <div class="stage light-scope" style="background:#dfe3da;border-color:#d2d5cf">
+      <div class="zoom-78" style="display:flex;justify-content:center"><div class="win light" id="light-screen"></div></div>
+    </div>
+    <div class="grid2" style="margin-top:32px; grid-template-columns: 1fr 1.6fr">
+      <div class="stage" style="padding:40px">
+        <div class="zoom-40"><div class="win compact" id="compact-screen"></div></div>
+        <h3 class="h3" style="margin-top:28px">Compact, under 1200 px</h3>
+        <p class="note">The explorer and agent panel collapse to the activity bar; the agent opens as an overlay sheet and the status bar keeps the agent summary visible.</p>
+      </div>
+      <div class="stage" style="padding:40px">
+        <div class="zoom-36"><div class="win ultra" id="ultra-screen"></div></div>
+        <h3 class="h3" style="margin-top:28px">Ultrawide</h3>
+        <p class="note">Side panels keep their pixel widths; the editor takes the rest and splits. Line length in chat stays under 75 characters.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== COLOR ===== -->
+  <section class="band">
+    <div class="head"><h2 class="h2">Colour: ink, one lime, one signal</h2><p class="lede">Neutrals are tinted toward the mark's lime (OKLCH hue 128) so the greys feel related to the brand. Lime is the only accent; coral is reserved for "needs you". Every ratio below is computed live from <span class="mono" style="font-size:16px">theme.css</span>.</p></div>
+    <div class="grid2">
+      <div class="card"><h3 class="h3">Dark</h3>
+        <div class="sw-grid" id="sw-dark" style="margin-top:20px"></div>
+      </div>
+      <div class="card light-scope" style="background:#fcfdfb;color:#171914;border-color:#e1e4df"><h3 class="h3">Light</h3>
+        <div class="sw-grid" id="sw-light" style="margin-top:20px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== TYPE ===== -->
+  <section class="band">
+    <div class="head"><h2 class="h2">Type: eight sizes, three weights</h2><p class="lede">Inter for the interface, with the single-storey a that echoes the wordmark and a tailed l that tells l, I and 1 apart in paths. JetBrains Mono with ligatures, only where there is code. Eight sizes replace the twelve ad-hoc ones in the current build.</p></div>
+    <div class="grid2" style="grid-template-columns: 1.35fr 1fr">
+      <div class="card" id="type-scale"></div>
+      <div class="card">
+        <h3 class="h3">JetBrains Mono, ligatures on</h3>
+        <p class="note">Code, terminal, paths and diff stats only. Never as a costume for labels.</p>
+        <div class="lig" style="margin-top:22px"><span class="k" style="color:var(--syn-kw)">const</span> ok <span style="color:var(--syn-punct)">=</span> a <span style="color:var(--syn-punct)">!==</span> b <span style="color:var(--syn-punct)">&amp;&amp;</span> c <span style="color:var(--syn-punct)">&gt;=</span> <span style="color:var(--syn-num)">0</span></div>
+        <div class="lig"><span style="color:var(--syn-fn)">run</span>() <span style="color:var(--syn-punct)">=&gt;</span> x <span style="color:var(--syn-punct)">??</span> y <span style="color:var(--syn-punct)">|&gt;</span> <span style="color:var(--syn-type)">Result</span><span style="color:var(--syn-punct)">::</span>ok</div>
+        <div class="lig" style="color:var(--syn-com);font-style:italic">// -&gt; &lt;= == www 0O lI1</div>
+        <h3 class="h3" style="margin-top:34px">Editor theme "Maurf"</h3>
+        <p class="note">Syntax colours sit beside the UI palette without competing with it: no lime and no coral in code, so state colours keep their meaning.</p>
+        <div class="spec-row" style="margin-top:16px;gap:8px">
+          <span class="chip big" style="background:var(--mf-hover);color:var(--syn-kw)">keyword</span><span class="chip big" style="background:var(--mf-hover);color:var(--syn-str)">string</span><span class="chip big" style="background:var(--mf-hover);color:var(--syn-fn)">function</span><span class="chip big" style="background:var(--mf-hover);color:var(--syn-type)">type</span><span class="chip big" style="background:var(--mf-hover);color:var(--syn-num)">number</span><span class="chip big" style="background:var(--mf-hover);color:var(--syn-com)">comment</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== SPACE / RADIUS / ELEVATION / MOTION ===== -->
+  <section class="band">
+    <div class="head"><h2 class="h2">Space, shape, depth and motion</h2><p class="lede">A 4 px grid with 2 px allowed only for optical nudges. Borders separate first and shadows only lift what floats. Motion stays between 150 and 250 ms, eases out, and never loops faster than it needs to.</p></div>
+    <div class="grid3" style="grid-template-columns: 1fr 1fr 1.25fr">
+      <div class="card"><h3 class="h3">Spacing</h3>
+        <div id="space-scale" style="margin-top:14px"></div>
+      </div>
+      <div class="card"><h3 class="h3">Radii and elevation</h3>
+        <div class="spec-row" style="margin-top:18px;gap:14px;align-items:flex-end">
+          <div><div class="rad" style="border-radius:var(--mf-radius-xs)"></div><div class="note" style="margin-top:8px">4 · kbd, badge</div></div>
+          <div><div class="rad" style="border-radius:var(--mf-radius-sm)"></div><div class="note" style="margin-top:8px">6 · controls</div></div>
+          <div><div class="rad" style="border-radius:var(--mf-radius-md)"></div><div class="note" style="margin-top:8px">8 · menus</div></div>
+          <div><div class="rad" style="border-radius:var(--mf-radius-xl)"></div><div class="note" style="margin-top:8px">14 · dialogs</div></div>
+        </div>
+        <div class="grid3" style="gap:14px;margin-top:28px">
+          <div class="elev" style="box-shadow:var(--mf-shadow-1)">1 · raised</div>
+          <div class="elev" style="box-shadow:var(--mf-shadow-2)">2 · popover</div>
+          <div class="elev" style="box-shadow:var(--mf-shadow-3)">3 · dialog</div>
+        </div>
+      </div>
+      <div class="card"><h3 class="h3">Motion</h3>
+        <svg class="curve" viewBox="0 0 300 150" preserveAspectRatio="none" style="margin-top:10px">
+          <path d="M0 149 L300 149" stroke="var(--mf-border)" fill="none"/>
+          <path d="M0 149 C48 0 90 1 300 1" stroke="var(--mf-lime)" stroke-width="2.5" fill="none" vector-effect="non-scaling-stroke"/>
+          <path d="M0 149 C120 149 60 1 300 1" stroke="var(--mf-control)" stroke-width="1.5" stroke-dasharray="4 4" fill="none" vector-effect="non-scaling-stroke"/>
+        </svg>
+        <div class="tok" style="margin-top:12px"><span class="m">150 ms</span><span>Hover, press, colour changes, tooltips</span><span class="m">fast</span></div>
+        <div class="tok"><span class="m">200 ms</span><span>Menus, popovers, collapsible tool calls</span><span class="m">base</span></div>
+        <div class="tok"><span class="m">250 ms</span><span>Panels, dialogs, the agent sheet</span><span class="m">slow</span></div>
+        <p class="note" style="margin-top:10px">Lime: <span class="mono" style="font-size:13px">cubic-bezier(.16,1,.3,1)</span> for entrances. Dashed: standard ease for exits. Loops tick with <span class="mono" style="font-size:13px">steps()</span>, pause in inactive windows, and stop under reduced motion.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== COMPONENTS ===== -->
+  <section class="band">
+    <div class="head"><h2 class="h2">One component family</h2><p class="lede">Buttons, fields, menus, tooltips, toasts, dialogs and the palette share radii, borders, type and focus. Every interactive element shows the same lime focus ring, offset from the surface so it reads on any background.</p></div>
+    <div class="grid3">
+      <div class="card z">
+        <h3 class="h3">Buttons</h3>
+        <div class="spec-label">Primary, secondary, ghost, destructive</div>
+        <div class="spec-row"><span class="btn pri lg">Approve edit</span><span class="btn sec lg">Deny</span><span class="btn gh lg">View diff</span><span class="btn dan lg">Discard 3 changes</span></div>
+        <div class="spec-label">States: hover, keyboard focus, loading, disabled</div>
+        <div class="spec-row"><span class="btn sec" style="background:var(--mf-hover)">Hover</span><span class="btn sec focusring">Focused</span><span class="btn pri"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9" /></svg>Applying</span><span class="btn sec" style="opacity:.45">Disabled</span></div>
+        <div class="spec-label">Icon buttons always carry a tooltip with the shortcut</div>
+        <div class="spec-row"><span class="ib on" style="width:32px;height:32px"><i class="ic" data-i="SidebarLeftIcon"></i></span><span class="tip">Toggle sidebar <kbd>⌘</kbd><kbd>B</kbd></span></div>
+        <div class="spec-label">Selection controls</div>
+        <div class="spec-row" style="gap:18px"><span class="switch on"></span><span class="switch"></span><span class="cb on"><i class="ic" data-i="Tick02Icon"></i></span><span class="cb"></span><span class="seg-ctl"><span class="on"><i class="ic" data-i="SourceCodeIcon"></i>Source</span><span><i class="ic" data-i="ViewIcon"></i>Preview</span></span></div>
+      </div>
+      <div class="card z">
+        <h3 class="h3">Fields</h3>
+        <div class="fld" style="margin-top:18px"><label>Base URL</label><div class="input"><span>https://api.openai.com/v1</span></div><div class="hint">Leave empty for the provider default.</div></div>
+        <div class="fld" style="margin-top:18px"><label>API key</label><div class="input focus"><span class="mono" style="font-size:12px">sk-ant-•••••••••••••</span><span style="width:1.5px;height:16px;background:var(--mf-brand-strong)"></span></div></div>
+        <div class="fld" style="margin-top:18px"><label>Auto save delay</label><div class="input err"><span>-200</span><span class="ph2"></span><span style="color:var(--mf-fg-subtle);font-size:12px">ms</span></div><div class="hint e"><i class="ic" data-i="Alert02Icon"></i>Use a delay of 0 ms or more.</div></div>
+        <div class="fld" style="margin-top:18px"><label>Filter files</label><div class="input"><i class="ic" data-i="Search01Icon"></i><span class="ph2">Search by name</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd></div></div>
+      </div>
+      <div class="card z" style="display:grid;gap:20px;align-content:start">
+        <h3 class="h3" style="margin:0">Menus and tooltips</h3>
+        <div class="menu">
+          <div class="mi"><i class="ic" data-i="File01Icon"></i>Open<span class="sp"></span></div>
+          <div class="mi hl"><i class="ic" data-i="TerminalIcon"></i>Open in Terminal<span class="sp"></span></div>
+          <div class="mi"><i class="ic" data-i="AiChat02Icon"></i>Attach to Agent<span class="sp"></span><span class="sc">⌘J</span></div>
+          <div class="msep"></div>
+          <div class="mi"><i class="ic" data-i="Copy01Icon"></i>Copy Path<span class="sp"></span><span class="sc">⌥⌘C</span></div>
+          <div class="mi"><i class="ic" data-i="Copy01Icon"></i>Copy Relative Path<span class="sp"></span><span class="sc">⇧⌥⌘C</span></div>
+          <div class="msep"></div>
+          <div class="mi dng"><i class="ic" data-i="Delete02Icon"></i>Delete watchSourceControl.ts<span class="sp"></span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid3" style="margin-top:32px">
+      <div class="card z" style="display:grid;gap:14px;align-content:start">
+        <h3 class="h3" style="margin:0">Toasts</h3>
+        <div class="toast"><svg viewBox="0 0 100 100" style="width:20px;height:20px;color:var(--mf-attention);--tip:var(--mf-attention);margin-top:1px;overflow:visible"><use href="#head"/></svg><div><b>Claude Code needs approval</b><p>Run shell command: <span class="mono" style="font-size:12px">pnpm test</span></p><div class="acts"><span class="btn pri sm">Review</span><span class="btn gh sm">Later</span></div></div></div>
+        <div class="toast"><span style="color:var(--mf-success);margin-top:1px"><i class="ic" data-i="CheckmarkCircle02Icon" style="width:18px;height:18px"></i></span><div><b>Codex finished</b><p>Document Spaces in README · 9 steps</p></div></div>
+        <div class="toast"><span style="color:var(--mf-danger);margin-top:1px"><i class="ic" data-i="Alert02Icon" style="width:18px;height:18px"></i></span><div><b>Couldn't read git status</b><p>The repository is locked by another process. Maurf retries on the next change.</p><div class="acts"><span class="btn sec sm">Retry now</span></div></div></div>
+      </div>
+      <div class="card z" style="display:grid;gap:20px;align-content:start">
+        <h3 class="h3" style="margin:0">Dialog</h3>
+        <div class="dlg"><div class="b"><h4>Discard changes in 3 files?</h4><p>watchSourceControl.ts, its test and useSourceControl.ts go back to the last commit. This can't be undone.</p></div><div class="f"><span class="btn gh">Cancel</span><span class="btn dan">Discard 3 changes</span></div></div>
+        <h3 class="h3" style="margin:6px 0 0">Empty, loading, error</h3>
+        <div class="grid3" style="gap:12px">
+          <div style="border:1px dashed var(--mf-border);border-radius:12px" class="empty"><svg class="mk" viewBox="0 40 860 880"><use href="#mark"/></svg><h4 style="font-size:14px">No folder open</h4><p style="font-size:12px;margin-bottom:12px">Open a project to see its files.</p><span class="btn pri sm">Open folder</span></div>
+          <div style="border:1px solid var(--mf-border-subtle);border-radius:12px;padding:18px;display:grid;gap:10px;align-content:start"><div class="skel" style="width:70%"></div><div class="skel" style="width:90%"></div><div class="skel" style="width:55%"></div><div class="skel" style="width:80%"></div><p class="note" style="font-size:12px;margin-top:6px">Skeletons after 1 s; nothing under 100 ms.</p></div>
+          <div style="border:1px solid var(--mf-border-subtle);border-radius:12px;padding:18px;text-align:center"><span style="color:var(--mf-danger)"><i class="ic" data-i="Alert02Icon" style="width:22px;height:22px"></i></span><p style="font-size:13px;font-weight:600;margin:10px 0 4px">Language server stopped</p><p class="note" style="font-size:12px;line-height:17px">typescript-language-server exited. Hover and go-to still work after a restart.</p><span class="btn sec sm" style="margin-top:12px">Restart server</span></div>
+        </div>
+      </div>
+      <div class="card z" style="display:grid;gap:20px;align-content:start">
+        <h3 class="h3" style="margin:0">Command palette</h3>
+        <div class="pal">
+          <div class="q"><i class="ic" data-i="Search01Icon"></i>split<span class="caret"></span></div>
+          <div class="grp"><div class="gl">Panes</div>
+            <div class="it hl"><i class="ic" data-i="LayoutTwoColumnIcon"></i><span><mark>Split</mark> pane right</span><span class="sp"></span><kbd>⌘</kbd><kbd>D</kbd></div>
+            <div class="it"><i class="ic" data-i="LayoutBottomIcon"></i><span><mark>Split</mark> pane down</span><span class="sp"></span><kbd>⇧</kbd><kbd>⌘</kbd><kbd>D</kbd></div>
+          </div>
+          <div class="grp"><div class="gl">Files</div>
+            <div class="it"><i class="ic" data-i="SourceCodeIcon"></i><span><mark>split</mark>Panes.ts <span style="color:var(--mf-fg-subtle);font-size:12px">src/modules/terminal/lib</span></span></div>
+          </div>
+          <div class="ft"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> run</span><span><kbd>⌘</kbd><kbd>↵</kbd> open to the side</span><span><kbd>esc</kbd> close</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== WINDOW CHROME ===== -->
+  <section class="band">
+    <div class="head"><h2 class="h2">Native chrome on every OS</h2><p class="lede">One title bar, three manners. macOS keeps its traffic lights and vibrancy; Windows gets Mica and standard caption buttons, red close on hover; Linux gets round controls that sit well in GNOME, KDE and Hyprland. All drawn in vector for crisp high-DPI edges.</p></div>
+    <div style="display:grid;gap:20px">
+      <div class="chrome-strip"><div class="tb" style="padding-left:80px"><div class="lights" style="top:14px"><i></i><i></i><i></i></div><div class="space"><span class="av">m</span>maurf<i class="ic" data-i="ArrowDown01Icon"></i></div><div class="cc"><i class="ic" data-i="Search01Icon"></i><span>Search files, commands and agents</span><kbd>⌘</kbd><kbd>K</kbd></div><div class="sp"></div><span class="ib"><i class="ic" data-i="Notification03Icon"></i><span class="badge">1</span></span><span class="ib"><i class="ic" data-i="Settings01Icon"></i></span><span class="note" style="margin:0 8px 0 16px;font-size:13px">macOS</span></div></div>
+      <div class="chrome-strip"><div class="tb" style="padding-right:8px"><svg class="mark-sm" viewBox="0 40 860 880"><use href="#mark"/></svg><div class="space"><span class="av">m</span>maurf<i class="ic" data-i="ArrowDown01Icon"></i></div><div class="cc"><i class="ic" data-i="Search01Icon"></i><span>Search files, commands and agents</span><kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>P</kbd></div><div class="sp"></div><span class="note" style="margin-right:16px;font-size:13px">Windows</span><span class="ib"><i class="ic" data-i="Notification03Icon"></i><span class="badge">1</span></span><span class="ib"><i class="ic" data-i="Settings01Icon"></i></span><div class="wc" style="margin-left:8px"><span><i class="ic" data-i="MinusSignIcon"></i></span><span><i class="ic" data-i="SquareIcon"></i></span><span><i class="ic" data-i="Cancel01Icon"></i></span></div></div></div>
+      <div class="chrome-strip"><div class="tb" style="padding-right:12px"><svg class="mark-sm" viewBox="0 40 860 880"><use href="#mark"/></svg><div class="space"><span class="av">m</span>maurf<i class="ic" data-i="ArrowDown01Icon"></i></div><div class="cc"><i class="ic" data-i="Search01Icon"></i><span>Search files, commands and agents</span><kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>P</kbd></div><div class="sp"></div><span class="note" style="margin-right:16px;font-size:13px">Linux</span><span class="ib"><i class="ic" data-i="Notification03Icon"></i><span class="badge">1</span></span><span class="ib"><i class="ic" data-i="Settings01Icon"></i></span><div class="wcl"><span><i class="ic" data-i="MinusSignIcon"></i></span><span><i class="ic" data-i="SquareIcon"></i></span><span><i class="ic" data-i="Cancel01Icon"></i></span></div></div></div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="l"><svg viewBox="0 40 860 880"><use href="#mark"/></svg><span>Maurf interface redesign · design system v1 · tokens from <span class="mono" style="font-size:14px">src/styles/theme.css</span></span></div>
+    <span id="rendered"></span>
+  </footer>
+</main>
+
+<script src="icons.js"></script>
+<script>
+// Screens: one template, cloned into every frame on the sheet.
+const tpl = document.getElementById("screen");
+for (const id of ["hero-screen", "light-screen", "compact-screen", "ultra-screen"]) {
+  document.getElementById(id).append(tpl.content.cloneNode(true));
+}
+// The light screen and light swatches opt out of the page's dark scope.
+document.querySelectorAll(".light-scope").forEach((el) => el.classList.add("light"));
+
+// Icons from the app's icon set (generated by render-sheet.mjs).
+for (const el of document.querySelectorAll("[data-i]")) {
+  const svg = window.MF_ICONS?.[el.dataset.i];
+  if (svg) el.innerHTML = `<svg viewBox="0 0 24 24" fill="none">${svg}</svg>`;
+}
+
+// Resolve a token to sRGB inside a scope, then compute WCAG contrast.
+function rgbOf(scope, v) {
+  const p = document.createElement("span"); p.style.color = `var(${v})`; scope.append(p);
+  const m = getComputedStyle(p).color.match(/[\d.]+/g).map(Number); p.remove(); return m.slice(0, 3);
+}
+const lin = (c) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+const hex = (c) => "#" + c.map((n) => Math.round(n).toString(16).padStart(2, "0")).join("");
+
+const SW = [
+  ["--mf-frame", "Frame", "--mf-fg"], ["--mf-pane", "Pane", "--mf-fg"], ["--mf-raised", "Raised", "--mf-fg"],
+  ["--mf-hover", "Hover", "--mf-fg"], ["--mf-border", "Border", "--mf-fg"], ["--mf-control", "Control edge", "--mf-pane", true],
+  ["--mf-fg", "Text", "--mf-pane", true], ["--mf-fg-muted", "Text muted", "--mf-pane", true], ["--mf-fg-subtle", "Text subtle", "--mf-pane", true],
+  ["--mf-primary", "Primary", "--mf-primary-fg"], ["--mf-brand-strong", "Brand on surface", "--mf-pane", true], ["--mf-attention", "Needs you", "--mf-pane", true],
+  ["--mf-danger", "Error", "--mf-pane", true], ["--mf-warning", "Warning", "--mf-pane", true], ["--mf-info", "Info", "--mf-pane", true],
+  ["--mf-success", "Success", "--mf-pane", true], ["--mf-lime", "Brand lime", "--mf-ink"], ["--mf-coral", "Brand coral", "--mf-ink"],
+];
+let worstText = Infinity, worstCtl = Infinity;
+for (const [target, scope] of [["sw-dark", document.body], ["sw-light", document.getElementById("sw-light")]]) {
+  const host = document.getElementById(target);
+  if (target === "sw-light") host.classList.remove("dark");
+  for (const [v, name, against, measure] of SW) {
+    const c = rgbOf(host, v), o = rgbOf(host, against), r = ratio(c, o);
+    if (measure) { if (v === "--mf-control") worstCtl = Math.min(worstCtl, r); else worstText = Math.min(worstText, r); }
+    const label = measure ? `${r.toFixed(1)}:1 on pane` : `${r.toFixed(1)}:1 text`;
+    host.insertAdjacentHTML("beforeend", `<div class="sw"><div class="chipc" style="background:var(${v});color:var(${against})"><span>Aa</span><span class="ratio">${r.toFixed(1)}</span></div><div class="lbl">${name}<span>${hex(c)}</span><span>${label}</span></div></div>`);
+  }
+}
+document.getElementById("aa-summary").textContent = `AA · text ≥ ${worstText.toFixed(1)}:1 · controls ≥ ${worstCtl.toFixed(1)}:1`;
+
+// Type scale, read from the tokens.
+const TYPE = [["--mf-text-2xs", "Badge counts, kbd", 600, "12 agents"], ["--mf-text-xs", "Status bar, captions", 400, "1 needs you · 1 working"], ["--mf-text-sm", "Tabs, tree, menus, buttons", 550, "watchSourceControl.ts"],
+  ["--mf-text-base", "Body, chat, inputs", 400, "I'll take the delay as an optional argument."], ["--mf-text-md", "Panel titles", 600, "Speed up the watcher tests"], ["--mf-text-lg", "Settings sections", 600, "Models and providers"],
+  ["--mf-text-xl", "Dialog titles", 600, "Discard changes in 3 files?"], ["--mf-text-2xl", "Page headline", 600, "Welcome back to maurf"]];
+const ts = document.getElementById("type-scale");
+for (const [v, use, w, sample] of TYPE) {
+  const px = getComputedStyle(document.body).getPropertyValue(v).trim();
+  ts.insertAdjacentHTML("beforeend", `<div class="typeline"><span class="m">${v.replace("--mf-text-", "")} · ${px}</span><span style="font-size:var(${v});font-weight:${w};letter-spacing:${parseInt(px) >= 16 ? "-0.012em" : "0"}">${sample}</span><span class="u">${use} · ${w}</span></div>`);
+}
+ts.lastElementChild.style.borderBottom = "0";
+
+// Spacing scale.
+const sp = document.getElementById("space-scale");
+for (const n of [4, 8, 12, 16, 20, 24, 32, 40, 48]) sp.insertAdjacentHTML("beforeend", `<div class="tok"><span class="m">${n} px</span><div class="bar" style="width:${n * 4}px"></div><span class="m">${n / 4}</span></div>`);
+
+document.getElementById("rendered").textContent = `Rendered ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`;
+document.documentElement.dataset.ready = "1";
+</script>
+</body>
+</html>

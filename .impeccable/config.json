@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "design/sheet.html"
+        ],
+        "createdAt": "2026-12-02T18:59:59.307Z",
+        "reason": "model judgement (not user-confirmed): design-sheet IDE mock; fixed-height tree/diff/tab/title-bar rows inset text via line-height, IDE convention"
+      },
+      {
+        "rule": "oversized-h1",
+        "value": "*",
+        "files": [
+          "design/sheet.html"
+        ],
+        "createdAt": "2026-12-02T18:59:59.319Z",
+        "reason": "model judgement (not user-confirmed): 92px poster title on the design sheet, within the 96px display cap; not product UI"
+      }
+    ]
+  }
+}

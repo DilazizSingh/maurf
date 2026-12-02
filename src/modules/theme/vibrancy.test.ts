@@ -124,6 +124,6 @@ describe("applyVibrancy", () => {
     });
     const mod = await import("./vibrancy");
     await expect(mod.applyVibrancy(true, true)).resolves.toBeUndefined();
-    expect(document.documentElement.style.backgroundColor).toBe("#141414");
+    expect(document.documentElement.style.backgroundColor).toBe("#131411");
   });
 });

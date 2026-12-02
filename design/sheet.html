@@ -59,7 +59,7 @@ body { margin: 0; font-family: var(--mf-font-sans); font-feature-settings: var(-
 .hero-wrap .pin { position: absolute; z-index: 5; }
 
 /* ================= THE PRODUCT SCREEN ================= */
-.win { --gut: 6px; width: 1760px; height: 1080px; display: grid; grid-template-rows: var(--mf-titlebar-h) 1fr var(--mf-statusbar-h);
+.win { --gut: 6px; width: 1760px; height: 1080px; display: grid; grid-template-rows: var(--mf-titlebar-h) 1fr;
   background: var(--mf-frame); border: 1px solid var(--mf-border); border-radius: 12px; overflow: hidden; box-shadow: var(--mf-shadow-3), var(--mf-highlight);
   font-size: var(--mf-text-base); line-height: 20px; color: var(--mf-fg); position: relative; }
 .pane { background: var(--mf-pane); border: 1px solid var(--mf-border-subtle); border-radius: var(--mf-radius-lg); overflow: hidden; min-height: 0; min-width: 0; display: flex; flex-direction: column; box-shadow: var(--mf-highlight); }
@@ -90,7 +90,7 @@ kbd, .kbd { font: 500 var(--mf-text-2xs)/16px var(--mf-font-sans); color: var(--
 .badge.n { background: var(--mf-active); color: var(--mf-fg); }
 
 /* body */
-.bd { display: grid; grid-template-columns: var(--mf-activitybar-w) 264px 1fr 384px; gap: var(--gut); padding: 0 var(--gut) 0 0; min-height: 0; }
+.bd { display: grid; grid-template-columns: var(--mf-activitybar-w) 264px 1fr 384px; gap: var(--gut); padding: 0 var(--gut) var(--gut) 0; min-height: 0; }
 .ab { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 2px; }
 .ab .ib { width: 36px; height: 36px; border-radius: var(--mf-radius-md); }
 .ab .ib .ic { width: 20px; height: 20px; }
@@ -403,8 +403,6 @@ code.i { font: 12px/1 var(--mf-font-mono); background: var(--mf-hover); padding:
   <span class="ib on"><i class="ic" data-i="SidebarLeftIcon"></i></span>
   <span class="ib on"><i class="ic" data-i="LayoutBottomIcon"></i></span>
   <span class="ib on"><i class="ic" data-i="SidebarRightIcon"></i></span>
-  <span class="vr"></span>
-  <span class="ib"><i class="ic" data-i="Settings01Icon"></i></span>
 </div>
 
 <div class="bd">
@@ -535,7 +533,7 @@ code.i { font: 12px/1 var(--mf-font-mono); background: var(--mf-hover); padding:
 
   <!-- agent panel -->
   <section class="pane agent">
-    <div class="ph"><h4>Agents <small>4 sessions</small></h4><span class="ib sm"><i class="ic" data-i="Add01Icon"></i></span><span class="ib sm"><i class="ic" data-i="ArrowUpRight01Icon"></i></span><span class="ib sm"><i class="ic" data-i="MoreHorizontalIcon"></i></span></div>
+    <div class="ph"><h4>Agents <small>4 sessions</small></h4><span class="ib sm"><i class="ic" data-i="Add01Icon"></i></span><span class="ib sm" style="width:auto;padding:0 5px;gap:2px;display:inline-flex;color:var(--mf-brand-strong);background:color-mix(in oklab, var(--mf-brand-strong) 14%, transparent)"><i class="ic" data-i="Settings01Icon"></i><b style="font-size:9px;letter-spacing:.04em">AI</b></span><span class="ib sm"><i class="ic" data-i="ArrowUpRight01Icon"></i></span><span class="ib sm"><i class="ic" data-i="Cancel01Icon"></i></span></div>
     <div class="list">
       <div class="ses sel" style="--cbg:var(--mf-hover)"><span class="ag me"><svg viewBox="0 40 860 880"><use href="#mark"/></svg></span><span class="tt">Speed up the watcher tests</span><span class="st"><span class="chip needs">Needs approval</span></span><span class="mt">Maurf agent · sonnet-5.5 · 1m 12s</span></div>
       <div class="ses"><span class="ag"><i class="ic" data-i="CommandLineIcon"></i></span><span class="tt">Refactor tab close guards</span><span class="st"><span class="chip work"><span class="crawl work" style="--cbg:color-mix(in oklab, var(--mf-brand-strong) 12%, var(--mf-pane))"><i></i><i></i><svg viewBox="0 0 100 100"><use href="#head"/></svg></span>Working</span></span><span class="mt">Claude Code · step 7 · 4m</span></div>
@@ -570,16 +568,7 @@ code.i { font: 12px/1 var(--mf-font-mono); background: var(--mf-hover); padding:
   </section>
 </div>
 
-<footer class="sb">
-  <span class="sbi"><i class="ic" data-i="ComputerTerminal01Icon"></i>Local</span>
-  <span class="sbi"><i class="ic" data-i="GitBranchIcon"></i>main</span>
-  <span class="sbi">~/code/maurf/src/modules/source-control</span>
-  <span class="sbi"><span class="dotok"></span>TypeScript</span>
-  <span class="sbi" style="color:var(--mf-warning)"><i class="ic" data-i="Alert02Icon"></i><span class="tnum">2</span></span>
-  <span class="sp"></span>
-  <span class="sbi attn" style="--cbg:var(--mf-frame)"><span class="crawl needs"><i></i><i></i><i></i><svg viewBox="0 0 100 100" style="--tip:var(--mf-attention)"><use href="#head"/></svg></span><span style="color:var(--mf-attention)">1 needs you</span><span>· 1 working</span></span>
-  <span class="sbi"><i class="ic" data-i="AiBrain01Icon"></i>sonnet-5.5</span>
-</footer>
+
 </template>
 
 <main class="sheet">
@@ -611,7 +600,7 @@ code.i { font: 12px/1 var(--mf-font-mono); background: var(--mf-hover); padding:
         <span class="pin" style="left:1774px;top:690px">4</span>
         <span class="pin" style="left:640px;top:-42px">5</span>
         <span class="pin" style="left:-44px;top:900px">6</span>
-        <span class="pin" style="left:1405px;top:1094px">7</span>
+        <span class="pin" style="left:1774px;top:62px">7</span>
       </div>
       <ol class="callouts">
         <li><span class="pin">1</span><div><b>Command center</b><span>One field for files, commands, history and agents. Same palette as ⌘K, now always visible.</span></div></li>
@@ -620,7 +609,7 @@ code.i { font: 12px/1 var(--mf-font-mono); background: var(--mf-hover); padding:
         <li><span class="pin">4</span><div><b>The Crawl</b><span>Every step is a body segment. The head shows where the agent is; its antenna lights coral when it is waiting on you.</span></div></li>
         <li><span class="pin">5</span><div><b>Review in place</b><span>The AI diff opens as an editor tab. Approve or deny from the review bar, the timeline, or the keyboard.</span></div></li>
         <li><span class="pin">6</span><div><b>Bottom panel</b><span>Terminal, Problems, Output. Terminals keep splits, blocks and private mode; CLI agents show their state beside their shell.</span></div></li>
-        <li><span class="pin">7</span><div><b>Status bar</b><span>Environment, branch, language server, diagnostics, and a one-glance agent summary.</span></div></li>
+        <li><span class="pin">7</span><div><b>AI settings, in the panel</b><span>The gear with "AI" turns the panel into Models &amp; API Keys: provider cards with tested keys, models and agents. No status bar: every pixel goes to work.</span></div></li>
       </ol>
     </div>
   </section>

@@ -53,10 +53,13 @@ import {
   type ModelInfo,
   type ProviderId,
 } from "../config";
+import { useModelPrefs } from "../hooks/useModelOptions";
 import { ACCEPTED_FILES, useComposer } from "../lib/composer";
+import { modelLabel } from "../lib/modelOptions";
 import { toggleFavoriteModel } from "../lib/modelPrefs";
 import { useChatStore } from "../store/chatStore";
 import { usePreferencesStore } from "@/modules/settings/preferences";
+import { ModelSelector } from "./ModelSelector";
 
 const PROVIDER_ICON = {
   openai: ChatGptIcon,
@@ -81,12 +84,13 @@ const KEY_GATED: ReadonlySet<ProviderId> = new Set(["openrouter", "nvidia"]);
 
 
 
-/** Attach, voice, send / stop: the composer's own actions, for the AI panel. */
+/** Attach, voice, model, send / stop: the composer's own actions, for the AI panel. */
 export function ComposerActions() {
   const c = useComposer();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="flex items-center gap-0.5">
+    <div ref={rowRef} className="flex items-center gap-0.5">
       <input
         ref={fileInputRef}
         type="file"
@@ -135,6 +139,7 @@ export function ComposerActions() {
         </IconBtn>
       )}
       <span className="flex-1" />
+      <ModelSelector anchorRef={rowRef} />
       {c.isBusy ? (
         <Button
           type="button"
@@ -173,6 +178,8 @@ export function ModelDropdown() {
   const favoriteIds = usePreferencesStore((s) => s.favoriteModelIds);
   const recentIds = usePreferencesStore((s) => s.recentModelIds);
   const customEndpoints = usePreferencesStore((s) => s.customEndpoints);
+  // Same name as the prompt input's selector (gateways show their model).
+  const currentLabel = modelLabel(selected, useModelPrefs());
   const current = isCompatModelId(selected)
     ? getCompatModelInfo(selected, customEndpoints)
     : getModel(selected as ModelId);
@@ -262,11 +269,11 @@ export function ModelDropdown() {
           )}
           title={
             currentProviderHasKey
-              ? `Model: ${current.label}`
-              : `${current.label} — no key configured`
+              ? `Model: ${currentLabel}`
+              : `${currentLabel} — no key configured`
           }
         >
-          {current.label}
+          {currentLabel}
           <HugeiconsIcon
             icon={ArrowDown01Icon}
             size={11}

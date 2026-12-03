@@ -14,9 +14,9 @@ import { useSnippetsStore } from "../store/snippetsStore";
 
 /**
  * Startup wiring for the AI subsystem: loads provider keys (and keeps them in
- * sync), hydrates the preference store and mirrors the default model, hydrates
- * chat/agents/snippets stores, and fires any pending review for the active
- * session. Returns the two derived flags the shell needs.
+ * sync), hydrates the preference store, hydrates chat/agents/snippets stores,
+ * and fires any pending review for the active session. Returns the two derived
+ * flags the shell needs. The chat's model is kept by `useModelGuard`.
  */
 export function useAiBootstrap(): {
   hasComposer: boolean;
@@ -25,7 +25,6 @@ export function useAiBootstrap(): {
   const apiKeys = useChatStore((s) => s.apiKeys);
   const setApiKeys = useChatStore((s) => s.setApiKeys);
   const setCustomEndpointKeys = useChatStore((s) => s.setCustomEndpointKeys);
-  const setSelectedModelId = useChatStore((s) => s.setSelectedModelId);
   const activeSessionId = useChatStore((s) => s.activeSessionId);
   const hydrateSessions = useChatStore((s) => s.hydrateSessions);
 
@@ -99,17 +98,11 @@ export function useAiBootstrap(): {
     };
   }, [setCustomEndpointKeys, prefsHydrated]);
 
-  // Hydrate the cross-window preference store and mirror the default model
-  // into chatStore so the dropdown reflects what the user picked in Settings.
+  // Hydrate the cross-window preference store.
   const initPrefs = usePreferencesStore((s) => s.init);
-  const prefDefaultModel = usePreferencesStore((s) => s.defaultModelId);
   useEffect(() => {
     void initPrefs();
   }, [initPrefs]);
-  useEffect(() => {
-    if (!prefsHydrated) return;
-    setSelectedModelId(prefDefaultModel);
-  }, [prefsHydrated, prefDefaultModel, setSelectedModelId]);
 
   useEffect(() => {
     void hydrateSessions().catch((error: unknown) => {

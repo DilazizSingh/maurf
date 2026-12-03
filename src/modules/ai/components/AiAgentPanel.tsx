@@ -21,6 +21,7 @@ import { AiComposerInput } from "./AiComposerInput";
 import { Body, ContextIndicator, SessionPicker } from "./AiMiniWindow";
 import { ComposerActions, ModelDropdown } from "./AiStatusBarControls";
 import { ChipsRow } from "./ChipsRow";
+import { ModelSelector } from "./ModelSelector";
 import { PlanDiffReview } from "./PlanDiffReview";
 
 type Props = {
@@ -231,6 +232,9 @@ function DisabledComposer() {
         placeholder="Add an API key in Settings to start prompting."
         className="w-full resize-none rounded-md border border-border bg-muted/50 px-3 py-2 text-[13px] text-muted-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed"
       />
+      <div className="mt-1.5 flex justify-end">
+        <ModelSelector />
+      </div>
     </div>
   );
 }

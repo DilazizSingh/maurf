@@ -3,7 +3,12 @@ import {
   type ChatTransport,
   lastAssistantMessageIsCompleteWithApprovalResponses,
 } from "ai";
-import { getModel, providerNeedsKey, type ModelId } from "../config";
+import {
+  getModel,
+  isKnownModelId,
+  providerNeedsKey,
+  type ModelId,
+} from "../config";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { BUILTIN_AGENTS } from "../lib/agents";
 import { useAgentsStore } from "./agentsStore";
@@ -110,10 +115,17 @@ function makeChat(sessionId: string): Chat<UIMessage> {
     messages: initialMessages,
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
     onError: (e) => {
-      useChatStore.getState().patchAgentMeta({
-        status: "error",
-        error: e instanceof Error ? e.message : String(e),
-      });
+      const message = e instanceof Error ? e.message : String(e);
+      const store = useChatStore.getState();
+      store.patchAgentMeta({ status: "error", error: message });
+      // formatAiError's prefix for 401 / invalid_api_key: hide that provider
+      // until its key is saved again.
+      if (message.startsWith("Authentication failed")) {
+        const id = store.selectedModelId;
+        const provider = isKnownModelId(id) ? getModel(id).provider : null;
+        if (provider && providerNeedsKey(provider))
+          store.markProviderInvalid(provider);
+      }
     },
   });
 }

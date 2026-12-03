@@ -3,10 +3,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { usePresence } from "@/lib/usePresence";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useModelGroups } from "../hooks/useModelOptions";
 import { useWorkspaceFiles } from "../hooks/useWorkspaceFiles";
 import { useComposer } from "../lib/composer";
 import { SLASH_COMMANDS } from "../lib/slashCommands";
-import { useChatStore } from "../store/chatStore";
+import { getChat, useChatStore } from "../store/chatStore";
 import { useSnippetsStore } from "../store/snippetsStore";
 import { AgentSwitcher } from "./AgentSwitcher";
 import { FilePickerContent } from "./FilePicker";
@@ -62,6 +63,8 @@ export function AiComposerInput() {
   const c = useComposer();
   const snippets = useSnippetsStore((s) => s.snippets);
   const workspaceRoot = useChatStore((s) => s.live.getWorkspaceRoot());
+  // Every saved key was rejected: nothing can run until one is fixed.
+  const noModel = useModelGroups().length === 0;
 
   const [trigger, setTrigger] = useState<SnippetTrigger | null>(null);
   const [fileTrigger, setFileTrigger] = useState<FileTrigger | null>(null);
@@ -256,12 +259,32 @@ export function AiComposerInput() {
                   e.preventDefault();
                   c.submit();
                 }
+                // Up in an empty input edits the last prompt, as in a shell.
+                if (
+                  e.key === "ArrowUp" &&
+                  !c.value &&
+                  !c.isBusy &&
+                  !(e.shiftKey || e.altKey || e.ctrlKey || e.metaKey)
+                ) {
+                  const msgs = getChat()?.messages ?? [];
+                  for (let i = msgs.length - 1; i >= 0; i -= 1) {
+                    if (msgs[i].role !== "user") continue;
+                    e.preventDefault();
+                    useChatStore.getState().setEditingMessageId(msgs[i].id);
+                    break;
+                  }
+                }
               }}
-              placeholder="Ask Maurf anything   -   # for snippets and commands, @ for files"
+              placeholder={
+                noModel
+                  ? "Add an API key in Settings to start prompting."
+                  : "Ask Maurf anything   -   # for snippets and commands, @ for files"
+              }
+              disabled={noModel}
               rows={1}
               className={cn(
                 "max-h-40 flex-1 resize-none bg-transparent text-[13px] leading-relaxed outline-none",
-                "placeholder:text-muted-foreground/60",
+                "placeholder:text-muted-foreground/60 disabled:cursor-not-allowed",
               )}
             />
             <AgentSwitcher />

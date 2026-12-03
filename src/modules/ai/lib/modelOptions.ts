@@ -1,0 +1,244 @@
+import type { Preferences } from "@/modules/settings/store";
+import {
+  compatModelIdForEndpoint,
+  getCompatModelInfo,
+  getModel,
+  isCompatModelId,
+  isKnownModelId,
+  MODELS,
+  type ModelId,
+  PROVIDERS,
+  type ProviderId,
+  providerNeedsKey,
+} from "../config";
+import type { ProviderKeys } from "./keyring";
+import type { RemoteModel, RemoteProvider } from "./providerModels";
+
+/** One pickable model in the prompt input's selector. */
+export type ModelOption = {
+  /** Unique; what the pinned list stores. */
+  key: string;
+  /** Becomes chatStore.selectedModelId when picked. */
+  modelId: string;
+  /** OpenRouter / NVIDIA model id, saved as that gateway's model when picked. */
+  remoteId?: string;
+  provider: ProviderId;
+  label: string;
+  /** Full name or endpoint: searched, and shown as the tooltip. */
+  detail: string;
+  free: boolean;
+};
+
+export type ModelGroup = {
+  provider: ProviderId;
+  label: string;
+  /** Set for gateways whose list is fetched live. */
+  remote?: RemoteProvider;
+  options: ModelOption[];
+};
+
+export type ModelPrefs = Pick<
+  Preferences,
+  | "lmstudioBaseURL"
+  | "lmstudioModelId"
+  | "mlxBaseURL"
+  | "mlxModelId"
+  | "ollamaBaseURL"
+  | "ollamaModelId"
+  | "openaiCompatibleBaseURL"
+  | "openaiCompatibleModelId"
+  | "openrouterModelId"
+  | "nvidiaModelId"
+  | "customEndpoints"
+>;
+
+export type RemoteLists = Partial<
+  Record<RemoteProvider, readonly RemoteModel[]>
+>;
+
+const REMOTE: Record<
+  RemoteProvider,
+  { modelId: ModelId; pref: "openrouterModelId" | "nvidiaModelId" }
+> = {
+  openrouter: { modelId: "openrouter-custom", pref: "openrouterModelId" },
+  nvidia: { modelId: "nvidia-custom", pref: "nvidiaModelId" },
+};
+
+// Keyless providers: usable once a server URL and a model are set.
+const LOCAL: Partial<
+  Record<ProviderId, [ModelId, keyof ModelPrefs, keyof ModelPrefs]>
+> = {
+  lmstudio: ["lmstudio-local", "lmstudioBaseURL", "lmstudioModelId"],
+  mlx: ["mlx-local", "mlxBaseURL", "mlxModelId"],
+  ollama: ["ollama-local", "ollamaBaseURL", "ollamaModelId"],
+  "openai-compatible": [
+    "openai-compatible-custom",
+    "openaiCompatibleBaseURL",
+    "openaiCompatibleModelId",
+  ],
+};
+
+const isRemote = (id: ProviderId): id is RemoteProvider => id in REMOTE;
+const tail = (id: string) => id.slice(id.lastIndexOf("/") + 1);
+const str = (prefs: ModelPrefs, k: keyof ModelPrefs) =>
+  String(prefs[k] ?? "").trim();
+
+function remoteOption(provider: RemoteProvider, m: RemoteModel): ModelOption {
+  return {
+    key: `${provider}:${m.id}`,
+    modelId: REMOTE[provider].modelId,
+    remoteId: m.id,
+    provider,
+    label: tail(m.id),
+    detail: m.name === m.id ? m.id : `${m.name} · ${m.id}`,
+    free: m.free,
+  };
+}
+
+/**
+ * The models that can run now, grouped by provider in settings order: keyed
+ * providers whose key is saved and not rejected, then configured local models
+ * and custom endpoints. Providers without a usable setup are left out.
+ */
+export function buildModelGroups({
+  apiKeys,
+  invalid,
+  prefs,
+  remote = {},
+}: {
+  apiKeys: ProviderKeys;
+  invalid: readonly ProviderId[];
+  prefs: ModelPrefs;
+  remote?: RemoteLists;
+}): ModelGroup[] {
+  const groups: ModelGroup[] = [];
+  for (const p of PROVIDERS) {
+    const local = LOCAL[p.id];
+    if (local) {
+      const [modelId, urlKey, idKey] = local;
+      if (!str(prefs, urlKey) || !str(prefs, idKey)) continue;
+      groups.push({
+        provider: p.id,
+        label: p.label,
+        options: [
+          {
+            key: modelId,
+            modelId,
+            provider: p.id,
+            label: str(prefs, idKey),
+            detail: `${p.label} · ${str(prefs, urlKey)}`,
+            free: false,
+          },
+        ],
+      });
+      continue;
+    }
+    if (!providerNeedsKey(p.id) || !apiKeys[p.id] || invalid.includes(p.id))
+      continue;
+    if (isRemote(p.id)) {
+      const current = str(prefs, REMOTE[p.id].pref);
+      const list = remote[p.id] ?? [];
+      // The saved model stays listed before (or without) the live list.
+      const models =
+        current && !list.some((m) => m.id === current)
+          ? [
+              { id: current, name: current, free: current.endsWith(":free") },
+              ...list,
+            ]
+          : list;
+      groups.push({
+        provider: p.id,
+        label: p.label,
+        remote: p.id,
+        options: models.map((m) => remoteOption(p.id as RemoteProvider, m)),
+      });
+      continue;
+    }
+    groups.push({
+      provider: p.id,
+      label: p.label,
+      options: MODELS.filter((m) => m.provider === p.id).map((m) => ({
+        key: m.id,
+        modelId: m.id,
+        provider: p.id,
+        label: m.label,
+        detail: m.description,
+        free: false,
+      })),
+    });
+  }
+
+  const endpoints = prefs.customEndpoints.filter(
+    (e) => e.baseURL.trim() && e.modelId.trim(),
+  );
+  if (endpoints.length > 0) {
+    let compat = groups.find((g) => g.provider === "openai-compatible");
+    if (!compat) {
+      compat = {
+        provider: "openai-compatible",
+        label: "OpenAI Compatible",
+        options: [],
+      };
+      groups.push(compat);
+    }
+    for (const e of endpoints) {
+      const modelId = compatModelIdForEndpoint(e.id);
+      compat.options.push({
+        key: modelId,
+        modelId,
+        provider: "openai-compatible",
+        label: e.modelId.trim(),
+        detail: `${e.name || "Custom endpoint"} · ${e.baseURL}`,
+        free: false,
+      });
+    }
+  }
+  return groups.filter((g) => g.options.length > 0 || g.remote);
+}
+
+/** The option key of the selected model (gateways add their saved model). */
+export function selectedOptionKey(modelId: string, prefs: ModelPrefs): string {
+  for (const [provider, r] of Object.entries(REMOTE)) {
+    if (r.modelId === modelId) return `${provider}:${str(prefs, r.pref)}`;
+  }
+  return modelId;
+}
+
+export function providerOfModel(modelId: string): ProviderId | null {
+  if (isCompatModelId(modelId)) return "openai-compatible";
+  return isKnownModelId(modelId) ? getModel(modelId).provider : null;
+}
+
+/** Short display name of a model, also when its provider is not connected. */
+export function modelLabel(modelId: string, prefs: ModelPrefs): string {
+  if (isCompatModelId(modelId))
+    return getCompatModelInfo(modelId, prefs.customEndpoints).label;
+  if (!isKnownModelId(modelId)) return modelId;
+  const m = getModel(modelId);
+  if (isRemote(m.provider))
+    return tail(str(prefs, REMOTE[m.provider].pref)) || m.label;
+  const local = LOCAL[m.provider];
+  return (local && str(prefs, local[2])) || m.label;
+}
+
+const RECENT_KEY = "maurf.ai.recentModelKeys";
+const RECENT_MAX = 5;
+
+/** Option keys of the last picked models, newest first. */
+export function readRecentKeys(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function pushRecentKey(key: string): void {
+  try {
+    const next = [key, ...readRecentKeys().filter((k) => k !== key)];
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next.slice(0, RECENT_MAX)));
+  } catch {
+    // storage may fail in private mode
+  }
+}

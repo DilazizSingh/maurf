@@ -6,6 +6,7 @@ import {
   endpointIdFromCompatModel,
   getModel,
   isCompatModelId,
+  isKnownModelId,
   type ModelId,
   type ProviderId,
 } from "../config";
@@ -109,6 +110,9 @@ type StoreState = {
   apiKeys: ProviderKeys;
   setApiKeys: (keys: ProviderKeys) => void;
   setApiKey: (provider: ProviderId, key: string | null) => void;
+  /** Providers whose saved key was rejected; an entry clears when that key changes. */
+  invalidProviders: readonly ProviderId[];
+  markProviderInvalid: (provider: ProviderId) => void;
 
   customEndpointKeys: CustomEndpointKeys;
   setCustomEndpointKeys: (keys: CustomEndpointKeys) => void;
@@ -143,6 +147,10 @@ type StoreState = {
   agentMeta: AgentMeta;
   patchAgentMeta: (patch: Partial<AgentMeta>) => void;
   resetAgentMeta: () => void;
+
+  /** The user prompt open for inline editing in the chat, if any. */
+  editingMessageId: string | null;
+  setEditingMessageId: (id: string | null) => void;
 
   // Sessions
   sessionsHydrated: boolean;
@@ -231,6 +239,17 @@ export function flushPersist(id?: string): void {
 }
 
 const PANEL_OPEN_KEY = "maurf.aiPanel.open";
+const SELECTED_MODEL_KEY = "maurf.ai.selectedModel";
+
+/** The model last picked in chat, restored at launch (Settings' default is the fallback). */
+export function readStoredModelId(): string | null {
+  try {
+    const id = localStorage.getItem(SELECTED_MODEL_KEY);
+    return id && (isKnownModelId(id) || isCompatModelId(id)) ? id : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The AI panel opens on first launch; afterwards it remembers the user's choice. */
 function readPanelOpen(): boolean {
@@ -253,18 +272,35 @@ export const useChatStore = create<StoreState>((set, get) => ({
   },
 
   apiKeys: { ...EMPTY_PROVIDER_KEYS },
-  setApiKeys: (keys) => set({ apiKeys: keys }),
+  setApiKeys: (keys) =>
+    set((s) => ({
+      apiKeys: keys,
+      invalidProviders: s.invalidProviders.filter((p) => keys[p] === s.apiKeys[p]),
+    })),
   setApiKey: (provider, key) => {
-    set({ apiKeys: { ...get().apiKeys, [provider]: key } });
+    set((s) => ({
+      apiKeys: { ...s.apiKeys, [provider]: key },
+      invalidProviders: s.invalidProviders.filter((p) => p !== provider),
+    }));
+  },
+  invalidProviders: [],
+  markProviderInvalid: (provider) => {
+    if (!get().invalidProviders.includes(provider))
+      set((s) => ({ invalidProviders: [...s.invalidProviders, provider] }));
   },
 
   customEndpointKeys: {},
   setCustomEndpointKeys: (keys) => set({ customEndpointKeys: keys }),
 
-  selectedModelId: DEFAULT_MODEL_ID,
+  selectedModelId: readStoredModelId() ?? DEFAULT_MODEL_ID,
   setSelectedModelId: (id) => {
     set({ selectedModelId: id });
     void pushRecentModel(id);
+    try {
+      localStorage.setItem(SELECTED_MODEL_KEY, id);
+    } catch {
+      // storage may fail in private mode
+    }
   },
 
   mini: { open: false },
@@ -316,6 +352,9 @@ export const useChatStore = create<StoreState>((set, get) => ({
   patchAgentMeta: (patch) =>
     set((s) => ({ agentMeta: { ...s.agentMeta, ...patch } })),
   resetAgentMeta: () => set({ agentMeta: IDLE_META }),
+
+  editingMessageId: null,
+  setEditingMessageId: (editingMessageId) => set({ editingMessageId }),
 
   sessionsHydrated: false,
   sessions: [],

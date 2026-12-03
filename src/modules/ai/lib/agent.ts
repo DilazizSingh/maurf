@@ -12,6 +12,8 @@ import {
   getModelContextLimit,
   isCompatModelId,
   LMSTUDIO_DEFAULT_BASE_URL,
+  NVIDIA_BASE_URL,
+  OPENROUTER_BASE_URL,
   MAX_AGENT_STEPS,
   MLX_DEFAULT_BASE_URL,
   modelKeepsReasoning,
@@ -24,9 +26,10 @@ import {
 } from "../config";
 import { buildTools, type ToolContext } from "../tools/tools";
 import { compactModelMessagesDetailed } from "./compact";
+import { withFriendlyHttpErrors } from "./errors";
 import type { ProviderKeys, CustomEndpointKeys } from "./keyring";
 import { prepareAgentPrompt } from "./prompt";
-import { createProxyFetch } from "./proxyFetch";
+import { createProxyFetch, proxyFetch } from "./proxyFetch";
 
 const localProxyFetch = createProxyFetch({ allowPrivateNetwork: true });
 
@@ -152,12 +155,25 @@ export async function buildLanguageModel(
         await import("@ai-sdk/openai-compatible");
       built = createOpenAICompatible({
         name: "openrouter",
-        baseURL: "https://openrouter.ai/api/v1",
+        baseURL: OPENROUTER_BASE_URL,
         apiKey: key,
         headers: {
           "HTTP-Referer": "https://maurf.ai",
           "X-Title": "Maurf",
         },
+        fetch: withFriendlyHttpErrors((i, init) => fetch(i, init), "OpenRouter"),
+      })(resolvedModelId);
+      break;
+    }
+    case "nvidia": {
+      const { createOpenAICompatible } =
+        await import("@ai-sdk/openai-compatible");
+      built = createOpenAICompatible({
+        name: "nvidia",
+        baseURL: NVIDIA_BASE_URL,
+        apiKey: key,
+        // NVIDIA sends no CORS headers, so the webview cannot call it directly.
+        fetch: withFriendlyHttpErrors(proxyFetch, "NVIDIA NIM"),
       })(resolvedModelId);
       break;
     }
@@ -226,6 +242,7 @@ export type LocalProviderConfig = {
   openaiCompatibleBaseURL?: string;
   openaiCompatibleModelId?: string;
   openrouterModelId?: string;
+  nvidiaModelId?: string;
   customEndpoints?: readonly CustomEndpoint[];
   customEndpointKeys?: CustomEndpointKeys;
 };
@@ -289,6 +306,13 @@ export function buildConfiguredLanguageModel(
       );
     }
     resolvedId = local.openrouterModelId.trim();
+  } else if (m.id === "nvidia-custom") {
+    if (!local.nvidiaModelId?.trim()) {
+      throw new Error(
+        "NVIDIA NIM: no model selected. Open AI settings → Models & API Keys → NVIDIA NIM and pick a model.",
+      );
+    }
+    resolvedId = local.nvidiaModelId.trim();
   }
   return buildLanguageModel(m.provider, keys, resolvedId, {
     lmstudioBaseURL: local.lmstudioBaseURL,
@@ -352,6 +376,7 @@ export type RunAgentOptions = {
   openaiCompatibleModelId?: string;
   openaiCompatibleContextLimit?: number;
   openrouterModelId?: string;
+  nvidiaModelId?: string;
   customEndpoints?: readonly CustomEndpoint[];
   customEndpointKeys?: CustomEndpointKeys;
   planMode?: boolean;
@@ -372,6 +397,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
     openaiCompatibleBaseURL: opts.openaiCompatibleBaseURL,
     openaiCompatibleModelId: opts.openaiCompatibleModelId,
     openrouterModelId: opts.openrouterModelId,
+    nvidiaModelId: opts.nvidiaModelId,
     customEndpoints: opts.customEndpoints,
     customEndpointKeys: opts.customEndpointKeys,
   });

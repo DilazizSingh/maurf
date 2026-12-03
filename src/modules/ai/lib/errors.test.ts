@@ -1,7 +1,7 @@
 import { streamText } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { describe, expect, it } from "vitest";
-import { formatAiError } from "./errors";
+import { formatAiError, withFriendlyHttpErrors } from "./errors";
 
 describe("formatAiError", () => {
   it("surfaces nested provider model errors", () => {
@@ -96,5 +96,57 @@ describe("formatAiError", () => {
       errorText:
         "Model unavailable: The model `gpt-5.6-luna` is in limited preview and is not available on this account.",
     });
+  });
+});
+
+describe("withFriendlyHttpErrors", () => {
+  const reply = (status: number, body: string) =>
+    (async () => new Response(body, { status })) as unknown as typeof fetch;
+
+  it("turns NVIDIA's 401 into a clear key error through the real SDK path", async () => {
+    const { createOpenAICompatible } = await import("@ai-sdk/openai-compatible");
+    const model = createOpenAICompatible({
+      name: "nvidia",
+      baseURL: "https://integrate.api.nvidia.com/v1",
+      apiKey: "nvapi-secretsecret",
+      fetch: withFriendlyHttpErrors(
+        reply(401, '{"status":401,"title":"Unauthorized","detail":"Invalid JWT"}'),
+        "NVIDIA NIM",
+      ),
+    })("z-ai/glm-5.3-flash");
+    let caught: unknown;
+    const result = streamText({ model, prompt: "hi", onError: ({ error }) => void (caught = error) });
+    await result.consumeStream();
+    expect(formatAiError(caught)).toBe(
+      "Authentication failed: NVIDIA NIM rejected the API key. Paste a new one in AI settings → Models & API Keys.",
+    );
+  });
+
+  it("names rate limits, retired models and unknown failures", async () => {
+    const body = async (f: typeof fetch) => (await (await f("u")).json()).error;
+    expect(await body(withFriendlyHttpErrors(reply(429, '{"error":{"message":"free-models-per-min"}}'), "OpenRouter"))).toEqual({
+      code: "rate_limit_exceeded",
+      message: "OpenRouter is limiting requests. Wait a moment and try again. (free-models-per-min)",
+    });
+    expect((await body(withFriendlyHttpErrors(reply(410, '{"detail":"The model x has reached its end of life."}'), "NVIDIA NIM"))).code).toBe("model_not_found");
+    expect(await body(withFriendlyHttpErrors(reply(503, "<html>down</html>"), "NVIDIA NIM"))).toEqual({
+      message: "NVIDIA NIM returned error 503.",
+    });
+  });
+
+  it("reports a network failure plainly but lets aborts through", async () => {
+    const offline = withFriendlyHttpErrors((async () => {
+      throw new TypeError("Failed to fetch");
+    }) as unknown as typeof fetch, "NVIDIA NIM");
+    await expect(offline("u")).rejects.toThrow("Network error: couldn't reach NVIDIA NIM.");
+    const abort = new DOMException("Request aborted", "AbortError");
+    const aborted = withFriendlyHttpErrors((async () => {
+      throw abort;
+    }) as unknown as typeof fetch, "NVIDIA NIM");
+    await expect(aborted("u")).rejects.toBe(abort);
+  });
+
+  it("redacts NVIDIA keys from messages", () => {
+    expect(formatAiError("bad key nvapi-abcdefghijklmnop")).toBe("bad key [redacted]");
   });
 });

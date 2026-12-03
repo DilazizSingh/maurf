@@ -29,6 +29,8 @@ type Props = {
   onSave: (key: string) => Promise<void>;
   onClear: () => Promise<void>;
   onRemove?: () => void;
+  /** Inside a provider row that already shows the name: no card chrome or title. */
+  embedded?: boolean;
 };
 
 type Status =
@@ -58,6 +60,7 @@ export function ProviderKeyCard({
   onSave,
   onClear,
   onRemove,
+  embedded = false,
 }: Props) {
   const inputId = useId();
   const [editing, setEditing] = useState(!currentKey);
@@ -162,9 +165,9 @@ export function ProviderKeyCard({
   };
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card px-3 py-3">
+    <div className={cn("flex flex-col gap-2.5", !embedded && "rounded-lg border border-border bg-card px-3 py-3")}>
       <div className="flex items-center gap-2">
-        <span className="text-[13px] font-semibold">{label}</span>
+        {embedded ? null : <span className="text-[13px] font-semibold">{label}</span>}
         <StatusBadge status={status} />
         <span className="flex-1" />
         <button

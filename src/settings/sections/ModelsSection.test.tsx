@@ -104,7 +104,7 @@ beforeEach(() => {
   state.slots = [
     { openai: "stored", openrouter: "stored" },
     { custom: "stored" },
-    new Set(),
+    null, // expanded row
   ];
   state.setters = [vi.fn(), vi.fn(), vi.fn()];
   state.invoke.mockRejectedValue(new Error("keychain denied"));

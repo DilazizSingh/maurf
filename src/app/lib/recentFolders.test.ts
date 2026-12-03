@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  hasOpenFolder,
   MAX_RECENT_FOLDERS,
   pushRecentFolder,
   readRecentFolders,
@@ -32,5 +33,19 @@ describe("recent folders", () => {
   it("ignores corrupt storage", () => {
     localStorage.setItem("maurf.recentFolders", "{not json");
     expect(readRecentFolders()).toEqual([]);
+  });
+});
+
+describe("hasOpenFolder", () => {
+  it("treats the home fallback as no folder", () => {
+    expect(hasOpenFolder(null, "/home/a", [])).toBe(false);
+    expect(hasOpenFolder("/home/a/", "/home/a", [])).toBe(false);
+    expect(hasOpenFolder("C:\\Users\\A", "c:/users/a", [])).toBe(false);
+  });
+
+  it("shows any other folder, or home once the user opened it", () => {
+    expect(hasOpenFolder("/home/a/proj", "/home/a", [])).toBe(true);
+    expect(hasOpenFolder("/home/a", null, [])).toBe(true);
+    expect(hasOpenFolder("C:/Users/A", "C:/Users/A", ["c:\\users\\a"])).toBe(true);
   });
 });

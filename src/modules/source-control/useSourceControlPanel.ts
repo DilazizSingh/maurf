@@ -891,6 +891,7 @@ export function useSourceControlPanel(
           openaiCompatibleBaseURL,
           openaiCompatibleModelId,
           openrouterModelId,
+          nvidiaModelId: prefs.nvidiaModelId,
         },
       );
       const result = await generateText({

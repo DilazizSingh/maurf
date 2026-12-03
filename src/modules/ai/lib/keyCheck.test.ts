@@ -1,4 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+
+// No native side in tests: the NVIDIA model list falls back to its defaults.
+vi.mock("./proxyFetch", () => ({
+  proxyFetch: vi.fn(async () => {
+    throw new Error("no native client in tests");
+  }),
+}));
+
 import { canCheckKey, checkProviderKey } from "./keyCheck";
 
 const respond = (status: number) =>
@@ -33,6 +41,19 @@ describe("checkProviderKey", () => {
     const [url, init] = (f as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(url).not.toContain("AIza-secret");
     expect(init.headers["x-goog-api-key"]).toBe("AIza-secret");
+  });
+
+  it("proves an NVIDIA key with a one-token completion, since its model list is public", async () => {
+    const f = respond(200);
+    expect(await checkProviderKey("nvidia", "nvapi-x", f)).toEqual({ status: "connected" });
+    const [url, init] = (f as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(url).toBe("https://integrate.api.nvidia.com/v1/chat/completions");
+    expect(init.method).toBe("POST");
+    expect(init.headers.Authorization).toBe("Bearer nvapi-x");
+    expect(JSON.parse(init.body)).toMatchObject({ max_tokens: 1, model: expect.any(String) });
+    expect(await checkProviderKey("nvidia", "bad", respond(401))).toEqual({ status: "invalid", httpStatus: 401 });
+    // A retired probe model must not be reported as a bad key.
+    expect(await checkProviderKey("nvidia", "k", respond(410))).toEqual({ status: "unavailable", httpStatus: 410 });
   });
 
   it("skips providers without a probe", async () => {

@@ -7,6 +7,7 @@ import {
   MenubarShortcut,
   MenubarTrigger,
 } from "@/components/ui/menubar";
+import { MaurfLogo } from "@/components/MaurfLogo";
 import { SHORTCUTS, type ShortcutId, useShortcutLabel } from "@/modules/shortcuts";
 import { useRef } from "react";
 import { APP_MENUS, type MenuCommandId, type MenuItem } from "../lib/appMenu";
@@ -33,7 +34,7 @@ export function AppMenuBar({ onCommand }: { onCommand: (id: MenuCommandId) => vo
       onPointerDownCapture={remember}
       onKeyDownCapture={remember}
     >
-      <img src="/logo.png" alt="Maurf" className="ml-1 size-5 rounded-[5px]" draggable={false} />
+      <MaurfLogo alt="Maurf" className="ml-1 size-5 rounded-[5px]" />
       <Menubar className="h-7 gap-0 border-none bg-transparent p-0 shadow-none">
         {APP_MENUS.map((menu) => (
           <MenubarMenu key={menu.label}>

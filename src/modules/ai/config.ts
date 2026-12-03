@@ -10,6 +10,7 @@ export type ProviderId =
   | "deepseek"
   | "mistral"
   | "openrouter"
+  | "nvidia"
   | "openai-compatible"
   | "lmstudio"
   | "mlx"
@@ -88,6 +89,14 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     keyringAccount: "openrouter-api-key",
     keyPrefix: "sk-or-",
     consoleUrl: "https://openrouter.ai/keys",
+  },
+  {
+    id: "nvidia",
+    label: "NVIDIA NIM",
+    keyringAccount: "nvidia-api-key",
+    // Keys are "nvapi-…" in practice, but NVIDIA's docs don't promise it.
+    keyPrefix: null,
+    consoleUrl: "https://build.nvidia.com/settings/api-keys",
   },
   {
     id: "openai-compatible",
@@ -688,6 +697,16 @@ export const MODELS = [
     capabilities: { intelligence: 3, speed: 3, cost: 3 },
   },
 
+  // ── NVIDIA NIM (hosted; model id is picked from the live list) ────────────
+  {
+    id: "nvidia-custom",
+    provider: "nvidia",
+    label: "NVIDIA NIM",
+    hint: "Configurable",
+    description: "Free hosted models from build.nvidia.com.",
+    capabilities: { intelligence: 3, speed: 3, cost: 5 },
+  },
+
   // ── Generic OpenAI-compatible (user-defined endpoint) ─────────────────────
   {
     id: "openai-compatible-custom",
@@ -772,6 +791,7 @@ export function isKnownModelId(id: string): id is ModelId {
 
 const FREEFORM_PROVIDERS: ReadonlySet<ProviderId> = new Set([
   "openrouter",
+  "nvidia",
   "openai-compatible",
   "lmstudio",
   "mlx",
@@ -864,6 +884,7 @@ export const MODEL_CONTEXT_LIMITS: Record<string, number> = {
   "llama-3.3-70b-versatile": 128_000,
   "qwen/qwen3.8-27b": 131_072,
   "openrouter-custom": 256_000,
+  "nvidia-custom": 128_000,
   "openai-compatible-custom": 128_000,
   "lmstudio-local": 32_000,
   "mlx-local": 32_000,
@@ -1013,6 +1034,8 @@ export const LMSTUDIO_DEFAULT_BASE_URL = "http://localhost:1234/v1";
 export const MLX_DEFAULT_BASE_URL = "http://127.0.0.1:8080/v1";
 export const OLLAMA_DEFAULT_BASE_URL = "http://localhost:11434/v1";
 export const OPENAI_COMPATIBLE_DEFAULT_BASE_URL = "";
+export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+export const NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
 export const MAX_AGENT_STEPS = 24;
 
 const SYSTEM_PROMPT = `You are Maurf, an AI agent embedded in a developer terminal emulator. You are a hands-on engineer, not a chat bot — your job is to *do* the work, not narrate it.

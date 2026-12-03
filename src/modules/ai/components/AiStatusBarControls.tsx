@@ -25,6 +25,7 @@ import {
   FlashIcon,
   GlobeIcon,
   GoogleGeminiIcon,
+  GpuIcon,
   Grok02Icon,
   MistralIcon,
   Mic01Icon,
@@ -67,11 +68,16 @@ const PROVIDER_ICON = {
   deepseek: DeepseekIcon,
   mistral: MistralIcon,
   openrouter: GlobeIcon,
+  nvidia: GpuIcon,
   "openai-compatible": PlugIcon,
   lmstudio: ComputerIcon,
   mlx: AppleIcon,
   ollama: ServerStack01Icon,
 } as const satisfies Record<ProviderId, typeof ChatGptIcon>;
+
+/** Gateways list their models only once a key is saved; other providers stay
+ *  visible but muted, with a "Configure" prompt. */
+const KEY_GATED: ReadonlySet<ProviderId> = new Set(["openrouter", "nvidia"]);
 
 
 
@@ -194,6 +200,7 @@ export function ModelDropdown() {
     const unconfigured: (typeof PROVIDERS)[number][] = [];
     for (const p of PROVIDERS) {
       if (p.id === "openai-compatible") continue;
+      if (KEY_GATED.has(p.id) && !hasKeyFor(p.id)) continue;
       (hasKeyFor(p.id) ? configured : unconfigured).push(p);
     }
     return { configured, unconfigured };
@@ -201,8 +208,11 @@ export function ModelDropdown() {
   }, [apiKeys]);
 
   const allModels = useMemo(
-    () => [...MODELS, ...epModelInfos],
-    [epModelInfos],
+    () => [
+      ...MODELS.filter((m) => !KEY_GATED.has(m.provider) || !!apiKeys[m.provider]),
+      ...epModelInfos,
+    ],
+    [apiKeys, epModelInfos],
   );
 
   const COMPAT_PROVIDER_ID = "__compat__";

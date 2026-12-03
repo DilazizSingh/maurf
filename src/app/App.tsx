@@ -157,7 +157,11 @@ import { CenterArea } from "./components/CenterArea";
 import type { MenuCommandId } from "./lib/appMenu";
 import { CloneDialog } from "./components/CloneDialog";
 import { WelcomeScreen } from "./components/WelcomeScreen";
-import { pushRecentFolder, readRecentFolders } from "./lib/recentFolders";
+import {
+  hasOpenFolder,
+  pushRecentFolder,
+  readRecentFolders,
+} from "./lib/recentFolders";
 import {
   AGENT_PANEL_MAX_WIDTH,
   AGENT_PANEL_MIN_WIDTH,
@@ -742,6 +746,7 @@ export default function App() {
   // the explorer, as "Open in Terminal" always has), a single file, or a clone.
   const [recentFolders, setRecentFolders] = useState(readRecentFolders);
   const [cloneOpen, setCloneOpen] = useState(false);
+  const openCloneDialog = useCallback(() => setCloneOpen(true), []);
   const openFolderPath = useCallback(
     (path: string) => {
       cdInNewTab(path);
@@ -1660,7 +1665,14 @@ export default function App() {
                       {sidebarView === "explorer" ? (
                         <FileExplorer
                           ref={explorerRef}
-                          rootPath={explorerRoot}
+                          rootPath={
+                            hasOpenFolder(explorerRoot, home, recentFolders)
+                              ? explorerRoot
+                              : null
+                          }
+                          onOpenFolder={pickFolder}
+                          onCloneRepository={openCloneDialog}
+                          onOpenSingleFile={pickFile}
                           gitStatus={
                             explorerGitDecorations ? sourceControl.status : null
                           }

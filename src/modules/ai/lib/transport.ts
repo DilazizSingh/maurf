@@ -56,6 +56,11 @@ type Deps = {
   onCompact?: (info: { droppedCount: number }) => void;
   onFinishMeta?: (info: { hitStepCap: boolean; finishReason: string }) => void;
   getMode?: () => AgentMode;
+  /** Runs before each model request; may wait (queued or paused task). */
+  onRequestStart?: (
+    messages: UIMessage[],
+    abortSignal?: AbortSignal,
+  ) => Promise<void> | void;
 };
 
 type SendOptions = {
@@ -66,6 +71,7 @@ type SendOptions = {
 
 export function createContextAwareTransport(deps: Deps) {
   const run = async (options: SendOptions) => {
+    await deps.onRequestStart?.(options.messages, options.abortSignal);
     const live = deps.getLive();
     const projectMemory = await readMaurfMd(live.workspaceRoot);
     const envBlock = formatEnvBlock(live);

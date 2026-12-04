@@ -11,6 +11,8 @@ import {
   type ProviderId,
 } from "../config";
 import { useTodosStore } from "./todoStore";
+import { getTask, isTaskActive, useTaskStore } from "./taskStore";
+import { native } from "../lib/native";
 import type { AgentUsage } from "../lib/agent";
 import { EMPTY_PROVIDER_KEYS, type ProviderKeys, type CustomEndpointKeys } from "../lib/keyring";
 import {
@@ -193,9 +195,16 @@ export function touchChat(id: string, c: Chat<UIMessage>) {
   if (chats.has(id)) chats.delete(id);
   chats.set(id, c);
   while (chats.size > CHATS_LRU_CAP) {
-    const oldest = chats.keys().next().value;
-    if (!oldest || oldest === id) break;
-    if (useChatStore.getState().activeSessionId === oldest) break;
+    // Oldest first, but never the open chat or one whose task still runs.
+    const active = useChatStore.getState().activeSessionId;
+    let oldest: string | undefined;
+    for (const k of chats.keys()) {
+      if (k !== id && k !== active && !isTaskActive(getTask(k))) {
+        oldest = k;
+        break;
+      }
+    }
+    if (!oldest) break;
     flushPersistEntry(oldest);
     void chats.get(oldest)?.stop();
     chats.delete(oldest);
@@ -460,6 +469,9 @@ export const useChatStore = create<StoreState>((set, get) => ({
     lastPersistedAt.delete(id);
     void deleteSessionData(id);
     void useTodosStore.getState().clearSession(id);
+    useTaskStore.getState().remove(id);
+    void native.checkpointDeleteSession(id).catch(() => {});
+    void native.taskDelete(id).catch(() => {});
 
     if (remaining.length === 0) {
       const fresh: SessionMeta = {

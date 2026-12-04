@@ -19,7 +19,29 @@ import { createContextAwareTransport } from "../lib/transport";
 import { native } from "../lib/native";
 import type { ToolContext } from "../tools/tools";
 import {
+  finishRequest,
+  cancelResuming,
+  markResuming,
+  markTaskFailed,
+  markTaskStopped,
+  releasePause,
+  setQueuedListener,
+  setSessionDescriber,
+  startRequest,
+} from "../lib/taskRuntime";
+import {
+  notifyIfBackground,
+  notifyQueued,
+  notifyStopped,
+  sessionTitle,
+} from "../lib/backgroundTasks";
+import type { FileDrift } from "../lib/native";
+import { RESUMABLE, resumePrompt } from "../lib/taskResume";
+import { getTask, useTaskStore } from "./taskStore";
+import { useTodosStore } from "./todoStore";
+import {
   chats,
+  flushPersist,
   getChat,
   getActiveProviderKey,
   seedMessages,
@@ -30,7 +52,11 @@ import {
 /** Sessions whose Stop is closing tool calls: no auto-continue meanwhile. */
 const holdAutoSend = new Set<string>();
 
+setSessionDescriber(sessionTitle);
+setQueuedListener(notifyQueued);
+
 function makeChat(sessionId: string): Chat<UIMessage> {
+  const isActive = () => useChatStore.getState().activeSessionId === sessionId;
   const readCache = new Map<string, { size: number; hash: number }>();
   const toolContext: ToolContext = {
     getCwd: () => useChatStore.getState().live.getCwd(),
@@ -88,18 +114,34 @@ function makeChat(sessionId: string): Chat<UIMessage> {
     getNvidiaModelId: () => usePreferencesStore.getState().nvidiaModelId,
     getCustomEndpoints: () => usePreferencesStore.getState().customEndpoints,
     getCustomEndpointKeys: () => useChatStore.getState().customEndpointKeys,
+    onRequestStart: (messages, abortSignal) =>
+      startRequest(
+        sessionId,
+        messages,
+        {
+          modelId: useChatStore.getState().selectedModelId,
+          root: useChatStore.getState().live.getWorkspaceRoot(),
+          maxActive: usePreferencesStore.getState().maxActiveAgents,
+        },
+        abortSignal,
+      ),
     onStep: (step) => {
-      useChatStore.getState().patchAgentMeta({ step });
+      if (step) useTaskStore.getState().patch(sessionId, { step });
+      // agentMeta mirrors the visible chat only; a background chat keeps quiet.
+      if (isActive()) useChatStore.getState().patchAgentMeta({ step });
     },
     onCompact: (info) => {
+      if (!isActive()) return;
       useChatStore.getState().patchAgentMeta({
         compactionNotice: { droppedCount: info.droppedCount, at: Date.now() },
       });
     },
     onFinishMeta: (info) => {
+      if (!isActive()) return;
       useChatStore.getState().patchAgentMeta({ hitStepCap: info.hitStepCap });
     },
     onUsage: (delta) => {
+      if (!isActive()) return;
       const cur = useChatStore.getState().agentMeta.tokens;
       useChatStore.getState().patchAgentMeta({
         tokens: {
@@ -116,17 +158,27 @@ function makeChat(sessionId: string): Chat<UIMessage> {
   const initialMessages = seedMessages.get(sessionId);
   seedMessages.delete(sessionId);
 
-  return new Chat<UIMessage>({
+  const chat = new Chat<UIMessage>({
     id: sessionId,
     transport,
     messages: initialMessages,
     sendAutomaticallyWhen: (o) =>
       !holdAutoSend.has(sessionId) &&
       lastAssistantMessageIsCompleteWithApprovalResponses(o),
+    onFinish: ({ messages, isAbort, isError }) => {
+      finishRequest(sessionId, messages, { isAbort, isError });
+      if (!isActive()) {
+        // The visible chat is saved by AgentRunBridge; a background one here.
+        useChatStore.getState().persistMessages(sessionId, messages);
+        flushPersist(sessionId);
+      }
+      notifyIfBackground(sessionId);
+    },
     onError: (e) => {
       const message = e instanceof Error ? e.message : String(e);
       const store = useChatStore.getState();
-      store.patchAgentMeta({ status: "error", error: message });
+      markTaskFailed(sessionId, message);
+      if (isActive()) store.patchAgentMeta({ status: "error", error: message });
       // formatAiError's prefix for 401 / invalid_api_key: hide that provider
       // until its key is saved again.
       if (message.startsWith("Authentication failed")) {
@@ -137,6 +189,12 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       }
     },
   });
+  // A chat running in the background still saves its progress (throttled),
+  // so closing the app mid-task loses at most a second of it.
+  chat["~registerMessagesCallback"](() => {
+    if (!isActive()) useChatStore.getState().persistMessages(sessionId, chat.messages);
+  }, 1000);
+  return chat;
 }
 
 export function getOrCreateChat(sessionId: string): Chat<UIMessage> {
@@ -159,6 +217,8 @@ export async function stopRun(sessionId: string): Promise<void> {
   const c = getChat(sessionId);
   if (!c) return;
   useChatStore.getState().patchAgentMeta({ lastOutcome: "stopped" });
+  markTaskStopped(sessionId);
+  notifyStopped(sessionId);
   // Stopping the task also stops the apps and processes it started.
   void native.shellBgKillSession(sessionId).catch(() => {});
   const last = c.messages[c.messages.length - 1];
@@ -186,6 +246,59 @@ export async function stopRun(sessionId: string): Promise<void> {
     holdAutoSend.delete(sessionId);
   }
   await c.stop();
+  // After the abort, so a paused tool call wakes to a stopped run, not a go.
+  releasePause(sessionId);
+}
+
+/** Tool calls the stopped run left without a result. */
+const UNFINISHED = new Set(["input-available", "approval-requested", "approval-responded"]);
+
+/**
+ * Gives every tool call the last run left open a result, so the next request
+ * is valid. A call whose input never finished streaming never ran: dropped.
+ */
+async function closeUnfinishedToolCalls(sessionId: string, c: Chat<UIMessage>) {
+  const last = c.messages[c.messages.length - 1];
+  if (last?.role !== "assistant") return;
+  const parts = last.parts.filter(
+    (p) => !(isToolUIPart(p) && p.state === "input-streaming"),
+  );
+  if (parts.length !== last.parts.length)
+    c.messages = [...c.messages.slice(0, -1), { ...last, parts }];
+  holdAutoSend.add(sessionId);
+  try {
+    for (const p of parts) {
+      if (!isToolUIPart(p) || !UNFINISHED.has(p.state)) continue;
+      await c.addToolOutput({
+        tool: getToolName(p),
+        toolCallId: p.toolCallId,
+        state: "output-error",
+        errorText:
+          "Interrupted before it finished. Check what it did before running it again.",
+      });
+    }
+  } finally {
+    holdAutoSend.delete(sessionId);
+  }
+}
+
+/**
+ * Carries a stopped, failed or interrupted task on from its last completed
+ * step, as the same task (its files, checkpoints and plan). `drift` lists the
+ * files changed outside the task meanwhile; the user has already seen them.
+ */
+export async function resumeRun(sessionId: string, drift: FileDrift[]): Promise<boolean> {
+  const t = getTask(sessionId);
+  if (!t || !RESUMABLE.has(t.state)) return false;
+  if (useChatStore.getState().activeSessionId !== sessionId) return false;
+  const c = getOrCreateChat(sessionId);
+  if (c.status === "submitted" || c.status === "streaming") return false;
+  await closeUnfinishedToolCalls(sessionId, c);
+  const plan = useTodosStore.getState().bySession[sessionId] ?? [];
+  markResuming(sessionId);
+  const sent = await sendMessage(resumePrompt(t, plan, drift));
+  if (!sent) cancelResuming(sessionId);
+  return sent;
 }
 
 export async function sendMessage(text: string): Promise<boolean> {

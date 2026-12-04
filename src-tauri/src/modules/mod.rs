@@ -1,5 +1,8 @@
 pub mod agent;
 pub mod agent_events;
+pub mod agent_checkpoints;
+pub mod agent_guard;
+pub mod agent_tasks;
 pub mod agent_json;
 pub mod ai_sessions;
 #[cfg(target_os = "macos")]

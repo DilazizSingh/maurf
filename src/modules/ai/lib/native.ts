@@ -61,6 +61,73 @@ export type TestSummary = {
   }[];
 };
 
+export type ActionInput = {
+  tool: string;
+  command?: string | null;
+  paths: string[];
+  root: string | null;
+  cwd: string | null;
+  task_files: string[];
+  strictness: "ask_always" | "risky_only" | "never_in_project";
+  granted: string[];
+};
+
+export type ActionRisk = {
+  kind: string;
+  label: string;
+  reason: string;
+  system: boolean;
+};
+
+export type ActionAssessment = {
+  ask: boolean;
+  risks: ActionRisk[];
+  paths: string[];
+  grant_keys: string[];
+};
+
+export type CheckpointSummary = {
+  id: string;
+  task_id: string;
+  label: string;
+  created_ms: number;
+  paths: string[];
+};
+
+export type CheckpointChange = {
+  path: string;
+  action: "revert" | "recreate" | "delete" | "unchanged" | "unavailable";
+  added: number;
+  removed: number;
+};
+
+/** Saved state of an agent task (Rust redacts the text before writing). */
+export type TaskRecord = {
+  id: string;
+  goal: string;
+  root: string | null;
+  model_id: string;
+  started_at: number;
+  ended_at: number | null;
+  state: string;
+  step: string | null;
+  error: string | null;
+  files_changed: string[];
+  checkpoints: string[];
+  plan: { title: string; status: string }[];
+  tools: { name: string; label: string; ok: boolean }[];
+};
+
+/** A file someone changed after the task last saved. */
+export type FileDrift = { path: string; change: "modified" | "deleted" | "created" };
+
+export type RestoreReport = {
+  written: string[];
+  deleted: string[];
+  failed: [string, string][];
+  safety_checkpoint: string | null;
+};
+
 export type CommandOutput = {
   stdout: string;
   stderr: string;
@@ -259,6 +326,47 @@ export const native = {
         urls: string[];
       }[]
     >("shell_bg_list"),
+  /** Risky-action check behind every mutating agent tool (agent_guard.rs). */
+  assessAction: (input: ActionInput) =>
+    invoke<ActionAssessment>("agent_assess_action", {
+      input,
+      workspace: currentWorkspaceEnv(),
+    }),
+  /** Copies the current state of `paths` into a checkpoint before the agent changes them. */
+  checkpointRecord: (request: {
+    session: string;
+    checkpoint: string;
+    task: string;
+    label: string;
+    paths: string[];
+  }) =>
+    invoke<void>("agent_checkpoint_record", {
+      request,
+      workspace: currentWorkspaceEnv(),
+    }),
+  checkpointList: (session: string) =>
+    invoke<CheckpointSummary[]>("agent_checkpoint_list", { session }),
+  checkpointPreview: (session: string, checkpoint: string) =>
+    invoke<CheckpointChange[]>("agent_checkpoint_preview", {
+      session,
+      checkpoint,
+      workspace: currentWorkspaceEnv(),
+    }),
+  checkpointRestore: (session: string, checkpoint: string) =>
+    invoke<RestoreReport>("agent_checkpoint_restore", {
+      session,
+      checkpoint,
+      workspace: currentWorkspaceEnv(),
+    }),
+  checkpointDeleteSession: (session: string) =>
+    invoke<void>("agent_checkpoint_delete_session", { session }),
+  taskSave: (session: string, task: TaskRecord) =>
+    invoke<void>("agent_task_save", { session, task, workspace: currentWorkspaceEnv() }),
+  taskLoad: (session: string) =>
+    invoke<TaskRecord | null>("agent_task_load", { session }),
+  taskCheck: (session: string) =>
+    invoke<FileDrift[]>("agent_task_check", { session, workspace: currentWorkspaceEnv() }),
+  taskDelete: (session: string) => invoke<void>("agent_task_delete", { session }),
   projectDetectCommands: (root: string) =>
     invoke<ProjectCommands>("project_detect_commands", {
       root,

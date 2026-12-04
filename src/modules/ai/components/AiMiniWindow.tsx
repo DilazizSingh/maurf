@@ -42,6 +42,7 @@ import { getOrCreateChat } from "../store/chatRuntime";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { usePlanStore } from "../store/planStore";
 import { AgentSwitcher } from "./AgentSwitcher";
+import { AgentTaskHeader } from "./AgentTaskHeader";
 import { AiChatView } from "./AiChat";
 import { PlanDiffReview } from "./PlanDiffReview";
 import { TodoStrip } from "./TodoStrip";
@@ -196,6 +197,7 @@ export function Body({
         />
       )}
 
+      <AgentTaskHeader sessionId={sessionId} />
       <PlanModeStrip />
 
       <div className="flex min-h-0 flex-1 flex-col">

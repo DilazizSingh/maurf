@@ -59,6 +59,14 @@ const TOOL_LABELS: Record<string, (input: Record<string, unknown>) => string> =
     run_subagent: (i) => `Spawning ${String(i.type ?? "subagent")} subagent`,
   };
 
+/** Short present-tense label for a tool call, shown in the run status. */
+export function toolLabel(name: string, input: unknown): string {
+  const label = TOOL_LABELS[name];
+  return label
+    ? label((input ?? {}) as Record<string, unknown>)
+    : `Calling ${name}`;
+}
+
 function shortPath(p: unknown): string {
   if (typeof p !== "string") return "";
   const i = p.lastIndexOf("/");
@@ -469,12 +477,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
       if (opts.onStep) {
         const last = step.toolCalls?.[step.toolCalls.length - 1];
         if (last) {
-          const label = TOOL_LABELS[last.toolName];
-          opts.onStep(
-            label
-              ? label((last.input ?? {}) as Record<string, unknown>)
-              : `Calling ${last.toolName}`,
-          );
+          opts.onStep(toolLabel(last.toolName, last.input));
         } else if (step.text) {
           opts.onStep("Writing");
         }

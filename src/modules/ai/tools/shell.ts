@@ -5,6 +5,7 @@ import { checkShellCommand } from "../lib/security";
 import { requestRunConfirm } from "../store/runConfirmStore";
 import { useRunOutputStore } from "../store/runOutputStore";
 import type { ToolContext } from "./context";
+import { approvalHook, checkpointShellTargets } from "./approval";
 import { currentWorkspaceEnv, workspaceScopeKey } from "@/modules/workspace";
 
 /**
@@ -29,6 +30,27 @@ async function getSessionShell(
 
 function workspaceSessionKey(sessionId: string): string {
   return `${sessionId}:${workspaceScopeKey(currentWorkspaceEnv())}`;
+}
+
+/** Checkpoints what a delete/move command targets; an error result if that failed. */
+async function saveShellTargets(
+  ctx: ToolContext,
+  tool: string,
+  command: string,
+  cwd: string | null,
+): Promise<{ error: string } | null> {
+  try {
+    await checkpointShellTargets(ctx, tool, command, cwd);
+    return null;
+  } catch (e) {
+    return { error: `Not run: could not save a checkpoint of the files it changes (${String(e)}).` };
+  }
+}
+
+/** Where the agent's persistent shell is now, so relative paths are judged there. */
+function agentShellCwd(ctx: ToolContext): string | null {
+  const sid = ctx.getSessionId();
+  return (sid && sessionCwds.get(workspaceSessionKey(sid))) || ctx.getCwd();
 }
 
 /** Test commands the user confirmed, per test shell; they run without asking again. */
@@ -106,10 +128,12 @@ export function buildShellTools(ctx: ToolContext) {
         command: z.string(),
         timeout_secs: z.number().int().min(1).max(300).optional(),
       }),
-      needsApproval: true,
+      needsApproval: approvalHook(ctx, "bash_run", () => agentShellCwd(ctx)),
       execute: async ({ command, timeout_secs }, options) => {
         const sid = ctx.getSessionId();
         if (!sid) return { error: "no active chat session" };
+        const blocked = await saveShellTargets(ctx, "bash_run", command, agentShellCwd(ctx));
+        if (blocked) return blocked;
         return runLive(
           workspaceSessionKey(sid),
           command,
@@ -172,11 +196,13 @@ export function buildShellTools(ctx: ToolContext) {
         command: z.string(),
         cwd: z.string().nullable().optional(),
       }),
-      needsApproval: true,
+      needsApproval: approvalHook(ctx, "bash_background"),
       execute: async ({ command, cwd }) => {
         const safety = checkShellCommand(command);
         if (!safety.ok) return { error: safety.reason };
         const effectiveCwd = cwd ?? ctx.getCwd();
+        const blocked = await saveShellTargets(ctx, "bash_background", command, effectiveCwd);
+        if (blocked) return blocked;
         try {
           const handle = await native.shellBgSpawn(
             command,

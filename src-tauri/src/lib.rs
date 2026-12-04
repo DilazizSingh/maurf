@@ -261,6 +261,7 @@ pub fn run() {
         .manage(pty::PtyState::default())
         .manage(net::AiStreamState::default())
         .manage(modules::ai_sessions::SessionFilesState::default())
+        .manage(modules::agent_checkpoints::CheckpointState::default())
         .manage(modules::window_presentation::WindowPresentationState::default())
         .manage(control_state)
         .manage(shell::ShellState::default())
@@ -421,6 +422,16 @@ pub fn run() {
             modules::ai_sessions::ai_session_delete,
             modules::ai_sessions::ai_session_finish_migration,
             modules::ai_sessions::ai_session_prune_backup,
+            modules::agent_guard::agent_assess_action,
+            modules::agent_checkpoints::agent_checkpoint_record,
+            modules::agent_checkpoints::agent_checkpoint_list,
+            modules::agent_checkpoints::agent_checkpoint_preview,
+            modules::agent_checkpoints::agent_checkpoint_restore,
+            modules::agent_checkpoints::agent_checkpoint_delete_session,
+            modules::agent_tasks::agent_task_save,
+            modules::agent_tasks::agent_task_load,
+            modules::agent_tasks::agent_task_check,
+            modules::agent_tasks::agent_task_delete,
             history::history_suggest,
             history::history_commands,
             history::history_record,

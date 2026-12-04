@@ -8,6 +8,7 @@ import { buildShellTools } from "./shell";
 import { buildSubagentTools } from "./subagent";
 import { buildTerminalTools } from "./terminal";
 import { buildTodoTools } from "./todo";
+import { trackTools } from "../lib/taskRuntime";
 
 export { resolvePath, type ToolContext } from "./context";
 
@@ -46,11 +47,14 @@ export function buildTools(
     ...buildTodoTools(ctx),
     ...buildManagedAgentTools(ctx),
   } as const;
-  if (mode === "agent") return all;
+  if (mode === "agent") return trackTools(all, ctx.getSessionId);
   // Ask and Plan: the model is never given a write or exec tool, so it cannot
   // call one even if it tries. An allow-list, so a new tool stays out by default.
-  return Object.fromEntries(
-    Object.entries(all).filter(([name]) => READ_ONLY_TOOLS.has(name)),
+  return trackTools(
+    Object.fromEntries(
+      Object.entries(all).filter(([name]) => READ_ONLY_TOOLS.has(name)),
+    ),
+    ctx.getSessionId,
   );
 }
 

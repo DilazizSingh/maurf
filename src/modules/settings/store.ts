@@ -188,6 +188,10 @@ export type Preferences = {
   zoomLevel: number;
   agentNotifications: boolean;
   agentNotificationSound: boolean;
+  /** When the agent asks before acting; enforced by `agent_assess_action`. */
+  approvalStrictness: ApprovalStrictness;
+  /** Agent tasks that may run at once in one project; more wait in a queue. */
+  maxActiveAgents: number;
   agentLaunchCommands: AgentLaunchCommands;
   defaultWorkspaceEnv: string;
   shortcuts: Record<ShortcutId, KeyBinding[]>;
@@ -287,6 +291,8 @@ const KEY_LAST_WSL_DISTRO = "lastWslDistro";
 const KEY_ZOOM_LEVEL = "zoomLevel";
 const KEY_AGENT_NOTIFICATIONS = "agentNotifications";
 const KEY_AGENT_NOTIFICATION_SOUND = "agentNotificationSound";
+const KEY_APPROVAL_STRICTNESS = "approvalStrictness";
+const KEY_MAX_ACTIVE_AGENTS = "maxActiveAgents";
 const KEY_AGENT_LAUNCH_COMMANDS = "agentLaunchCommands";
 const KEY_DEFAULT_WORKSPACE_ENV = "defaultWorkspaceEnv";
 const KEY_SHORTCUTS = "shortcuts";
@@ -385,6 +391,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   zoomLevel: 1.0,
   agentNotifications: true,
   agentNotificationSound: true,
+  approvalStrictness: "risky_only",
+  maxActiveAgents: 1,
   agentLaunchCommands: DEFAULT_AGENT_LAUNCH_COMMANDS,
   defaultWorkspaceEnv: "local",
   shortcuts: {} as Record<ShortcutId, KeyBinding[]>,
@@ -590,6 +598,10 @@ export async function loadPreferences(): Promise<Preferences> {
     agentNotificationSound:
       get<boolean>(KEY_AGENT_NOTIFICATION_SOUND) ??
       DEFAULT_PREFERENCES.agentNotificationSound,
+    approvalStrictness: coerceApprovalStrictness(
+      get<unknown>(KEY_APPROVAL_STRICTNESS),
+    ),
+    maxActiveAgents: clampMaxActiveAgents(get<unknown>(KEY_MAX_ACTIVE_AGENTS)),
     agentLaunchCommands: normalizeAgentLaunchCommands(
       get<unknown>(KEY_AGENT_LAUNCH_COMMANDS),
     ),
@@ -1011,6 +1023,25 @@ export async function setAgentNotificationSound(value: boolean): Promise<void> {
   await writePref(KEY_AGENT_NOTIFICATION_SOUND, value);
 }
 
+export type ApprovalStrictness = "ask_always" | "risky_only" | "never_in_project";
+
+export function coerceApprovalStrictness(v: unknown): ApprovalStrictness {
+  return v === "ask_always" || v === "never_in_project" ? v : "risky_only";
+}
+
+export function clampMaxActiveAgents(v: unknown): number {
+  const n = typeof v === "number" && Number.isFinite(v) ? Math.round(v) : 1;
+  return Math.min(4, Math.max(1, n));
+}
+
+export async function setApprovalStrictness(value: ApprovalStrictness): Promise<void> {
+  await writePref(KEY_APPROVAL_STRICTNESS, coerceApprovalStrictness(value));
+}
+
+export async function setMaxActiveAgents(value: number): Promise<void> {
+  await writePref(KEY_MAX_ACTIVE_AGENTS, clampMaxActiveAgents(value));
+}
+
 export async function setAgentLaunchCommands(
   value: AgentLaunchCommands,
 ): Promise<void> {
@@ -1093,6 +1124,8 @@ export async function onPreferencesChange(
     [KEY_ZOOM_LEVEL]: "zoomLevel",
     [KEY_AGENT_NOTIFICATIONS]: "agentNotifications",
     [KEY_AGENT_NOTIFICATION_SOUND]: "agentNotificationSound",
+    [KEY_APPROVAL_STRICTNESS]: "approvalStrictness",
+    [KEY_MAX_ACTIVE_AGENTS]: "maxActiveAgents",
     [KEY_AGENT_LAUNCH_COMMANDS]: "agentLaunchCommands",
     [KEY_DEFAULT_WORKSPACE_ENV]: "defaultWorkspaceEnv",
     [KEY_SHORTCUTS]: "shortcuts",

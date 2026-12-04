@@ -6,6 +6,9 @@ const nativeMock = vi.hoisted(() => ({
   canonicalize: vi.fn(async (path: string) => path),
   readFile: vi.fn(),
   writeFile: vi.fn(async () => undefined),
+  checkpointRecord: vi.fn(
+    async (_req: { checkpoint: string; label: string; paths: string[] }) => undefined,
+  ),
 }));
 
 vi.mock("../lib/native", () => ({ native: nativeMock }));
@@ -22,6 +25,8 @@ vi.mock("../store/planStore", () => ({
   usePlanStore: { getState: () => ({ active: false, enqueue: vi.fn() }) },
 }));
 
+import { useTaskStore } from "../store/taskStore";
+import { useTodosStore } from "../store/todoStore";
 import { buildEditTools } from "./edit";
 
 const toolOptions: ToolExecutionOptions = {
@@ -227,6 +232,67 @@ describe("multi_edit atomicity", () => {
       ],
     });
     expect(result.error).toContain("not unique");
+    expect(nativeMock.writeFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("edit checkpoints", () => {
+  const task = (id: string) => ({
+    id,
+    sessionId: "session",
+    goal: "fix it",
+    root: "/workspace",
+    modelId: "m",
+    startedAt: 0,
+    endedAt: null,
+    state: "tool" as const,
+    step: null,
+    filesChanged: [],
+    grants: [],
+    error: null,
+    waitingFor: null,
+    checkpointId: null,
+    checkpointKey: null,
+    checkpoints: [],
+    tools: [],
+  });
+  const edit = () =>
+    runEdit(readContext(), { path: FILE, old_string: "hello", new_string: "bye" });
+
+  beforeEach(() => {
+    useTaskStore.setState({ bySession: { session: task("u1") } });
+    useTodosStore.setState({ bySession: {} });
+  });
+
+  it("saves the original before writing, one checkpoint per plan step", async () => {
+    setFile("hello world");
+    await edit();
+    const order = [
+      nativeMock.checkpointRecord.mock.invocationCallOrder[0],
+      nativeMock.writeFile.mock.invocationCallOrder[0],
+    ];
+    expect(order[0]).toBeLessThan(order[1]);
+    const first = nativeMock.checkpointRecord.mock.calls[0][0];
+    expect(first).toMatchObject({ session: "session", task: "u1", label: "fix it", paths: [FILE] });
+
+    setFile("hello again");
+    await edit();
+    expect(nativeMock.checkpointRecord.mock.calls[1][0].checkpoint).toBe(first.checkpoint);
+
+    useTodosStore.setState({
+      bySession: { session: [{ id: "t2", title: "Step two", status: "in_progress" }] },
+    });
+    await edit();
+    const third = nativeMock.checkpointRecord.mock.calls[2][0];
+    expect(third.checkpoint).not.toBe(first.checkpoint);
+    expect(third.label).toBe("Step two");
+  });
+
+  it("does not write when the checkpoint cannot be saved", async () => {
+    setFile("hello world");
+    nativeMock.checkpointRecord.mockRejectedValueOnce("disk full");
+    const result = await edit();
+    expect(result.error).toContain("disk full");
     expect(nativeMock.writeFile).not.toHaveBeenCalled();
   });
 });

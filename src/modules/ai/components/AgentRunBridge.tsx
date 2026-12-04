@@ -10,6 +10,7 @@ import {
   type AgentRunStatus,
 } from "../store/chatStore";
 import { getOrCreateChat } from "../store/chatRuntime";
+import { watchTaskPersistence } from "../lib/taskResume";
 
 /**
  * Headless bridge that mirrors chat lifecycle into the store, so the status
@@ -40,6 +41,8 @@ export type AgentRunBridgeProps = {
 
 export function AgentRunBridge(props: AgentRunBridgeProps) {
   const sessionId = useChatStore((s) => s.activeSessionId);
+  // Saves agent task state to disk and brings it back when a chat opens.
+  useEffect(() => watchTaskPersistence(), []);
   if (!sessionId) return null;
   return <Bridge sessionId={sessionId} {...props} />;
 }

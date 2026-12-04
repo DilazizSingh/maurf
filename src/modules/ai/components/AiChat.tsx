@@ -232,7 +232,13 @@ export function AiChatView({
   }
 
   const onApproval = useCallback(
-    (id: string, approved: boolean) => addToolApprovalResponse({ id, approved }),
+    (id: string, approved: boolean) =>
+      addToolApprovalResponse({
+        id,
+        approved,
+        // The model sees this and carries on another way instead of failing.
+        ...(approved ? {} : { reason: REJECTED_REASON }),
+      }),
     [addToolApprovalResponse],
   );
 
@@ -339,6 +345,9 @@ const CompactionNotice = memo(function CompactionNotice({
     </div>
   );
 });
+
+const REJECTED_REASON =
+  "The user rejected this action. Do not retry it. Continue the task another way if one exists, otherwise explain what is blocked and ask the user.";
 
 const PLAN_APPROVED_PROMPT =
   "I approve the plan above. Implement it now: follow the steps in order, keep a todo list of them, and finish with the verification steps.";

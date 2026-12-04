@@ -23,6 +23,7 @@ import { ComposerActions, ModelDropdown } from "./AiStatusBarControls";
 import { ChipsRow } from "./ChipsRow";
 import { ModelSelector } from "./ModelSelector";
 import { PlanDiffReview } from "./PlanDiffReview";
+import { TaskIndicator } from "./TaskIndicator";
 
 type Props = {
   /** A provider key or local model is configured, so the agent can run. */
@@ -70,6 +71,7 @@ export function AiAgentPanel({ hasComposer }: Props) {
           </div>
         )}
         {settings ? <span className="flex-1" /> : null}
+        {!settings && hasComposer ? <TaskIndicator /> : null}
         {!settings && hasComposer ? (
           <div className="shrink-0">
             <SessionPicker />

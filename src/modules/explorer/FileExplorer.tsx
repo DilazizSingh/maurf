@@ -8,9 +8,17 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   FileAddIcon,
-  Folder01Icon,
   FolderAddIcon,
+  FolderOpenIcon,
+  GitBranchIcon,
+  MoreHorizontalIcon,
   Refresh01Icon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
@@ -81,6 +89,10 @@ type Props = {
   onAttachToAgent?: (path: string) => void;
   pathDropTarget?: TerminalPathDropTarget;
   gitStatus?: GitStatusSnapshot | null;
+  /** Empty state and header menu actions; each is hidden when not given. */
+  onOpenFolder?: () => void;
+  onCloneRepository?: () => void;
+  onOpenSingleFile?: () => void;
   /**
    * The explorer is on screen (default true). It stays mounted when the sidebar
    * collapses to keep its tree and selection, but while hidden it holds no fs
@@ -224,6 +236,9 @@ export const FileExplorer = memo(
       onAttachToAgent,
       pathDropTarget,
       gitStatus,
+      onOpenFolder,
+      onCloneRepository,
+      onOpenSingleFile,
       visible = true,
     },
     ref,
@@ -522,17 +537,44 @@ export const FileExplorer = memo(
 
     if (!rootPath) {
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-          <HugeiconsIcon
-            icon={Folder01Icon}
-            size={24}
-            strokeWidth={1.5}
-            className="text-muted-foreground"
-          />
-          <div className="text-xs text-muted-foreground">
-            No current directory
-          </div>
-        </div>
+        <section
+          ref={containerRef}
+          tabIndex={-1}
+          aria-label="Explorer"
+          // The explorer focus shortcut lands on the first action.
+          onFocus={(e) => {
+            if (e.target === e.currentTarget)
+              e.currentTarget.querySelector("button")?.focus();
+          }}
+          className="flex h-full flex-col gap-3 p-4 outline-none"
+        >
+          <p className="text-xs text-muted-foreground">
+            You have not yet opened a folder.
+          </p>
+          {onOpenFolder ? (
+            <Button size="sm" className="w-full" onClick={onOpenFolder}>
+              Open Folder
+            </Button>
+          ) : null}
+          {onCloneRepository ? (
+            <Button size="sm" className="w-full" onClick={onCloneRepository}>
+              Clone Repository
+            </Button>
+          ) : null}
+          {onOpenSingleFile ? (
+            <p className="text-xs text-muted-foreground">
+              You can also{" "}
+              <button
+                type="button"
+                onClick={onOpenSingleFile}
+                className="cursor-pointer rounded-sm font-medium text-brand-strong underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                open a file
+              </button>{" "}
+              without a folder.
+            </p>
+          ) : null}
+        </section>
       );
     }
 
@@ -731,6 +773,35 @@ export const FileExplorer = memo(
           >
             <HugeiconsIcon icon={Refresh01Icon} size={12} strokeWidth={2} />
           </Button>
+          {onOpenFolder || onCloneRepository ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 text-muted-foreground hover:text-foreground"
+                  title="More actions"
+                  aria-label="More explorer actions"
+                >
+                  <HugeiconsIcon icon={MoreHorizontalIcon} size={13} strokeWidth={2} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className={COMPACT_CONTENT}>
+                {onOpenFolder ? (
+                  <DropdownMenuItem className={COMPACT_ITEM} onSelect={onOpenFolder}>
+                    <HugeiconsIcon icon={FolderOpenIcon} size={14} strokeWidth={1.75} />
+                    Open Folder…
+                  </DropdownMenuItem>
+                ) : null}
+                {onCloneRepository ? (
+                  <DropdownMenuItem className={COMPACT_ITEM} onSelect={onCloneRepository}>
+                    <HugeiconsIcon icon={GitBranchIcon} size={14} strokeWidth={1.75} />
+                    Clone Repository…
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
         </div>
 
         <ExplorerSearch

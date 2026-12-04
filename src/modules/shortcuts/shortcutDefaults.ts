@@ -69,6 +69,8 @@ export const MAC_DEFAULTS: Readonly<Record<ShortcutId, readonly KeyBinding[]>> =
       { meta: true, key: "b" },
       { shift: true, meta: true, key: "b" },
     ],
+    // Control, not Command: Cmd+` cycles windows on macOS (VS Code does the same).
+    "view.togglePanel": [{ ctrl: true, key: "`" }],
     "explorer.focus": [{ shift: true, meta: true, key: "e" }],
     "explorer.toggleHidden": [{ shift: true, meta: true, key: "." }],
     "view.zoomIn": [
@@ -135,6 +137,7 @@ export const WIN_LINUX_DEFAULTS: Readonly<
   "ai.askSelection": [{ ...CS, key: "j" }],
   "agent.focusAttention": [{ ...CS, key: "a" }],
   "sidebar.toggle": [{ ...CS, key: "b" }],
+  "view.togglePanel": [{ ctrl: true, key: "`" }],
   "explorer.focus": [{ ...CS, key: "x" }],
   "explorer.toggleHidden": [{ ...CS, key: "." }],
   "view.zoomIn": [

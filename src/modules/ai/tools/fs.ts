@@ -6,7 +6,9 @@ import {
   checkWritableCanonical,
 } from "../lib/security";
 import { newQueuedEditId, usePlanStore } from "../store/planStore";
-import { resolvePath, type ToolContext } from "./context";
+import { isOutsideProject, resolvePath, type ToolContext } from "./context";
+import { approvalHook } from "./approval";
+import { checkpointBeforeWrite } from "../lib/taskRuntime";
 
 const READ_BYTE_CAP = 25 * 1024;
 const READ_LINE_CAP = 2000;
@@ -40,6 +42,7 @@ export function buildFsTools(ctx: ToolContext) {
           .optional()
           .describe("Max lines to return. Default 2000."),
       }),
+      needsApproval: ({ path }) => isOutsideProject(ctx, path),
       execute: async ({ path, offset, limit }) => {
         const reqPath = resolvePath(path, ctx.getCwd());
         const safety = await checkReadableCanonical(reqPath, native.canonicalize);
@@ -116,6 +119,7 @@ export function buildFsTools(ctx: ToolContext) {
           .string()
           .describe("Absolute path, or relative to the active terminal cwd."),
       }),
+      needsApproval: ({ path }) => isOutsideProject(ctx, path),
       execute: async ({ path }) => {
         const reqPath = resolvePath(path, ctx.getCwd());
         const safety = await checkReadableCanonical(reqPath, native.canonicalize);
@@ -140,7 +144,7 @@ export function buildFsTools(ctx: ToolContext) {
         path: z.string(),
         content: z.string(),
       }),
-      needsApproval: true,
+      needsApproval: approvalHook(ctx, "write_file"),
       execute: async ({ path, content }) => {
         const reqPath = resolvePath(path, ctx.getCwd());
         const safety = await checkWritableCanonical(reqPath, native.canonicalize);
@@ -180,6 +184,7 @@ export function buildFsTools(ctx: ToolContext) {
         }
 
         try {
+          await checkpointBeforeWrite(ctx.getSessionId(), [abs]);
           await native.writeFile(abs, content);
           ctx.readCache.set(abs, { size: content.length, hash: djb2(content) });
           return { path: abs, bytesWritten: content.length, ok: true };
@@ -195,7 +200,7 @@ export function buildFsTools(ctx: ToolContext) {
       inputSchema: z.object({
         path: z.string(),
       }),
-      needsApproval: true,
+      needsApproval: approvalHook(ctx, "create_directory"),
       execute: async ({ path }) => {
         const reqPath = resolvePath(path, ctx.getCwd());
         const safety = await checkWritableCanonical(reqPath, native.canonicalize);

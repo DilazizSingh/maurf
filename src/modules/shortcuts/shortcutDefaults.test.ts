@@ -55,6 +55,7 @@ ai.toggleMini: Shift+Cmd+i
 ai.askSelection: Cmd+j
 agent.focusAttention: Shift+Cmd+a
 sidebar.toggle: Cmd+b, Shift+Cmd+b
+view.togglePanel: Ctrl+\`
 explorer.focus: Shift+Cmd+e
 explorer.toggleHidden: Shift+Cmd+.
 view.zoomIn: Cmd+=, Shift+Cmd++

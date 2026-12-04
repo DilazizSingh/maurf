@@ -28,6 +28,7 @@ import {
   useAiBootstrap,
   useAiLiveBridge,
   useChatStore,
+  useModelGuard,
   useSelectionAskAi,
 } from "@/modules/ai";
 import { AiComposerProvider } from "@/modules/ai/lib/composer";
@@ -93,6 +94,7 @@ import { AgentStatusPill } from "@/modules/ai/components/AgentStatusPill";
 import {
   TabSwitcherHud,
   type CloseTabsPlan,
+  dormantShellTab,
   useTabSwitcher,
   useTabs,
   useWindowTitle,
@@ -121,6 +123,8 @@ import { subscribeWindowPresentation } from "@/modules/terminal/ghostty/windowPr
 import {
   LivePageResizeBridge,
   ThemeProvider,
+  needsThemeChoice,
+  neverLoadedTheme,
   useThemeFileEditing,
   WindowActivityBridge,
   WindowVibrancyBridge,
@@ -157,7 +161,11 @@ import { CenterArea } from "./components/CenterArea";
 import type { MenuCommandId } from "./lib/appMenu";
 import { CloneDialog } from "./components/CloneDialog";
 import { WelcomeScreen } from "./components/WelcomeScreen";
-import { pushRecentFolder, readRecentFolders } from "./lib/recentFolders";
+import {
+  hasOpenFolder,
+  pushRecentFolder,
+  readRecentFolders,
+} from "./lib/recentFolders";
 import {
   AGENT_PANEL_MAX_WIDTH,
   AGENT_PANEL_MIN_WIDTH,
@@ -179,6 +187,9 @@ const BenchBridge = __MAURF_BENCH__
   ? lazy(() => import("@/bench/BenchBridge"))
   : null;
 
+// First-run theme picker: loaded only when no theme choice is saved.
+const ThemeWelcome = lazy(() => import("@/modules/theme/ThemeWelcome"));
+
 export default function App() {
   const {
     tabs,
@@ -199,6 +210,7 @@ export default function App() {
     newAgentTab,
     newAgentGroupTab,
     newPrivateTab,
+    warmTab,
     openFileTab,
     pinTab,
     newPreviewTab,
@@ -206,7 +218,7 @@ export default function App() {
     setMarkdownView,
     setOverrideLanguage,
     openAiDiffTab,
-    closeAiDiffTab,
+    settleAiDiffTab,
     openGitDiffTab,
     openCommitHistoryTab,
     openCommitFileDiffTab,
@@ -347,6 +359,19 @@ export default function App() {
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
+  // Shown up front on a fresh install (no flash of the workspace); the saved
+  // choice then confirms it, or brings it up for a missing/corrupted theme.
+  // Bench builds start from a fresh profile every run and must not stop here.
+  const [themeWelcome, setThemeWelcome] = useState(
+    () => !__MAURF_BENCH__ && neverLoadedTheme(),
+  );
+  useEffect(() => {
+    if (__MAURF_BENCH__) return;
+    void needsThemeChoice()
+      .then(setThemeWelcome)
+      .catch(() => setThemeWelcome(false));
+  }, []);
+
   const spaceTabs = useMemo(
     () => tabs.filter((t) => t.spaceId === (activeSpaceId ?? DEFAULT_SPACE_ID)),
     [tabs, activeSpaceId],
@@ -387,10 +412,11 @@ export default function App() {
   const setLive = useChatStore((s) => s.setLive);
   const respondToApproval = useChatStore((s) => s.respondToApproval);
 
-  const { hasComposer } = useAiBootstrap();
+  const { hasComposer, keysLoaded } = useAiBootstrap();
+  useModelGuard(keysLoaded);
 
   const activeTab = tabs.find((t) => t.id === activeId);
-  const regions = useWorkbenchRegions(spaceTabs, activeId);
+  const regions = useWorkbenchRegions(spaceTabs, activeId, warmTab);
   const termTab = tabs.find((t) => t.id === regions.termId);
   const docTab = tabs.find((t) => t.id === regions.docId);
   // The docked agent panel and the floating window show the same chat; only
@@ -640,17 +666,43 @@ export default function App() {
   });
   const askPresence = usePresence(Boolean(askPopup), 120);
 
+  // A shell that never started (a fresh space, or what closing the last
+  // terminal left) gives way to the new terminal instead of sitting beside it.
+  const replacingDormantShell = useCallback(
+    (open: () => number) => {
+      const dormant = dormantShellTab(
+        tabsRef.current,
+        activeSpaceIdRef.current ?? DEFAULT_SPACE_ID,
+      );
+      const id = open();
+      if (dormant) closeTab(dormant.id);
+      return id;
+    },
+    [closeTab],
+  );
+
   const openNewTab = useCallback(() => {
-    newTab(inheritedCwdForNewTab());
-  }, [newTab, inheritedCwdForNewTab]);
+    replacingDormantShell(() => newTab(inheritedCwdForNewTab()));
+  }, [replacingDormantShell, newTab, inheritedCwdForNewTab]);
 
   const openNewPrivateTab = useCallback(() => {
-    newPrivateTab(inheritedCwdForNewTab());
-  }, [newPrivateTab, inheritedCwdForNewTab]);
+    replacingDormantShell(() => newPrivateTab(inheritedCwdForNewTab()));
+  }, [replacingDormantShell, newPrivateTab, inheritedCwdForNewTab]);
 
   const openNewBlockTab = useCallback(() => {
-    newBlockTab(inheritedCwdForNewTab());
-  }, [newBlockTab, inheritedCwdForNewTab]);
+    replacingDormantShell(() => newBlockTab(inheritedCwdForNewTab()));
+  }, [replacingDormantShell, newBlockTab, inheritedCwdForNewTab]);
+
+  // Opening the panel with no terminal to show starts one.
+  const toggleTerminalPanel = useCallback(() => {
+    if (regions.panelHidden && regions.termTabs.length === 0) openNewTab();
+    else regions.togglePanel();
+  }, [
+    regions.panelHidden,
+    regions.termTabs.length,
+    regions.togglePanel,
+    openNewTab,
+  ]);
 
   const launchAgentGroup = useCallback(
     (request: AgentLaunchRequest) => {
@@ -711,7 +763,7 @@ export default function App() {
 
   const cdInNewTab = useCallback(
     (path: string) => {
-      const tabId = newTab(path);
+      const tabId = replacingDormantShell(() => newTab(path));
       setTimeout(() => {
         const tab = tabsRef.current.find((x) => x.id === tabId);
         if (!tab || tab.kind !== "terminal") return;
@@ -721,7 +773,7 @@ export default function App() {
         t.focus();
       }, 80);
     },
-    [newTab],
+    [replacingDormantShell, newTab],
   );
 
 
@@ -742,6 +794,7 @@ export default function App() {
   // the explorer, as "Open in Terminal" always has), a single file, or a clone.
   const [recentFolders, setRecentFolders] = useState(readRecentFolders);
   const [cloneOpen, setCloneOpen] = useState(false);
+  const openCloneDialog = useCallback(() => setCloneOpen(true), []);
   const openFolderPath = useCallback(
     (path: string) => {
       cdInNewTab(path);
@@ -1033,6 +1086,7 @@ export default function App() {
       "view.zoomOut": zoomOut,
       "view.zoomReset": zoomReset,
       "view.zenMode": () => setZenMode((v) => !v),
+      "view.togglePanel": toggleTerminalPanel,
       "workspace.openFolder": () => void pickFolder(),
       "workspace.openFile": () => void pickFile(),
       "editor.undo": () => editorRefs.current.get(activeId)?.undo(),
@@ -1072,11 +1126,14 @@ export default function App() {
       zoomOut,
       zoomReset,
       activateAgentTarget,
+      toggleTerminalPanel,
     ],
   );
 
   const shortcutsDisabled = useCallback(
     (id: ShortcutId, e: KeyboardEvent) => {
+      // The first-run theme picker is modal: inert stops clicks, not keys.
+      if (themeWelcome) return true;
       const terminalPaneCount =
         activeTab?.kind === "terminal"
           ? leafIds(activeTab.paneTree).length
@@ -1127,7 +1184,7 @@ export default function App() {
       }
       return false;
     },
-    [activeTab, captureActiveSelection],
+    [activeTab, captureActiveSelection, themeWelcome],
   );
 
   useGlobalShortcuts(shortcutHandlers, { isDisabled: shortcutsDisabled });
@@ -1136,6 +1193,7 @@ export default function App() {
   // shortcut's own handler; the rest are menu-only commands.
   const runMenuCommand = useCallback(
     (id: MenuCommandId) => {
+      if (themeWelcome) return;
       const handler = shortcutHandlers[id as ShortcutId];
       if (handler) {
         handler(new KeyboardEvent("keydown"));
@@ -1149,9 +1207,6 @@ export default function App() {
           break;
         case "git.graph":
           openGitGraphFromContext();
-          break;
-        case "view.togglePanel":
-          regions.togglePanel();
           break;
         case "ai.settings":
           useChatStore.getState().openAiSettings();
@@ -1184,7 +1239,7 @@ export default function App() {
           break;
       }
     },
-    [shortcutHandlers, openGitGraphFromContext, regions.togglePanel],
+    [shortcutHandlers, openGitGraphFromContext, themeWelcome],
   );
 
   useEffect(() => {
@@ -1267,14 +1322,12 @@ export default function App() {
         (t) => t.kind === "terminal" && hasLeaf(t.paneTree, leafId),
       );
       if (!tab || tab.kind !== "terminal") return;
-      // Last pane of the last tab: quit instead of respawning a shell.
-      if (leafIds(tab.paneTree).length === 1 && all.length === 1) {
-        void getCurrentWindow().close();
-      } else {
-        closePaneByLeaf(leafId);
-      }
+      // A shell's last pane closes its tab; the last terminal of a space
+      // leaves a cold one behind and the panel hides (the app keeps running).
+      if (leafIds(tab.paneTree).length === 1) closeTab(tab.id);
+      else closePaneByLeaf(leafId);
     },
-    [closePaneByLeaf],
+    [closePaneByLeaf, closeTab],
   );
 
   const handleEditorDirty = useCallback(
@@ -1334,8 +1387,13 @@ export default function App() {
 
   const handleDeleteSpace = useCallback(
     (id: string) => {
+      const closedRoot = useSpaces
+        .getState()
+        .spaces.find((s) => s.id === id)?.root;
       const nextSpaceId = useSpaces.getState().remove(id);
       if (!nextSpaceId) return;
+      // Closing a project stops the apps the agent started inside it.
+      if (closedRoot) void native.shellBgKillUnder(closedRoot).catch(() => {});
       const root = useSpaces
         .getState()
         .spaces.find((s) => s.id === nextSpaceId)?.root;
@@ -1424,6 +1482,7 @@ export default function App() {
             toggleSidebar,
             toggleHiddenFiles,
             toggleAi: togglePanelAndFocus,
+            toggleTerminalPanel,
             askAiSelection: askFromSelection,
             openSettings: () => void openSettingsWindow(),
             openFolder: () => void pickFolder(),
@@ -1455,6 +1514,7 @@ export default function App() {
       toggleSidebar,
       toggleHiddenFiles,
       togglePanelAndFocus,
+      toggleTerminalPanel,
       askFromSelection,
       activeSpaceId,
       handleNewSpace,
@@ -1490,6 +1550,27 @@ export default function App() {
       else pendingEditorNavigation.current.set(id, { line, focus: true });
     },
     [openFileTab],
+  );
+
+  // Each diff tab becomes its file's tab before the approval is sent, so the
+  // file stays open whatever the run does next; focus lands on the first.
+  const acceptAiDiffs = useCallback(
+    (approvalIds: string[]) => {
+      let first: number | null = null;
+      for (const id of approvalIds) {
+        first ??= settleAiDiffTab(id, true);
+        respondToApproval(id, true);
+      }
+      if (first !== null) setActiveId(first);
+    },
+    [settleAiDiffTab, respondToApproval, setActiveId],
+  );
+  const rejectAiDiff = useCallback(
+    (approvalId: string) => {
+      settleAiDiffTab(approvalId, false);
+      respondToApproval(approvalId, false);
+    },
+    [settleAiDiffTab, respondToApproval],
   );
 
   // `target.side` (open to the side) has no host support yet: plain open.
@@ -1566,6 +1647,7 @@ export default function App() {
     home,
     openPreviewTab,
     newAgentTab,
+    openFileAt: openContentHit,
     terminalRefs,
   });
 
@@ -1590,12 +1672,15 @@ export default function App() {
             />
           </Suspense>
         )}
-        <div className="relative flex h-screen flex-col overflow-hidden bg-frame text-foreground">
+        <div
+          inert={themeWelcome}
+          className="relative flex h-screen flex-col overflow-hidden bg-frame text-foreground"
+        >
           {!zenMode && (
             <Header
               onToggleSidebar={toggleSidebar}
               sidebarOpen={!sidebarCollapsed}
-              onTogglePanel={regions.togglePanel}
+              onTogglePanel={toggleTerminalPanel}
               panelOpen={!regions.panelHidden}
               onToggleAgentPanel={togglePanelAndFocus}
               agentPanelOpen={agentDockOpen}
@@ -1660,7 +1745,14 @@ export default function App() {
                       {sidebarView === "explorer" ? (
                         <FileExplorer
                           ref={explorerRef}
-                          rootPath={explorerRoot}
+                          rootPath={
+                            hasOpenFolder(explorerRoot, home, recentFolders)
+                              ? explorerRoot
+                              : null
+                          }
+                          onOpenFolder={pickFolder}
+                          onCloneRepository={openCloneDialog}
+                          onOpenSingleFile={pickFile}
                           gitStatus={
                             explorerGitDecorations ? sourceControl.status : null
                           }
@@ -1739,8 +1831,8 @@ export default function App() {
                       onEditorCloseTab: disposeTab,
                       registerPreviewHandle,
                       onPreviewUrlChange: handlePreviewUrl,
-                      onAiDiffAccept: (id) => respondToApproval(id, true),
-                      onAiDiffReject: (id) => respondToApproval(id, false),
+                      onAiDiffAccept: acceptAiDiffs,
+                      onAiDiffReject: rejectAiDiff,
                       onOpenCommitFile: openCommitFileDiffTab,
                       onGitHistorySearchHandle: setGitHistoryHandle,
                       onSetMarkdownView: setMarkdownView,
@@ -1850,7 +1942,7 @@ export default function App() {
             <>
               <AgentRunBridge
                 openAiDiffTab={openAiDiffTab}
-                closeAiDiffTab={closeAiDiffTab}
+                settleAiDiffTab={settleAiDiffTab}
               />
               <LocalAgentNotificationsBridge />
             </>
@@ -1920,6 +2012,11 @@ export default function App() {
             onConfirmAppClose={confirmAppClose}
           />
         </div>
+        {themeWelcome ? (
+          <Suspense fallback={<div className="fixed inset-0 z-50 bg-frame" />}>
+            <ThemeWelcome onDone={() => setThemeWelcome(false)} />
+          </Suspense>
+        ) : null}
       </TooltipProvider>
     </ThemeProvider>
   );

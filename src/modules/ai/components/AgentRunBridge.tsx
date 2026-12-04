@@ -10,6 +10,7 @@ import {
   type AgentRunStatus,
 } from "../store/chatStore";
 import { getOrCreateChat } from "../store/chatRuntime";
+import { watchTaskPersistence } from "../lib/taskResume";
 
 /**
  * Headless bridge that mirrors chat lifecycle into the store, so the status
@@ -17,8 +18,8 @@ import { getOrCreateChat } from "../store/chatRuntime";
  *
  * Side effects:
  *  - Patches `agentMeta` on every status / approvals change.
- *  - Auto-opens the mini-window when an approval is pending — the user has
- *    to act on it; hiding it would be hostile.
+ *  - Opens the docked AI panel (never the floating window) when an approval is
+ *    pending — the user has to act on it; hiding it would be hostile.
  *  - For pending `write_file` calls, opens an AI diff tab in the editor area
  *    so the user can review the proposed change before approving.
  *  - Persists messages of the active session on every change.
@@ -34,11 +35,14 @@ export type DiffOpenInput = {
 
 export type AgentRunBridgeProps = {
   openAiDiffTab: (input: DiffOpenInput) => number | null;
-  closeAiDiffTab: (approvalId: string) => void;
+  /** Hands an answered diff tab over to the file's tab (accepted) or drops it. */
+  settleAiDiffTab: (approvalId: string, accepted: boolean) => void;
 };
 
 export function AgentRunBridge(props: AgentRunBridgeProps) {
   const sessionId = useChatStore((s) => s.activeSessionId);
+  // Saves agent task state to disk and brings it back when a chat opens.
+  useEffect(() => watchTaskPersistence(), []);
   if (!sessionId) return null;
   return <Bridge sessionId={sessionId} {...props} />;
 }
@@ -57,14 +61,14 @@ type AnyPart = UIMessagePart<Record<string, never>, Record<string, never>>;
 function Bridge({
   sessionId,
   openAiDiffTab,
-  closeAiDiffTab,
+  settleAiDiffTab,
 }: BridgeProps) {
   const chat = useMemo(() => getOrCreateChat(sessionId), [sessionId]);
   const { status, messages, addToolApprovalResponse } = useChat<UIMessage>({
     chat,
   });
   const patch = useChatStore((s) => s.patchAgentMeta);
-  const openMini = useChatStore((s) => s.openMini);
+  const openPanel = useChatStore((s) => s.openPanel);
   const persistMessages = useChatStore((s) => s.persistMessages);
   const setApprovalResponder = useChatStore((s) => s.setApprovalResponder);
 
@@ -103,6 +107,7 @@ function Bridge({
     return n;
   }, [messages]);
 
+  const prevRun = useRef({ sessionId, status: "idle" as AgentRunStatus });
   useEffect(() => {
     let runStatus: AgentRunStatus;
     if (approvalsPending > 0) runStatus = "awaiting-approval";
@@ -110,19 +115,30 @@ function Bridge({
     else if (status === "streaming") runStatus = "streaming";
     else if (status === "error") runStatus = "error";
     else runStatus = "idle";
+    const prev =
+      prevRun.current.sessionId === sessionId ? prevRun.current.status : "idle";
+    prevRun.current = { sessionId, status: runStatus };
+    // A run that went quiet without Stop finished on its own.
+    const ended =
+      runStatus === "idle" &&
+      prev !== "idle" &&
+      prev !== "error" &&
+      useChatStore.getState().agentMeta.lastOutcome !== "stopped";
     patch({
       status: runStatus,
       approvalsPending,
+      ...(runStatus === "thinking" ? { lastOutcome: null } : {}),
+      ...(ended ? { lastOutcome: "done" as const } : {}),
       ...(runStatus === "idle" || runStatus === "error"
         ? { step: null }
         : {}),
       ...(runStatus === "idle" ? { error: null } : {}),
     });
-  }, [status, approvalsPending, patch]);
+  }, [sessionId, status, approvalsPending, patch]);
 
   useEffect(() => {
-    if (approvalsPending > 0) openMini();
-  }, [approvalsPending, openMini]);
+    if (approvalsPending > 0) openPanel();
+  }, [approvalsPending, openPanel]);
 
   // ---- AI diff tab management ----------------------------------------------
   // We track which approvalIds have already opened a tab so re-renders don't
@@ -176,7 +192,9 @@ function Bridge({
     fileMutationFingerprintRef.current = fileMutationFingerprint;
 
     const pending: Pending[] = [];
-    const toClose = new Set<string>();
+    // approval id -> accepted. Settled at the decision, not when the write
+    // lands: that waits for every approval in the step, or never comes.
+    const toSettle = new Map<string, boolean>();
 
     for (const m of messages) {
       if (m.role !== "assistant") continue;
@@ -194,14 +212,19 @@ function Bridge({
           state === "output-available" ||
           state === "output-error"
         ) {
-          if (openedRef.current.has(approvalId)) toClose.add(approvalId);
+          if (openedRef.current.has(approvalId))
+            toSettle.set(
+              approvalId,
+              (part as { approval?: { approved?: boolean } }).approval
+                ?.approved === true,
+            );
         }
       }
     }
 
-    for (const id of toClose) {
+    for (const [id, accepted] of toSettle) {
       openedRef.current.delete(id);
-      closeAiDiffTab(id);
+      settleAiDiffTab(id, accepted);
     }
 
     if (pending.length === 0) return;
@@ -246,7 +269,7 @@ function Bridge({
     return () => {
       cancelled = true;
     };
-  }, [messages, fileMutationFingerprint, openAiDiffTab, closeAiDiffTab]);
+  }, [messages, fileMutationFingerprint, openAiDiffTab, settleAiDiffTab]);
 
   return null;
 }

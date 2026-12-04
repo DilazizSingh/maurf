@@ -50,6 +50,7 @@ export type ShortcutId =
   | "workspace.openFolder"
   | "workspace.openFile"
   | "sidebar.toggle"
+  | "view.togglePanel"
   | "editor.undo"
   | "editor.redo"
   | "editor.save"
@@ -269,6 +270,11 @@ const SHORTCUT_META: Omit<Shortcut, "defaultBindings">[] = [
   {
     id: "sidebar.toggle",
     label: "Toggle file explorer",
+    group: "View",
+  },
+  {
+    id: "view.togglePanel",
+    label: "Toggle terminal panel",
     group: "View",
   },
   {

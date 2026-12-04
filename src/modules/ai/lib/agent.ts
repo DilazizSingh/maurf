@@ -12,6 +12,8 @@ import {
   getModelContextLimit,
   isCompatModelId,
   LMSTUDIO_DEFAULT_BASE_URL,
+  NVIDIA_BASE_URL,
+  OPENROUTER_BASE_URL,
   MAX_AGENT_STEPS,
   MLX_DEFAULT_BASE_URL,
   modelKeepsReasoning,
@@ -22,11 +24,13 @@ import {
   type CustomEndpoint,
   type ProviderId,
 } from "../config";
+import type { AgentMode } from "../store/planStore";
 import { buildTools, type ToolContext } from "../tools/tools";
 import { compactModelMessagesDetailed } from "./compact";
+import { withFriendlyHttpErrors } from "./errors";
 import type { ProviderKeys, CustomEndpointKeys } from "./keyring";
 import { prepareAgentPrompt } from "./prompt";
-import { createProxyFetch } from "./proxyFetch";
+import { createProxyFetch, proxyFetch } from "./proxyFetch";
 
 const localProxyFetch = createProxyFetch({ allowPrivateNetwork: true });
 
@@ -43,6 +47,8 @@ const TOOL_LABELS: Record<string, (input: Record<string, unknown>) => string> =
     bash_run: (i) => `Running ${ellipsize(String(i.command ?? ""), 60)}`,
     bash_background: (i) =>
       `Spawning ${ellipsize(String(i.command ?? ""), 60)}`,
+    run_app: () => `Waiting for you to start the app`,
+    run_tests: () => `Waiting for you to run the tests`,
     bash_logs: () => `Reading logs`,
     bash_list: () => `Listing background processes`,
     bash_kill: () => `Stopping background process`,
@@ -52,6 +58,14 @@ const TOOL_LABELS: Record<string, (input: Record<string, unknown>) => string> =
       `Updating plan (${Array.isArray(i.todos) ? i.todos.length : 0} items)`,
     run_subagent: (i) => `Spawning ${String(i.type ?? "subagent")} subagent`,
   };
+
+/** Short present-tense label for a tool call, shown in the run status. */
+export function toolLabel(name: string, input: unknown): string {
+  const label = TOOL_LABELS[name];
+  return label
+    ? label((input ?? {}) as Record<string, unknown>)
+    : `Calling ${name}`;
+}
 
 function shortPath(p: unknown): string {
   if (typeof p !== "string") return "";
@@ -152,12 +166,25 @@ export async function buildLanguageModel(
         await import("@ai-sdk/openai-compatible");
       built = createOpenAICompatible({
         name: "openrouter",
-        baseURL: "https://openrouter.ai/api/v1",
+        baseURL: OPENROUTER_BASE_URL,
         apiKey: key,
         headers: {
           "HTTP-Referer": "https://maurf.ai",
           "X-Title": "Maurf",
         },
+        fetch: withFriendlyHttpErrors((i, init) => fetch(i, init), "OpenRouter"),
+      })(resolvedModelId);
+      break;
+    }
+    case "nvidia": {
+      const { createOpenAICompatible } =
+        await import("@ai-sdk/openai-compatible");
+      built = createOpenAICompatible({
+        name: "nvidia",
+        baseURL: NVIDIA_BASE_URL,
+        apiKey: key,
+        // NVIDIA sends no CORS headers, so the webview cannot call it directly.
+        fetch: withFriendlyHttpErrors(proxyFetch, "NVIDIA NIM"),
       })(resolvedModelId);
       break;
     }
@@ -226,6 +253,7 @@ export type LocalProviderConfig = {
   openaiCompatibleBaseURL?: string;
   openaiCompatibleModelId?: string;
   openrouterModelId?: string;
+  nvidiaModelId?: string;
   customEndpoints?: readonly CustomEndpoint[];
   customEndpointKeys?: CustomEndpointKeys;
 };
@@ -289,6 +317,13 @@ export function buildConfiguredLanguageModel(
       );
     }
     resolvedId = local.openrouterModelId.trim();
+  } else if (m.id === "nvidia-custom") {
+    if (!local.nvidiaModelId?.trim()) {
+      throw new Error(
+        "NVIDIA NIM: no model selected. Open AI settings → Models & API Keys → NVIDIA NIM and pick a model.",
+      );
+    }
+    resolvedId = local.nvidiaModelId.trim();
   }
   return buildLanguageModel(m.provider, keys, resolvedId, {
     lmstudioBaseURL: local.lmstudioBaseURL,
@@ -298,8 +333,20 @@ export function buildConfiguredLanguageModel(
   });
 }
 
-const PLAN_MODE_PROMPT = `## PLAN MODE — ACTIVE
-Mutating tools (write_file, edit, multi_edit, create_directory) will queue their changes for the user to review as a single diff. Do NOT execute bash_run or bash_background while plan mode is active — restrict yourself to reads (read_file, grep, glob, list_directory) and the queued mutations. After queueing the full set of edits, stop and return a brief summary; do not continue acting until the user has accepted/rejected.`;
+// Tools are filtered per mode in `buildTools`; these prompts only explain why.
+const MODE_PROMPTS: Record<AgentMode, string | null> = {
+  agent: null,
+  ask: `## ASK MODE — ACTIVE (read-only)
+Answer the user's questions about their code and environment. You can only read: read_file, list_directory, grep, glob, terminal output. You cannot edit files or run commands in this mode; those tools are not available. If the user wants a change made, explain what you would change and tell them to switch to Agent mode.`,
+  plan: `## PLAN MODE — ACTIVE (read-only)
+Explore the codebase with read-only tools, then reply with a plan for the user to review. You cannot edit files or run commands in this mode; those tools are not available. Do not write code changes as if they were applied.
+Format the plan in markdown:
+1. **Goal**: one sentence.
+2. **Steps**: a numbered list. For each step give the files involved and the exact change.
+3. **Risks**: what could break.
+4. **Verification**: how to check it worked (commands, tests, manual checks).
+End there. The user will approve the plan and run it in Agent mode.`,
+};
 
 function buildStableSystem(
   modelId: string,
@@ -352,9 +399,10 @@ export type RunAgentOptions = {
   openaiCompatibleModelId?: string;
   openaiCompatibleContextLimit?: number;
   openrouterModelId?: string;
+  nvidiaModelId?: string;
   customEndpoints?: readonly CustomEndpoint[];
   customEndpointKeys?: CustomEndpointKeys;
-  planMode?: boolean;
+  mode?: AgentMode;
   projectMemory?: string | null;
   uiMessages: UIMessage[];
   abortSignal?: AbortSignal;
@@ -372,6 +420,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
     openaiCompatibleBaseURL: opts.openaiCompatibleBaseURL,
     openaiCompatibleModelId: opts.openaiCompatibleModelId,
     openrouterModelId: opts.openrouterModelId,
+    nvidiaModelId: opts.nvidiaModelId,
     customEndpoints: opts.customEndpoints,
     customEndpointKeys: opts.customEndpointKeys,
   });
@@ -406,9 +455,10 @@ export async function runAgentStream(opts: RunAgentOptions) {
     opts.onCompact?.({ droppedCount: compact.droppedCount });
   }
 
+  const mode = opts.mode ?? "agent";
   const prompt = prepareAgentPrompt(
     stableSystem,
-    opts.planMode ? PLAN_MODE_PROMPT : null,
+    MODE_PROMPTS[mode],
     compactedHistory,
     provider,
   );
@@ -419,7 +469,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
     system: prompt.system,
     messages: prompt.messages,
     allowSystemInMessages: false,
-    tools: buildTools(opts.toolContext),
+    tools: buildTools(opts.toolContext, mode),
     stopWhen: stepCountIs(MAX_AGENT_STEPS),
     abortSignal: opts.abortSignal,
     onStepFinish: (step) => {
@@ -427,12 +477,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
       if (opts.onStep) {
         const last = step.toolCalls?.[step.toolCalls.length - 1];
         if (last) {
-          const label = TOOL_LABELS[last.toolName];
-          opts.onStep(
-            label
-              ? label((last.input ?? {}) as Record<string, unknown>)
-              : `Calling ${last.toolName}`,
-          );
+          opts.onStep(toolLabel(last.toolName, last.input));
         } else if (step.text) {
           opts.onStep("Writing");
         }

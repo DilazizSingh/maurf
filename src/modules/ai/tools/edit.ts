@@ -4,6 +4,8 @@ import { native } from "../lib/native";
 import { checkWritableCanonical } from "../lib/security";
 import { newQueuedEditId, usePlanStore } from "../store/planStore";
 import { resolvePath, type ToolContext } from "./context";
+import { approvalHook } from "./approval";
+import { checkpointBeforeWrite } from "../lib/taskRuntime";
 
 type EditResult =
   | { ok: true; replacements: number; bytesWritten: number; path: string }
@@ -20,6 +22,7 @@ async function applyEdits(
   edits: { old_string: string; new_string: string; replace_all?: boolean }[],
   kind: "edit" | "multi_edit",
   readCache: Map<string, { size: number; hash: number }>,
+  sessionId: string | null = null,
 ): Promise<EditResult> {
   const r = await native.readFile(abs);
   if (r.kind === "binary")
@@ -104,6 +107,7 @@ async function applyEdits(
   }
 
   try {
+    await checkpointBeforeWrite(sessionId, [abs]);
     await native.writeFile(abs, content);
     readCache.set(abs, { size: content.length, hash: djb2(content) });
     return {
@@ -130,7 +134,7 @@ export function buildEditTools(ctx: ToolContext) {
         new_string: z.string().describe("Replacement substring."),
         replace_all: z.boolean().optional(),
       }),
-      needsApproval: true,
+      needsApproval: approvalHook(ctx, "edit"),
       execute: async ({ path, old_string, new_string, replace_all }) => {
         const reqPath = resolvePath(path, ctx.getCwd());
         const safety = await checkWritableCanonical(reqPath, native.canonicalize);
@@ -148,6 +152,7 @@ export function buildEditTools(ctx: ToolContext) {
           [{ old_string, new_string, replace_all }],
           "edit",
           ctx.readCache,
+          ctx.getSessionId(),
         );
       },
     }),
@@ -167,7 +172,7 @@ export function buildEditTools(ctx: ToolContext) {
           )
           .min(1),
       }),
-      needsApproval: true,
+      needsApproval: approvalHook(ctx, "multi_edit"),
       execute: async ({ path, edits }) => {
         const reqPath = resolvePath(path, ctx.getCwd());
         const safety = await checkWritableCanonical(reqPath, native.canonicalize);
@@ -180,7 +185,7 @@ export function buildEditTools(ctx: ToolContext) {
             path: abs,
           };
         }
-        return applyEdits(abs, edits, "multi_edit", ctx.readCache);
+        return applyEdits(abs, edits, "multi_edit", ctx.readCache, ctx.getSessionId());
       },
     }),
   } as const;

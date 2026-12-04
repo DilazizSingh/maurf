@@ -7,6 +7,7 @@ import { currentWorkspaceEnv } from "@/modules/workspace";
 import { native } from "./native";
 import { checkReadable } from "./security";
 import type { ToolContext } from "../tools/tools";
+import type { AgentMode } from "../store/planStore";
 
 async function readMaurfMd(
   workspaceRoot: string | null,
@@ -47,13 +48,19 @@ type Deps = {
   getOpenaiCompatibleModelId?: () => string | undefined;
   getOpenaiCompatibleContextLimit?: () => number | undefined;
   getOpenrouterModelId?: () => string | undefined;
+  getNvidiaModelId?: () => string | undefined;
   getCustomEndpoints?: () => readonly CustomEndpoint[];
   getCustomEndpointKeys?: () => CustomEndpointKeys;
   onStep?: (step: string | null) => void;
   onUsage?: (delta: AgentUsageDelta) => void;
   onCompact?: (info: { droppedCount: number }) => void;
   onFinishMeta?: (info: { hitStepCap: boolean; finishReason: string }) => void;
-  getPlanMode?: () => boolean;
+  getMode?: () => AgentMode;
+  /** Runs before each model request; may wait (queued or paused task). */
+  onRequestStart?: (
+    messages: UIMessage[],
+    abortSignal?: AbortSignal,
+  ) => Promise<void> | void;
 };
 
 type SendOptions = {
@@ -64,6 +71,7 @@ type SendOptions = {
 
 export function createContextAwareTransport(deps: Deps) {
   const run = async (options: SendOptions) => {
+    await deps.onRequestStart?.(options.messages, options.abortSignal);
     const live = deps.getLive();
     const projectMemory = await readMaurfMd(live.workspaceRoot);
     const envBlock = formatEnvBlock(live);
@@ -90,9 +98,10 @@ export function createContextAwareTransport(deps: Deps) {
       openaiCompatibleModelId: deps.getOpenaiCompatibleModelId?.(),
       openaiCompatibleContextLimit: deps.getOpenaiCompatibleContextLimit?.(),
       openrouterModelId: deps.getOpenrouterModelId?.(),
+      nvidiaModelId: deps.getNvidiaModelId?.(),
       customEndpoints: deps.getCustomEndpoints?.(),
       customEndpointKeys: deps.getCustomEndpointKeys?.(),
-      planMode: deps.getPlanMode?.(),
+      mode: deps.getMode?.(),
       projectMemory,
       uiMessages: messagesForRun,
       abortSignal: options.abortSignal,

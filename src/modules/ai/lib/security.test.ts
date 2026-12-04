@@ -5,6 +5,7 @@ import {
   checkShellCommand,
   checkWritable,
   checkWritableCanonical,
+  isInsideDir,
 } from "./security";
 
 describe("checkReadable — secret basenames", () => {
@@ -378,5 +379,26 @@ describe("application credentials", () => {
     "C:/Users/me/AppData/Local/maurf/control.json",
   ])("refuses %s even inside a home grant", (path) => {
     expect(checkReadable(path).ok).toBe(false);
+  });
+});
+
+describe("isInsideDir", () => {
+  it("accepts the dir itself and its descendants", () => {
+    expect(isInsideDir("/work/app", "/work/app")).toBe(true);
+    expect(isInsideDir("/work/app/src/a.ts", "/work/app/")).toBe(true);
+    expect(
+      isInsideDir(String.raw`C:\work\app\a.ts`, String.raw`C:\work\app`),
+    ).toBe(true);
+    expect(isInsideDir(String.raw`\\?\C:\work\app\a.ts`, "C:/work/app")).toBe(
+      true,
+    );
+  });
+
+  it("rejects siblings, prefixes, other drives and parent hops", () => {
+    expect(isInsideDir("/work/app2/a.ts", "/work/app")).toBe(false);
+    expect(isInsideDir("/work", "/work/app")).toBe(false);
+    expect(isInsideDir("D:/work/app/a.ts", "C:/work/app")).toBe(false);
+    expect(isInsideDir("/work/app/../secret", "/work/app")).toBe(false);
+    expect(isInsideDir("/anything", "")).toBe(false);
   });
 });

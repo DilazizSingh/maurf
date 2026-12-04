@@ -6,6 +6,7 @@ import {
   ContextContentHeader,
   ContextTrigger,
 } from "@/components/ai-elements/context";
+import { MaurfLogo } from "@/components/MaurfLogo";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -41,6 +42,7 @@ import { getOrCreateChat } from "../store/chatRuntime";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { usePlanStore } from "../store/planStore";
 import { AgentSwitcher } from "./AgentSwitcher";
+import { AgentTaskHeader } from "./AgentTaskHeader";
 import { AiChatView } from "./AiChat";
 import { PlanDiffReview } from "./PlanDiffReview";
 import { TodoStrip } from "./TodoStrip";
@@ -195,6 +197,7 @@ export function Body({
         />
       )}
 
+      <AgentTaskHeader sessionId={sessionId} />
       <PlanModeStrip />
 
       <div className="flex min-h-0 flex-1 flex-col">
@@ -228,8 +231,10 @@ function PlanModeStrip() {
     <div className="flex shrink-0 items-center gap-2 border-b border-border/40 bg-muted/40 px-3 py-1.5">
       <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
       <span className="text-[11px] font-medium text-foreground">Plan mode</span>
-      <span className="text-[11px] text-muted-foreground">
-        {queueLen > 0 ? `· ${queueLen} queued` : "· no edits queued"}
+      <span className="truncate text-[11px] text-muted-foreground">
+        {queueLen > 0
+          ? `· ${queueLen} queued`
+          : "· read-only, approve the plan to run it"}
       </span>
       <span className="flex-1" />
       <button
@@ -571,7 +576,7 @@ function SessionRow({
 function EmptyState({ onPick }: { onPick: (text: string) => void }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-6 px-8 py-10 text-center">
-      <img src="/logo.png" alt="Maurf" className="size-14 opacity-90" />
+      <MaurfLogo alt="Maurf" className="size-14 opacity-90" />
       <div className="space-y-1.5">
         <p className="text-[14px] font-semibold tracking-tight">
           Ask Maurf anything

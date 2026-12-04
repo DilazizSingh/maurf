@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { currentWorkspaceEnv, type WorkspaceEnv } from "@/modules/workspace";
 
 export type ReadResult =
@@ -12,6 +12,120 @@ export type DirEntry = {
   size: number;
   mtime: number;
   gitignored: boolean;
+};
+
+export type BgStatus = "starting" | "running" | "crashed" | "stopped";
+
+export type ProjectCommands = {
+  run: { command: string; source: string }[];
+  test: { command: string; source: string }[];
+};
+
+export type LiveRunOutput = {
+  stdout: string;
+  stderr: string;
+  exit_code: number | null;
+  timed_out: boolean;
+  truncated: boolean;
+  cwd: string;
+  cwd_after: string;
+  duration_ms: number;
+  cancelled: boolean;
+  problems: Problem[];
+  tests: TestSummary | null;
+  /** Runs in a row showing the same error; see `fix_limit_reached`. */
+  fix_attempt: number;
+  fix_limit_reached: boolean;
+};
+
+export type Problem = {
+  file: string;
+  line: number;
+  column: number | null;
+  severity: "error" | "warning";
+  message: string;
+  source: string;
+};
+
+export type TestSummary = {
+  framework: string;
+  total: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+  failures: {
+    name: string;
+    file: string | null;
+    line: number | null;
+    message: string;
+  }[];
+};
+
+export type ActionInput = {
+  tool: string;
+  command?: string | null;
+  paths: string[];
+  root: string | null;
+  cwd: string | null;
+  task_files: string[];
+  strictness: "ask_always" | "risky_only" | "never_in_project";
+  granted: string[];
+};
+
+export type ActionRisk = {
+  kind: string;
+  label: string;
+  reason: string;
+  system: boolean;
+};
+
+export type ActionAssessment = {
+  ask: boolean;
+  risks: ActionRisk[];
+  paths: string[];
+  grant_keys: string[];
+};
+
+export type CheckpointSummary = {
+  id: string;
+  task_id: string;
+  label: string;
+  created_ms: number;
+  paths: string[];
+};
+
+export type CheckpointChange = {
+  path: string;
+  action: "revert" | "recreate" | "delete" | "unchanged" | "unavailable";
+  added: number;
+  removed: number;
+};
+
+/** Saved state of an agent task (Rust redacts the text before writing). */
+export type TaskRecord = {
+  id: string;
+  goal: string;
+  root: string | null;
+  model_id: string;
+  started_at: number;
+  ended_at: number | null;
+  state: string;
+  step: string | null;
+  error: string | null;
+  files_changed: string[];
+  checkpoints: string[];
+  plan: { title: string; status: string }[];
+  tools: { name: string; label: string; ok: boolean }[];
+};
+
+/** A file someone changed after the task last saved. */
+export type FileDrift = { path: string; change: "modified" | "deleted" | "created" };
+
+export type RestoreReport = {
+  written: string[];
+  deleted: string[];
+  failed: [string, string][];
+  safety_checkpoint: string | null;
 };
 
 export type CommandOutput = {
@@ -138,14 +252,48 @@ export const native = {
       timeoutSecs: timeoutSecs ?? null,
       workspace: currentWorkspaceEnv(),
     }),
+  /** `shellSessionRun` that streams redacted output to `onOutput` while it
+   * runs; `shellRunCancel(runId)` kills its whole process tree. */
+  shellSessionRunLive: (
+    id: number,
+    command: string,
+    cwd: string | null,
+    timeoutSecs: number | undefined,
+    runId: string,
+    onOutput: (chunk: string) => void,
+  ) => {
+    const channel = new Channel<string>();
+    channel.onmessage = onOutput;
+    return invoke<LiveRunOutput>("shell_session_run_live", {
+      id,
+      command,
+      cwd,
+      timeoutSecs: timeoutSecs ?? null,
+      workspace: currentWorkspaceEnv(),
+      runId,
+      onOutput: channel,
+    });
+  },
+  shellRunCancel: (runId: string) =>
+    invoke<void>("shell_run_cancel", { runId }),
+  /** Saves shown output to a temp log; returns the shell command that prints it. */
+  shellWriteRunLog: (runId: string, text: string) =>
+    invoke<string>("shell_write_run_log", { runId, text }),
   shellSessionClose: (id: number) =>
     invoke<void>("shell_session_close", { id }),
-  shellBgSpawn: (command: string, cwd?: string | null) =>
+  /** `session` tags it so stopping that chat stops it too. */
+  shellBgSpawn: (
+    command: string,
+    cwd?: string | null,
+    session?: string | null,
+  ) =>
     invoke<number>("shell_bg_spawn", {
       command,
       cwd: cwd ?? null,
       workspace: currentWorkspaceEnv(),
+      session: session ?? null,
     }),
+  /** Logs come back redacted and without colour codes. */
   shellBgLogs: (handle: number, sinceOffset?: number) =>
     invoke<{
       bytes: string;
@@ -153,8 +301,18 @@ export const native = {
       dropped: number;
       exited: boolean;
       exit_code: number | null;
+      status: BgStatus;
+      urls: string[];
+      /** Where it crashed (only when status is "crashed"). */
+      problems: Problem[];
     }>("shell_bg_logs", { handle, sinceOffset: sinceOffset ?? null }),
   shellBgKill: (handle: number) => invoke<void>("shell_bg_kill", { handle }),
+  shellBgRestart: (handle: number) =>
+    invoke<void>("shell_bg_restart", { handle }),
+  shellBgKillSession: (session: string) =>
+    invoke<void>("shell_bg_kill_session", { session }),
+  shellBgKillUnder: (root: string) =>
+    invoke<void>("shell_bg_kill_under", { root }),
   shellBgList: () =>
     invoke<
       {
@@ -164,6 +322,54 @@ export const native = {
         started_at_ms: number;
         exited: boolean;
         exit_code: number | null;
+        status: BgStatus;
+        urls: string[];
       }[]
     >("shell_bg_list"),
+  /** Risky-action check behind every mutating agent tool (agent_guard.rs). */
+  assessAction: (input: ActionInput) =>
+    invoke<ActionAssessment>("agent_assess_action", {
+      input,
+      workspace: currentWorkspaceEnv(),
+    }),
+  /** Copies the current state of `paths` into a checkpoint before the agent changes them. */
+  checkpointRecord: (request: {
+    session: string;
+    checkpoint: string;
+    task: string;
+    label: string;
+    paths: string[];
+  }) =>
+    invoke<void>("agent_checkpoint_record", {
+      request,
+      workspace: currentWorkspaceEnv(),
+    }),
+  checkpointList: (session: string) =>
+    invoke<CheckpointSummary[]>("agent_checkpoint_list", { session }),
+  checkpointPreview: (session: string, checkpoint: string) =>
+    invoke<CheckpointChange[]>("agent_checkpoint_preview", {
+      session,
+      checkpoint,
+      workspace: currentWorkspaceEnv(),
+    }),
+  checkpointRestore: (session: string, checkpoint: string) =>
+    invoke<RestoreReport>("agent_checkpoint_restore", {
+      session,
+      checkpoint,
+      workspace: currentWorkspaceEnv(),
+    }),
+  checkpointDeleteSession: (session: string) =>
+    invoke<void>("agent_checkpoint_delete_session", { session }),
+  taskSave: (session: string, task: TaskRecord) =>
+    invoke<void>("agent_task_save", { session, task, workspace: currentWorkspaceEnv() }),
+  taskLoad: (session: string) =>
+    invoke<TaskRecord | null>("agent_task_load", { session }),
+  taskCheck: (session: string) =>
+    invoke<FileDrift[]>("agent_task_check", { session, workspace: currentWorkspaceEnv() }),
+  taskDelete: (session: string) => invoke<void>("agent_task_delete", { session }),
+  projectDetectCommands: (root: string) =>
+    invoke<ProjectCommands>("project_detect_commands", {
+      root,
+      workspace: currentWorkspaceEnv(),
+    }),
 };

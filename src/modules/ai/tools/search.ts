@@ -2,7 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { native } from "../lib/native";
 import { checkReadable, checkReadableCanonical } from "../lib/security";
-import { resolvePath, type ToolContext } from "./context";
+import { isOutsideProject, resolvePath, type ToolContext } from "./context";
 
 function resolveRoot(
   rawRoot: string | undefined,
@@ -70,6 +70,8 @@ export function buildSearchTools(ctx: ToolContext) {
         case_insensitive: z.boolean().optional(),
         max_results: z.number().int().min(1).max(500).optional(),
       }),
+      // No root means the workspace root (see resolveRoot): inside the project.
+      needsApproval: ({ root }) => (root ? isOutsideProject(ctx, root) : false),
       execute: async ({
         pattern,
         root,
@@ -122,6 +124,7 @@ export function buildSearchTools(ctx: ToolContext) {
         root: z.string().optional(),
         max_results: z.number().int().min(1).max(2000).optional(),
       }),
+      needsApproval: ({ root }) => (root ? isOutsideProject(ctx, root) : false),
       execute: async ({ pattern, root, max_results }) => {
         const r = resolveRoot(root, ctx);
         if (!r.ok) return { error: r.error };

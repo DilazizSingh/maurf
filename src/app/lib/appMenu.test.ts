@@ -30,7 +30,7 @@ describe("application menu", () => {
 
   it("only uses known shortcuts or menu-only commands", () => {
     const shortcutIds = new Set<string>(SHORTCUTS.map((s) => s.id));
-    const extra = /^(workspace\.clone|git\.graph|view\.togglePanel|ai\.settings|help\.(shortcuts|about)|edit\.(cut|copy|paste|selectAll)|app\.quit)$/;
+    const extra = /^(workspace\.clone|git\.graph|ai\.settings|help\.(shortcuts|about)|edit\.(cut|copy|paste|selectAll)|app\.quit)$/;
     for (const menu of APP_MENUS)
       for (const item of menu.items)
         if (item !== "separator")

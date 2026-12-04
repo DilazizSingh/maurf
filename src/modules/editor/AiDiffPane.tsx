@@ -22,7 +22,10 @@ type Props = {
   proposedContent: string;
   status: AiDiffStatus;
   isNewFile: boolean;
+  /** Pending diffs in this space; Accept all shows when there are 2+. */
+  pendingCount: number;
   onAccept: () => void;
+  onAcceptAll: () => void;
   onReject: () => void;
 };
 
@@ -91,7 +94,9 @@ export function AiDiffPane({
   proposedContent,
   status,
   isNewFile,
+  pendingCount,
   onAccept,
+  onAcceptAll,
   onReject,
 }: Props) {
   const cmRef = useRef<ReactCodeMirrorRef>(null);
@@ -178,6 +183,16 @@ export function AiDiffPane({
               <HugeiconsIcon icon={Tick02Icon} size={13} strokeWidth={2} />
               Accept
             </Button>
+            {pendingCount > 1 ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={onAcceptAll}
+                className="h-7 gap-1.5 tabular-nums"
+              >
+                Accept all ({pendingCount})
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="ghost"

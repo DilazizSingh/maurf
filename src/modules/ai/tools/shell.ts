@@ -1,8 +1,11 @@
-import { tool } from "ai";
+import { type ToolExecutionOptions, tool } from "ai";
 import { z } from "zod";
-import { native } from "../lib/native";
+import { type LiveRunOutput, native } from "../lib/native";
 import { checkShellCommand } from "../lib/security";
+import { requestRunConfirm } from "../store/runConfirmStore";
+import { useRunOutputStore } from "../store/runOutputStore";
 import type { ToolContext } from "./context";
+import { approvalHook, checkpointShellTargets } from "./approval";
 import { currentWorkspaceEnv, workspaceScopeKey } from "@/modules/workspace";
 
 /**
@@ -10,6 +13,8 @@ import { currentWorkspaceEnv, workspaceScopeKey } from "@/modules/workspace";
  * chat session, so cwd survives across tool calls (cd, mkdir+cd, etc).
  */
 const sessionShells = new Map<string, Promise<number>>();
+/** Each session shell's cwd after its last run, shown while the next one runs. */
+const sessionCwds = new Map<string, string>();
 
 async function getSessionShell(
   sessionId: string,
@@ -27,6 +32,93 @@ function workspaceSessionKey(sessionId: string): string {
   return `${sessionId}:${workspaceScopeKey(currentWorkspaceEnv())}`;
 }
 
+/** Checkpoints what a delete/move command targets; an error result if that failed. */
+async function saveShellTargets(
+  ctx: ToolContext,
+  tool: string,
+  command: string,
+  cwd: string | null,
+): Promise<{ error: string } | null> {
+  try {
+    await checkpointShellTargets(ctx, tool, command, cwd);
+    return null;
+  } catch (e) {
+    return { error: `Not run: could not save a checkpoint of the files it changes (${String(e)}).` };
+  }
+}
+
+/** Where the agent's persistent shell is now, so relative paths are judged there. */
+function agentShellCwd(ctx: ToolContext): string | null {
+  const sid = ctx.getSessionId();
+  return (sid && sessionCwds.get(workspaceSessionKey(sid))) || ctx.getCwd();
+}
+
+/** Test commands the user confirmed, per test shell; they run without asking again. */
+const confirmedTests = new Set<string>();
+
+/** What the agent should do with the errors in a run (the fix loop's guard rail). */
+function nextStep(r: LiveRunOutput): string | undefined {
+  if (r.fix_limit_reached) {
+    return "STOP. The same error has come back 3 runs in a row. Do not try another fix. Tell the user what you tried, what is still failing (file, line, message), and ask how they want to proceed.";
+  }
+  if (r.fix_attempt > 0) {
+    return `Fix the listed problems / test failures with small, targeted edits (the user reviews each diff), then run this same command again to confirm. This is attempt ${r.fix_attempt} of 3 for the most persistent error.`;
+  }
+  return undefined;
+}
+
+/**
+ * Runs `command` in the persistent shell `key`, streaming output to the chat
+ * card. Stopping the chat (or the card's Cancel) kills the whole process tree.
+ */
+async function runLive(
+  key: string,
+  command: string,
+  cwd: string | null,
+  timeoutSecs: number | undefined,
+  { toolCallId, abortSignal }: ToolExecutionOptions,
+) {
+  const safety = checkShellCommand(command);
+  if (!safety.ok) return { error: safety.reason };
+  if (abortSignal?.aborted) return { error: "cancelled before start" };
+  const runs = useRunOutputStore.getState();
+  const cancel = () => void native.shellRunCancel(toolCallId);
+  try {
+    const shellId = await getSessionShell(key, cwd);
+    runs.start(toolCallId, sessionCwds.get(key) ?? cwd);
+    abortSignal?.addEventListener("abort", cancel, { once: true });
+    const r = await native.shellSessionRunLive(
+      shellId,
+      command,
+      cwd,
+      timeoutSecs,
+      toolCallId,
+      (chunk) => runs.append(toolCallId, chunk),
+    );
+    sessionCwds.set(key, r.cwd_after);
+    return {
+      command,
+      stdout: r.stdout,
+      stderr: r.stderr,
+      exit_code: r.exit_code,
+      timed_out: r.timed_out,
+      cancelled: r.cancelled,
+      truncated: r.truncated,
+      duration_ms: r.duration_ms,
+      cwd: r.cwd,
+      cwd_after: r.cwd_after,
+      problems: r.problems,
+      tests: r.tests,
+      next_step: nextStep(r),
+    };
+  } catch (e) {
+    return { error: String(e) };
+  } finally {
+    abortSignal?.removeEventListener("abort", cancel);
+    runs.end(toolCallId);
+  }
+}
+
 export function buildShellTools(ctx: ToolContext) {
   return {
     bash_run: tool({
@@ -36,33 +128,64 @@ export function buildShellTools(ctx: ToolContext) {
         command: z.string(),
         timeout_secs: z.number().int().min(1).max(300).optional(),
       }),
-      needsApproval: true,
-      execute: async ({ command, timeout_secs }) => {
-        const safety = checkShellCommand(command);
-        if (!safety.ok) return { error: safety.reason };
+      needsApproval: approvalHook(ctx, "bash_run", () => agentShellCwd(ctx)),
+      execute: async ({ command, timeout_secs }, options) => {
         const sid = ctx.getSessionId();
         if (!sid) return { error: "no active chat session" };
-        try {
-          const cwd = ctx.getCwd();
-          const shellId = await getSessionShell(workspaceSessionKey(sid), cwd);
-          const r = await native.shellSessionRun(
-            shellId,
-            command,
-            cwd,
-            timeout_secs,
+        const blocked = await saveShellTargets(ctx, "bash_run", command, agentShellCwd(ctx));
+        if (blocked) return blocked;
+        return runLive(
+          workspaceSessionKey(sid),
+          command,
+          ctx.getCwd(),
+          timeout_secs,
+          options,
+        );
+      },
+    }),
+
+    run_tests: tool({
+      description:
+        "Run the project's tests and get a parsed summary: total, passed, failed, skipped, duration, and each failure with file, line and message. The command is detected from the project (cargo test, pytest, npm/pnpm/yarn test, go test, make test); the user confirms it the first time in a chat, after which the same command runs right away. Call it after you change code, to verify the change, and whenever the user asks. To run only the relevant tests, pass `command` with a filter (e.g. `cargo test parser::`, `pnpm test src/foo.test.ts`). When failures come back, follow `next_step`.",
+      inputSchema: z.object({
+        command: z
+          .string()
+          .optional()
+          .describe("Override the detected test command, e.g. to filter."),
+        cwd: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("Project folder; defaults to the workspace root."),
+        timeout_secs: z.number().int().min(1).max(300).optional(),
+      }),
+      execute: async ({ command, cwd, timeout_secs }, options) => {
+        const sid = ctx.getSessionId();
+        if (!sid) return { error: "no active chat session" };
+        const root = cwd ?? ctx.getWorkspaceRoot() ?? ctx.getCwd();
+        const detected = root
+          ? await native.projectDetectCommands(root).catch(() => null)
+          : null;
+        const candidates = [
+          ...(command ? [{ command, source: "agent" }] : []),
+          ...(detected?.test ?? []).filter((c) => c.command !== command),
+        ];
+        // A test-only shell per project folder: it never cd's, so runs stay in root.
+        const key = `${workspaceSessionKey(sid)}:tests:${root ?? ""}`;
+        let chosen: string | null = candidates[0]?.command ?? null;
+        if (!chosen || !confirmedTests.has(`${key}\n${chosen}`)) {
+          const confirmed = await requestRunConfirm(
+            options.toolCallId,
+            { kind: "tests", candidates, cwd: root },
+            options.abortSignal,
           );
-          return {
-            command,
-            stdout: r.stdout,
-            stderr: r.stderr,
-            exit_code: r.exit_code,
-            timed_out: r.timed_out,
-            truncated: r.truncated,
-            cwd_after: r.cwd_after,
-          };
-        } catch (e) {
-          return { error: String(e) };
+          if (!confirmed) {
+            return { error: "The user chose not to run the tests." };
+          }
+          confirmedTests.add(`${key}\n${confirmed}`);
+          chosen = confirmed;
         }
+        return runLive(key, chosen, root, timeout_secs ?? 300, options);
       },
     }),
 
@@ -73,14 +196,75 @@ export function buildShellTools(ctx: ToolContext) {
         command: z.string(),
         cwd: z.string().nullable().optional(),
       }),
-      needsApproval: true,
+      needsApproval: approvalHook(ctx, "bash_background"),
       execute: async ({ command, cwd }) => {
         const safety = checkShellCommand(command);
         if (!safety.ok) return { error: safety.reason };
         const effectiveCwd = cwd ?? ctx.getCwd();
+        const blocked = await saveShellTargets(ctx, "bash_background", command, effectiveCwd);
+        if (blocked) return blocked;
         try {
-          const handle = await native.shellBgSpawn(command, effectiveCwd);
+          const handle = await native.shellBgSpawn(
+            command,
+            effectiveCwd,
+            ctx.getSessionId(),
+          );
           return { handle, command, cwd: effectiveCwd, ok: true };
+        } catch (e) {
+          return { error: String(e) };
+        }
+      },
+    }),
+
+    run_app: tool({
+      description:
+        "Start the project's app (dev server, main binary) as a long-running background process. The run command is detected from the project files (package.json, Cargo.toml, pyproject.toml, manage.py, go.mod, Makefile) and shown to the user, who confirms or edits it before it starts. Prefer this over `bash_background` for starting the app, and call `bash_list` first to avoid a duplicate. Returns a handle for `bash_logs` / `bash_kill`, plus the status and any local URLs the app printed (pass one to `open_preview`).",
+      inputSchema: z.object({
+        command: z
+          .string()
+          .optional()
+          .describe("Your suggested command; omit to offer the detected one."),
+        cwd: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("Project folder; defaults to the workspace root."),
+      }),
+      execute: async ({ command, cwd }, { toolCallId, abortSignal }) => {
+        const root = cwd ?? ctx.getWorkspaceRoot() ?? ctx.getCwd();
+        const detected = root
+          ? await native.projectDetectCommands(root).catch(() => null)
+          : null;
+        const candidates = [
+          ...(command ? [{ command, source: "agent" }] : []),
+          ...(detected?.run ?? []).filter((c) => c.command !== command),
+        ];
+        const chosen = await requestRunConfirm(
+          toolCallId,
+          { kind: "app", candidates, cwd: root },
+          abortSignal,
+        );
+        if (!chosen) return { error: "The user chose not to start the app." };
+        const safety = checkShellCommand(chosen);
+        if (!safety.ok) return { error: safety.reason };
+        try {
+          const handle = await native.shellBgSpawn(
+            chosen,
+            root,
+            ctx.getSessionId(),
+          );
+          // Give it a moment so the result can say whether it came up.
+          await new Promise((r) => setTimeout(r, 1500));
+          const logs = await native.shellBgLogs(handle).catch(() => null);
+          return {
+            handle,
+            command: chosen,
+            cwd: root,
+            status: logs?.status ?? "starting",
+            urls: logs?.urls ?? [],
+            exit_code: logs?.exit_code ?? null,
+            ok: true,
+          };
         } catch (e) {
           return { error: String(e) };
         }

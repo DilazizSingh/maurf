@@ -8,6 +8,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   ArrowRight01Icon,
+  Cancel01Icon,
   CheckListIcon,
   Edit02Icon,
   EyeIcon,
@@ -18,16 +19,46 @@ import {
   FolderAddIcon,
   FolderOpenIcon,
   GlobalSearchIcon,
+  PlayIcon,
+  RefreshIcon,
   RobotIcon,
   SparklesIcon,
+  StopIcon,
   TerminalIcon,
+  TestTube01Icon,
   ToolsIcon,
 } from "@hugeicons/core-free-icons";
+import { Button } from "@/components/ui/button";
 import { useChatStore } from "@/modules/ai/store/chatStore";
+import {
+  type RunConfirm,
+  useRunConfirmStore,
+} from "@/modules/ai/store/runConfirmStore";
+import {
+  LIVE_TAIL_CHARS,
+  useRunOutputStore,
+} from "@/modules/ai/store/runOutputStore";
+import {
+  type BgStatus,
+  native,
+  type Problem,
+  type TestSummary,
+} from "@/modules/ai/lib/native";
+import {
+  type DiffLine,
+  DiffLines,
+} from "@/modules/ai/components/PlanDiffReview";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
 import type { ComponentProps, ReactNode } from "react";
-import { isValidElement, memo, useState } from "react";
+import {
+  isValidElement,
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 
 export type ToolPart = ToolUIPart | DynamicToolUIPart;
@@ -44,6 +75,8 @@ const TOOL_META: Record<string, { label: string; icon: typeof File01Icon }> = {
   bash_logs: { label: "Logs", icon: TerminalIcon },
   bash_list: { label: "Jobs", icon: TerminalIcon },
   bash_kill: { label: "Kill", icon: TerminalIcon },
+  run_app: { label: "Run app", icon: PlayIcon },
+  run_tests: { label: "Tests", icon: TestTube01Icon },
   grep: { label: "Search", icon: GlobalSearchIcon },
   glob: { label: "Glob", icon: Folder01Icon },
   suggest_command: { label: "Suggest", icon: SparklesIcon },
@@ -89,6 +122,9 @@ function deriveSummary(toolName: string, input: unknown): string | null {
     case "bash_run":
     case "bash_background":
       return str("command");
+    case "run_app":
+    case "run_tests":
+      return str("command") ?? "detect from project files";
     case "bash_logs":
     case "bash_kill":
       return str("id");
@@ -116,10 +152,17 @@ function deriveSummary(toolName: string, input: unknown): string | null {
 export type ToolProps = ComponentProps<typeof Collapsible> & {
   toolName: string;
   state: ToolPart["state"];
+  /** Keys a running `bash_run`'s live output (see runOutputStore). */
+  toolCallId?: string;
   input?: unknown;
   output?: unknown;
   errorText?: string;
 };
+
+/** Approved and executing, no result yet. */
+function isRunning(state: ToolPart["state"]): boolean {
+  return state === "input-available" || state === "approval-responded";
+}
 
 // Tools whose `input` carries large/streaming content (file bodies, sub-
 // agent prompts, todo lists). The AI diff tab is the canonical place to
@@ -138,6 +181,7 @@ const ToolImpl = ({
   className,
   toolName,
   state,
+  toolCallId,
   input,
   output,
   errorText,
@@ -149,14 +193,37 @@ const ToolImpl = ({
   const label = meta?.label ?? toolName;
   const summary = deriveSummary(toolName, input);
   const isError = state === "output-error";
-  const open = defaultOpen ?? isError;
+  // A command mounts here once approved, so it opens on its live output;
+  // finished ones in history stay collapsed.
+  const liveRunId =
+    (toolName === "bash_run" || toolName === "run_tests") &&
+    toolCallId &&
+    isRunning(state)
+      ? toolCallId
+      : null;
+  const confirmId =
+    (toolName === "run_app" || toolName === "run_tests") &&
+    toolCallId &&
+    isRunning(state)
+      ? toolCallId
+      : null;
+  const open =
+    defaultOpen ?? (isError || liveRunId !== null || confirmId !== null);
   const isHeavy = HEAVY_CONTENT_TOOLS.has(toolName);
   // For heavy tools, only show details on error — never the streamed input
   // body, which is huge and re-renders per token.
   const showInputBody = !isHeavy && Boolean(input);
   const showOutputBody = !isHeavy && output !== undefined;
+  // File edits open to a diff once their input has finished streaming.
+  const showDiff =
+    DIFF_TOOLS.has(toolName) && state !== "input-streaming" && Boolean(input);
   const hasDetails =
-    showInputBody || showOutputBody || Boolean(errorText);
+    showInputBody ||
+    showOutputBody ||
+    Boolean(errorText) ||
+    showDiff ||
+    liveRunId !== null ||
+    confirmId !== null;
 
   return (
     <Collapsible
@@ -203,12 +270,21 @@ const ToolImpl = ({
           className={cn("maurf-collapsible-content")}
         >
           <div className="ml-3 mt-1 space-y-2 border-l border-border/60 pl-3 pb-1">
+            {showDiff ? <EditDiff toolName={toolName} input={input} /> : null}
             {showInputBody ? (
               <ToolInput toolName={toolName} input={input} />
             ) : null}
+            {liveRunId ? (
+              <LiveRunOutput
+                runId={liveRunId}
+                command={deriveSummary(toolName, input) ?? ""}
+              />
+            ) : null}
+            {confirmId ? <RunConfirmSlot id={confirmId} /> : null}
             {showOutputBody || errorText ? (
               <ToolOutput
                 toolName={toolName}
+                toolCallId={toolCallId}
                 output={showOutputBody ? output : undefined}
                 errorText={errorText}
               />
@@ -225,6 +301,7 @@ const ToolImpl = ({
 // token. We compare the cheap derived summary instead of the input ref.
 export const Tool = memo(ToolImpl, (a, b) => {
   if (a.toolName !== b.toolName || a.state !== b.state) return false;
+  if (a.toolCallId !== b.toolCallId) return false;
   if (a.errorText !== b.errorText) return false;
   if (a.output !== b.output) return false;
   if (a.className !== b.className) return false;
@@ -234,6 +311,35 @@ export const Tool = memo(ToolImpl, (a, b) => {
   }
   return a.input === b.input;
 });
+
+const DIFF_TOOLS = new Set(["edit", "multi_edit", "write_file"]);
+
+/** Mounted only while the row is open, so streaming never pays for it. */
+function EditDiff({ toolName, input }: { toolName: string; input: unknown }) {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const split = (s: unknown, kind: DiffLine["kind"]): DiffLine[] =>
+    typeof s === "string" && s
+      ? s.split("\n").map((text) => ({ kind, text }))
+      : [];
+  const pair = (e: Record<string, unknown>) => [
+    ...split(e.old_string, "del"),
+    ...split(e.new_string, "add"),
+  ];
+  const lines =
+    toolName === "write_file"
+      ? split(i.content, "add")
+      : toolName === "multi_edit" && Array.isArray(i.edits)
+        ? (i.edits as Record<string, unknown>[]).flatMap(pair)
+        : pair(i);
+  return (
+    <div className="space-y-1">
+      <div className="text-[10px] font-medium text-muted-foreground">
+        {toolName === "write_file" ? "New content" : "Changes"}
+      </div>
+      <DiffLines lines={lines} />
+    </div>
+  );
+}
 
 function ToolInput({ toolName, input }: { toolName: string; input: unknown }) {
   if (input == null) return null;
@@ -315,10 +421,12 @@ function renderInputPreview(
 
 function ToolOutput({
   toolName,
+  toolCallId,
   output,
   errorText,
 }: {
   toolName: string;
+  toolCallId?: string;
   output: unknown;
   errorText?: string;
 }) {
@@ -334,7 +442,7 @@ function ToolOutput({
   }
   if (output === undefined || output === null) return null;
 
-  const custom = renderToolOutput(toolName, output);
+  const custom = renderToolOutput(toolName, output, toolCallId);
   if (custom) return custom;
 
   let body: ReactNode;
@@ -358,7 +466,11 @@ function ToolOutput({
   );
 }
 
-function renderToolOutput(toolName: string, output: unknown): ReactNode | null {
+function renderToolOutput(
+  toolName: string,
+  output: unknown,
+  toolCallId?: string,
+): ReactNode | null {
   if (!output || typeof output !== "object") return null;
   const o = output as Record<string, unknown>;
 
@@ -431,8 +543,8 @@ function renderToolOutput(toolName: string, output: unknown): ReactNode | null {
     );
   }
 
-  if (toolName === "bash_run") {
-    return <BashRunOutput data={o} />;
+  if (toolName === "bash_run" || toolName === "run_tests") {
+    return <BashRunOutput data={o} runId={toolCallId ?? "run"} />;
   }
 
   if (toolName === "suggest_command") {
@@ -560,35 +672,547 @@ function renderToolOutput(toolName: string, output: unknown): ReactNode | null {
     );
   }
 
-  if (toolName === "bash_background") {
-    const handle = typeof o.handle === "string" ? o.handle : null;
+  if (
+    (toolName === "bash_background" || toolName === "run_app") &&
+    typeof o.handle === "number"
+  ) {
     const cmd = typeof o.command === "string" ? o.command : "";
-    return (
-      <div className="space-y-0.5 font-mono text-[11px]">
-        <div className="flex items-center gap-1.5">
-          {/* Static: this output persists in history and says nothing about
-              whether the process is still alive, so it must not animate. */}
-          <span className="size-1.5 rounded-full bg-emerald-500" />
-          {handle ? <span className="text-foreground">{handle}</span> : null}
-          <span className="text-muted-foreground">running</span>
-        </div>
-        {cmd ? (
-          <div className="truncate text-muted-foreground">{cmd}</div>
-        ) : null}
-      </div>
-    );
+    return <AppProcessCard handle={o.handle} command={cmd} />;
   }
 
   return null;
 }
 
-function BashRunOutput({ data }: { data: Record<string, unknown> }) {
+const STATUS_STYLE: Record<BgStatus, { dot: string; text: string }> = {
+  starting: {
+    dot: "bg-amber-500 maurf-attention-pulse",
+    text: "text-amber-700 dark:text-amber-400",
+  },
+  running: {
+    dot: "bg-emerald-500",
+    text: "text-emerald-700 dark:text-emerald-400",
+  },
+  crashed: { dot: "bg-destructive", text: "text-destructive" },
+  stopped: { dot: "bg-muted-foreground/50", text: "text-muted-foreground" },
+};
+
+/**
+ * A background process the agent started: polled once a second while it
+ * lives (logs come back redacted), with its URLs, Stop and Restart. Old
+ * handles from an earlier app run are gone and render as such.
+ */
+function AppProcessCard({ handle, command }: { handle: number; command: string }) {
+  const [info, setInfo] = useState<{
+    status: BgStatus;
+    urls: string[];
+    exitCode: number | null;
+    problems: Problem[];
+  } | null>(null);
+  const [logs, setLogs] = useState("");
+  const [gone, setGone] = useState(false);
+  const [generation, setGeneration] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const preRef = useRef<HTMLPreElement>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: generation restarts polling after a restart.
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let offset = 0;
+    let sawExit = false;
+    setLogs("");
+    const tick = async () => {
+      try {
+        const r = await native.shellBgLogs(handle, offset);
+        if (!alive) return;
+        offset = r.next_offset;
+        if (r.bytes) {
+          setLogs((prev) => (prev + r.bytes).slice(-LIVE_TAIL_CHARS));
+        }
+        setInfo({
+          status: r.status,
+          urls: r.urls,
+          exitCode: r.exit_code,
+          problems: r.problems,
+        });
+        // One more read after exit picks up output still draining from the pipes.
+        if (!sawExit) timer = setTimeout(tick, r.exited ? 300 : 1000);
+        sawExit = r.exited;
+      } catch {
+        if (alive) setGone(true);
+      }
+    };
+    void tick();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [handle, generation]);
+
+  useLayoutEffect(() => {
+    const el = preRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [logs]);
+
+  if (gone) {
+    return (
+      <div className="space-y-0.5 font-mono text-[11px] text-muted-foreground">
+        <div>not running (started in an earlier session)</div>
+        {command ? <div className="truncate">{command}</div> : null}
+      </div>
+    );
+  }
+  const status = info?.status ?? "starting";
+  const style = STATUS_STYLE[status];
+  const live = status === "starting" || status === "running";
+  const act = (fn: () => Promise<void>) => async () => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      console.warn("[maurf] app control failed:", e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-1.5">
+        <span className={cn("size-1.5 shrink-0 rounded-full", style.dot)} />
+        <span className={cn("shrink-0 font-mono text-[11px]", style.text)}>
+          {status}
+          {status === "crashed" && info?.exitCode != null
+            ? ` (exit ${info.exitCode})`
+            : ""}
+        </span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground">
+          {command}
+        </span>
+        {live ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={act(() => native.shellBgKill(handle))}
+            className={cn(RUN_ACTION_CLASS, "hover:text-destructive")}
+            aria-label="Stop app"
+          >
+            <HugeiconsIcon icon={StopIcon} size={11} strokeWidth={2} />
+            Stop
+          </button>
+        ) : null}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={act(async () => {
+            await native.shellBgRestart(handle);
+            setInfo(null);
+            setGeneration((g) => g + 1);
+          })}
+          className={RUN_ACTION_CLASS}
+          aria-label="Restart app"
+        >
+          <HugeiconsIcon icon={RefreshIcon} size={11} strokeWidth={2} />
+          Restart
+        </button>
+      </div>
+      {info?.urls.length ? (
+        <div className="flex flex-wrap gap-1">
+          {info.urls.map((url) => (
+            <button
+              key={url}
+              type="button"
+              onClick={() => useChatStore.getState().live.openPreview(url)}
+              className="rounded bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10.5px] text-sky-700 transition-colors hover:bg-sky-500/20 dark:text-sky-400"
+              aria-label={`Open ${url} in preview`}
+            >
+              {url}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {info?.problems.length ? (
+        <ProblemsList problems={info.problems} />
+      ) : null}
+      {logs ? (
+        <pre
+          ref={preRef}
+          className="max-h-48 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap"
+        >
+          {logs}
+        </pre>
+      ) : null}
+    </div>
+  );
+}
+
+function baseName(path: string): string {
+  return path.split(/[\\/]/).pop() || path;
+}
+
+/** One clickable file location (problem or test failure) that opens the editor there. */
+function LocationRow({
+  file,
+  line,
+  column,
+  tag,
+  tagClass,
+  message,
+}: {
+  file: string | null;
+  line: number | null;
+  column?: number | null;
+  tag: string;
+  tagClass: string;
+  message: string;
+}) {
+  const where = file
+    ? `${baseName(file)}${line ? `:${line}${column ? `:${column}` : ""}` : ""}`
+    : null;
+  return (
+    <button
+      type="button"
+      disabled={!file}
+      onClick={() =>
+        file && useChatStore.getState().live.openFileAt(file, line ?? 1)
+      }
+      title={file ? `${file}${line ? `:${line}` : ""}` : undefined}
+      className="flex w-full items-baseline gap-2 border-b border-border/30 px-2 py-1 text-left font-mono text-[11px] last:border-b-0 enabled:hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+    >
+      <span className={cn("shrink-0", tagClass)}>{tag}</span>
+      {where ? (
+        <span className="shrink-0 text-muted-foreground">{where}</span>
+      ) : null}
+      <span className="min-w-0 flex-1 truncate text-foreground">{message}</span>
+    </button>
+  );
+}
+
+/** Build, lint and crash locations found in a command's output. */
+function ProblemsList({ problems }: { problems: Problem[] }) {
+  if (problems.length === 0) return null;
+  const errors = problems.filter((p) => p.severity === "error").length;
+  return (
+    <div className="space-y-0.5">
+      <div className="text-[10px] font-medium text-muted-foreground">
+        {errors} error{errors === 1 ? "" : "s"}
+        {problems.length > errors
+          ? ` · ${problems.length - errors} warning${problems.length - errors === 1 ? "" : "s"}`
+          : ""}
+      </div>
+      <div className="max-h-48 overflow-auto rounded bg-muted/30">
+        {problems.map((p) => (
+          <LocationRow
+            key={`${p.file}:${p.line}:${p.message}`}
+            file={p.file}
+            line={p.line}
+            column={p.column}
+            tag={p.severity === "error" ? "error" : "warn"}
+            tagClass={
+              p.severity === "error"
+                ? "text-destructive"
+                : "text-amber-700 dark:text-amber-400"
+            }
+            message={p.message}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TestSummaryView({
+  tests,
+  durationMs,
+}: {
+  tests: TestSummary;
+  durationMs: number | null;
+}) {
+  const chip = "rounded px-1.5 py-0.5 font-mono text-[10px]";
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-mono text-[10px] text-muted-foreground">
+          {tests.framework} · {tests.total} test{tests.total === 1 ? "" : "s"}
+        </span>
+        <span
+          className={cn(
+            chip,
+            "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+          )}
+        >
+          {tests.passed} passed
+        </span>
+        <span
+          className={cn(
+            chip,
+            tests.failed > 0
+              ? "bg-destructive/15 text-destructive"
+              : "bg-muted/60 text-muted-foreground",
+          )}
+        >
+          {tests.failed} failed
+        </span>
+        {tests.skipped > 0 ? (
+          <span className={cn(chip, "bg-muted/60 text-muted-foreground")}>
+            {tests.skipped} skipped
+          </span>
+        ) : null}
+        {durationMs != null ? (
+          <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+            {formatDuration(durationMs)}
+          </span>
+        ) : null}
+      </div>
+      {tests.failures.length > 0 ? (
+        <div className="max-h-56 overflow-auto rounded bg-muted/30">
+          {tests.failures.map((f) => (
+            <LocationRow
+              key={f.name}
+              file={f.file}
+              line={f.line}
+              tag={f.name}
+              tagClass="max-w-[40%] truncate text-destructive"
+              message={f.message}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Waits for the request to exist, so the form's initial value is the top candidate. */
+function RunConfirmSlot({ id }: { id: string }) {
+  const req = useRunConfirmStore((s) => s.pending[id]);
+  return req ? <RunConfirmForm req={req} /> : null;
+}
+
+function RunConfirmForm({ req }: { req: RunConfirm }) {
+  const [value, setValue] = useState(req.candidates[0]?.command ?? "");
+  const run = () => {
+    if (value.trim()) req.respond(value);
+  };
+  return (
+    <div className="space-y-1.5 rounded-md border border-border bg-card p-2">
+      <div className="flex items-center gap-1.5 text-[11px]">
+        <span className="size-1.5 shrink-0 rounded-full bg-amber-500 maurf-attention-pulse" />
+        <span className="font-medium text-foreground">
+          {req.kind === "app" ? "Start the app with" : "Run tests with"}
+        </span>
+        {req.cwd ? (
+          <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground">
+            in {req.cwd}
+          </span>
+        ) : null}
+      </div>
+      <input
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") run();
+        }}
+        spellCheck={false}
+        aria-label="Command to run"
+        placeholder={
+          req.candidates.length === 0
+            ? "No command found in the project files; type one"
+            : undefined
+        }
+        className="w-full rounded border border-border bg-muted/40 px-2 py-1 font-mono text-[11px] text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      />
+      {req.candidates.length > 1 ? (
+        <div className="flex flex-wrap gap-1">
+          {req.candidates.map((c) => (
+            <button
+              key={c.command}
+              type="button"
+              onClick={() => setValue(c.command)}
+              title={`from ${c.source}`}
+              className={cn(
+                "rounded px-1.5 py-0.5 font-mono text-[10px] transition-colors",
+                c.command === value
+                  ? "bg-foreground/10 text-foreground"
+                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+              )}
+            >
+              {c.command}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className="flex items-center justify-end gap-1.5">
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => req.respond(null)}
+          className="h-7 text-[11px]"
+        >
+          Skip
+        </Button>
+        <Button
+          size="sm"
+          onClick={run}
+          disabled={!value.trim()}
+          className="h-7 gap-1.5 text-[11px]"
+        >
+          <HugeiconsIcon icon={PlayIcon} size={12} strokeWidth={2} />
+          Run
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const RUN_ACTION_CLASS = cn(
+  "flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
+  "text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground",
+  "disabled:opacity-50 disabled:hover:bg-transparent",
+  "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+);
+
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${Math.max(0, Math.round(ms))}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
+}
+
+/** Replays a run's shown output (already redacted) in a new terminal tab. */
+function ShowInTerminalButton({
+  runId,
+  cwd,
+  command,
+  getText,
+}: {
+  runId: string;
+  cwd: string | null;
+  command: string;
+  getText: () => string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const onClick = async () => {
+    setBusy(true);
+    try {
+      const print = await native.shellWriteRunLog(
+        runId,
+        `$ ${command}\n${getText()}`,
+      );
+      const short = command.length > 32 ? `${command.slice(0, 32)}…` : command;
+      useChatStore
+        .getState()
+        .live.openTerminalWith(cwd, `output · ${short}`, print);
+    } catch (e) {
+      console.warn("[maurf] show in terminal failed:", e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      className={RUN_ACTION_CLASS}
+      aria-label="Show output in terminal"
+    >
+      <HugeiconsIcon icon={TerminalIcon} size={11} strokeWidth={1.75} />
+      Show in terminal
+    </button>
+  );
+}
+
+/** Mounted only while a `bash_run` executes; subscribes to its live tail. */
+function LiveRunOutput({ runId, command }: { runId: string; command: string }) {
+  const run = useRunOutputStore((s) => s.runs[runId]);
+  const [now, setNow] = useState(() => Date.now());
+  const preRef = useRef<HTMLPreElement>(null);
+  // Follow new output unless the user scrolled up to read.
+  const stickRef = useRef(true);
+  const [cancelling, setCancelling] = useState(false);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const text = run?.text ?? "";
+  useLayoutEffect(() => {
+    const el = preRef.current;
+    if (el && stickRef.current && text) el.scrollTop = el.scrollHeight;
+  }, [text]);
+
+  if (!run) return null;
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-1.5">
+        <span className="size-1.5 shrink-0 rounded-full bg-amber-500 maurf-attention-pulse" />
+        <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground">
+          {run.cwd ?? "running"}
+        </span>
+        <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+          {formatDuration(now - run.startedAt)}
+        </span>
+        <ShowInTerminalButton
+          runId={runId}
+          cwd={run.cwd}
+          command={command}
+          getText={() => useRunOutputStore.getState().runs[runId]?.text ?? ""}
+        />
+        <button
+          type="button"
+          disabled={cancelling}
+          onClick={() => {
+            setCancelling(true);
+            void native.shellRunCancel(runId);
+          }}
+          className={cn(RUN_ACTION_CLASS, "hover:text-destructive")}
+          aria-label="Cancel command"
+        >
+          <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} />
+          {cancelling ? "Cancelling…" : "Cancel"}
+        </button>
+      </div>
+      <pre
+        ref={preRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stickRef.current =
+            el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        }}
+        className="max-h-72 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap"
+      >
+        {text || " "}
+      </pre>
+    </div>
+  );
+}
+
+function BashRunOutput({
+  data,
+  runId,
+}: {
+  data: Record<string, unknown>;
+  runId: string;
+}) {
   const stdout = typeof data.stdout === "string" ? data.stdout : "";
   const stderr = typeof data.stderr === "string" ? data.stderr : "";
   const exit = typeof data.exit_code === "number" ? data.exit_code : null;
+  const cwd = typeof data.cwd === "string" ? data.cwd : null;
   const cwdAfter = typeof data.cwd_after === "string" ? data.cwd_after : null;
+  const command = typeof data.command === "string" ? data.command : "";
+  const durationMs =
+    typeof data.duration_ms === "number" ? data.duration_ms : null;
   const truncated = Boolean(data.truncated);
   const timedOut = Boolean(data.timed_out);
+  const cancelled = Boolean(data.cancelled);
+  const problems = Array.isArray(data.problems)
+    ? (data.problems as Problem[])
+    : [];
+  const tests =
+    data.tests && typeof data.tests === "object"
+      ? (data.tests as TestSummary)
+      : null;
+  const gaveUp =
+    typeof data.next_step === "string" && data.next_step.startsWith("STOP");
 
   const hasStdout = stdout.length > 0;
   const hasStderr = stderr.length > 0;
@@ -606,6 +1230,18 @@ function BashRunOutput({ data }: { data: Record<string, unknown> }) {
 
   return (
     <div className="space-y-1">
+      {cwd ? (
+        <div className="truncate font-mono text-[10px] text-muted-foreground">
+          in {cwd}
+        </div>
+      ) : null}
+      {tests ? <TestSummaryView tests={tests} durationMs={durationMs} /> : null}
+      <ProblemsList problems={problems} />
+      {gaveUp ? (
+        <div className="rounded bg-amber-500/15 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-400">
+          Same error 3 runs in a row: the agent stops fixing and asks you.
+        </div>
+      ) : null}
       <div className="flex items-center gap-1.5">
         {tabs.map((t) => (
           <button
@@ -645,20 +1281,42 @@ function BashRunOutput({ data }: { data: Record<string, unknown> }) {
             timed out
           </span>
         ) : null}
+        {cancelled ? (
+          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-700 dark:text-amber-400">
+            cancelled
+          </span>
+        ) : null}
         {truncated ? (
           <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-700 dark:text-amber-400">
             truncated
+          </span>
+        ) : null}
+        {durationMs != null ? (
+          <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+            {formatDuration(durationMs)}
           </span>
         ) : null}
       </div>
       <pre className="max-h-72 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
         {tab === "stdout" ? stdout || " " : stderr || " "}
       </pre>
-      {cwdAfter ? (
-        <div className="font-mono text-[10px] text-muted-foreground">
-          cwd → {cwdAfter}
-        </div>
-      ) : null}
+      <div className="flex items-center gap-1.5">
+        {cwdAfter && cwdAfter !== cwd ? (
+          <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground">
+            cwd → {cwdAfter}
+          </span>
+        ) : (
+          <span className="flex-1" />
+        )}
+        {stdout || stderr ? (
+          <ShowInTerminalButton
+            runId={runId}
+            cwd={cwdAfter ?? cwd}
+            command={command}
+            getText={() => (stderr ? `${stdout}\n${stderr}` : stdout)}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

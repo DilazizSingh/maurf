@@ -25,6 +25,7 @@ import {
   FlashIcon,
   GlobeIcon,
   GoogleGeminiIcon,
+  GpuIcon,
   Grok02Icon,
   MistralIcon,
   Mic01Icon,
@@ -52,10 +53,14 @@ import {
   type ModelInfo,
   type ProviderId,
 } from "../config";
+import { useModelPrefs } from "../hooks/useModelOptions";
 import { ACCEPTED_FILES, useComposer } from "../lib/composer";
+import { modelLabel } from "../lib/modelOptions";
 import { toggleFavoriteModel } from "../lib/modelPrefs";
 import { useChatStore } from "../store/chatStore";
 import { usePreferencesStore } from "@/modules/settings/preferences";
+import { ModeSwitcher, RunStatus } from "./AgentModeControls";
+import { ModelSelector } from "./ModelSelector";
 
 const PROVIDER_ICON = {
   openai: ChatGptIcon,
@@ -67,20 +72,30 @@ const PROVIDER_ICON = {
   deepseek: DeepseekIcon,
   mistral: MistralIcon,
   openrouter: GlobeIcon,
+  nvidia: GpuIcon,
   "openai-compatible": PlugIcon,
   lmstudio: ComputerIcon,
   mlx: AppleIcon,
   ollama: ServerStack01Icon,
 } as const satisfies Record<ProviderId, typeof ChatGptIcon>;
 
+/** Gateways list their models only once a key is saved; other providers stay
+ *  visible but muted, with a "Configure" prompt. */
+const KEY_GATED: ReadonlySet<ProviderId> = new Set(["openrouter", "nvidia"]);
 
 
-/** Attach, voice, send / stop: the composer's own actions, for the AI panel. */
+
+/** Attach, voice, model, send / stop: the composer's own actions, for the AI panel. */
 export function ComposerActions() {
   const c = useComposer();
+  // A run paused on approval is still a run: offer Stop, not Send.
+  const awaiting = useChatStore(
+    (s) => s.agentMeta.status === "awaiting-approval",
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="flex items-center gap-0.5">
+    <div ref={rowRef} className="@container flex items-center gap-0.5">
       <input
         ref={fileInputRef}
         type="file"
@@ -128,8 +143,11 @@ export function ComposerActions() {
           )}
         </IconBtn>
       )}
+      <RunStatus />
       <span className="flex-1" />
-      {c.isBusy ? (
+      <ModeSwitcher />
+      <ModelSelector anchorRef={rowRef} />
+      {c.isBusy || awaiting ? (
         <Button
           type="button"
           size="icon"
@@ -167,6 +185,8 @@ export function ModelDropdown() {
   const favoriteIds = usePreferencesStore((s) => s.favoriteModelIds);
   const recentIds = usePreferencesStore((s) => s.recentModelIds);
   const customEndpoints = usePreferencesStore((s) => s.customEndpoints);
+  // Same name as the prompt input's selector (gateways show their model).
+  const currentLabel = modelLabel(selected, useModelPrefs());
   const current = isCompatModelId(selected)
     ? getCompatModelInfo(selected, customEndpoints)
     : getModel(selected as ModelId);
@@ -194,6 +214,7 @@ export function ModelDropdown() {
     const unconfigured: (typeof PROVIDERS)[number][] = [];
     for (const p of PROVIDERS) {
       if (p.id === "openai-compatible") continue;
+      if (KEY_GATED.has(p.id) && !hasKeyFor(p.id)) continue;
       (hasKeyFor(p.id) ? configured : unconfigured).push(p);
     }
     return { configured, unconfigured };
@@ -201,8 +222,11 @@ export function ModelDropdown() {
   }, [apiKeys]);
 
   const allModels = useMemo(
-    () => [...MODELS, ...epModelInfos],
-    [epModelInfos],
+    () => [
+      ...MODELS.filter((m) => !KEY_GATED.has(m.provider) || !!apiKeys[m.provider]),
+      ...epModelInfos,
+    ],
+    [apiKeys, epModelInfos],
   );
 
   const COMPAT_PROVIDER_ID = "__compat__";
@@ -252,11 +276,11 @@ export function ModelDropdown() {
           )}
           title={
             currentProviderHasKey
-              ? `Model: ${current.label}`
-              : `${current.label} — no key configured`
+              ? `Model: ${currentLabel}`
+              : `${currentLabel} — no key configured`
           }
         >
-          {current.label}
+          {currentLabel}
           <HugeiconsIcon
             icon={ArrowDown01Icon}
             size={11}

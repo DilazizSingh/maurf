@@ -34,6 +34,10 @@ import { LazyStore } from "@tauri-apps/plugin-store";
 
 export type ThemePref = "system" | "light" | "dark";
 
+export function isThemePref(v: unknown): v is ThemePref {
+  return v === "system" || v === "light" || v === "dark";
+}
+
 export const DEFAULT_THEME_ID = "maurf-default";
 
 export type BackgroundKind = "none" | "image";
@@ -156,6 +160,7 @@ export type Preferences = {
   openaiCompatibleContextLimit: number;
   customEndpoints: CustomEndpoint[];
   openrouterModelId: string;
+  nvidiaModelId: string;
   sttProvider: SttProvider;
   groqSttModel: string;
   whispercppBaseURL: string;
@@ -183,6 +188,10 @@ export type Preferences = {
   zoomLevel: number;
   agentNotifications: boolean;
   agentNotificationSound: boolean;
+  /** When the agent asks before acting; enforced by `agent_assess_action`. */
+  approvalStrictness: ApprovalStrictness;
+  /** Agent tasks that may run at once in one project; more wait in a queue. */
+  maxActiveAgents: number;
   agentLaunchCommands: AgentLaunchCommands;
   defaultWorkspaceEnv: string;
   shortcuts: Record<ShortcutId, KeyBinding[]>;
@@ -253,6 +262,7 @@ const KEY_OPENAI_COMPAT_MODEL_ID = "openaiCompatibleModelId";
 const KEY_OPENAI_COMPAT_CONTEXT_LIMIT = "openaiCompatibleContextLimit";
 const KEY_CUSTOM_ENDPOINTS = "customEndpoints";
 const KEY_OPENROUTER_MODEL_ID = "openrouterModelId";
+const KEY_NVIDIA_MODEL_ID = "nvidiaModelId";
 const KEY_STT_PROVIDER = "sttProvider";
 const KEY_GROQ_STT_MODEL = "groqSttModel";
 const KEY_WHISPERCPP_BASE_URL = "whispercppBaseURL";
@@ -281,6 +291,8 @@ const KEY_LAST_WSL_DISTRO = "lastWslDistro";
 const KEY_ZOOM_LEVEL = "zoomLevel";
 const KEY_AGENT_NOTIFICATIONS = "agentNotifications";
 const KEY_AGENT_NOTIFICATION_SOUND = "agentNotificationSound";
+const KEY_APPROVAL_STRICTNESS = "approvalStrictness";
+const KEY_MAX_ACTIVE_AGENTS = "maxActiveAgents";
 const KEY_AGENT_LAUNCH_COMMANDS = "agentLaunchCommands";
 const KEY_DEFAULT_WORKSPACE_ENV = "defaultWorkspaceEnv";
 const KEY_SHORTCUTS = "shortcuts";
@@ -351,6 +363,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   openaiCompatibleContextLimit: 128_000,
   customEndpoints: [],
   openrouterModelId: "",
+  nvidiaModelId: "",
   sttProvider: DEFAULT_STT_PROVIDER,
   groqSttModel: "whisper-large-v3-turbo",
   whispercppBaseURL: WHISPERCPP_DEFAULT_BASE_URL,
@@ -378,6 +391,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   zoomLevel: 1.0,
   agentNotifications: true,
   agentNotificationSound: true,
+  approvalStrictness: "risky_only",
+  maxActiveAgents: 1,
   agentLaunchCommands: DEFAULT_AGENT_LAUNCH_COMMANDS,
   defaultWorkspaceEnv: "local",
   shortcuts: {} as Record<ShortcutId, KeyBinding[]>,
@@ -412,7 +427,10 @@ export async function loadPreferences(): Promise<Preferences> {
   const map = new Map<string, unknown>(entries);
   const get = <T>(k: string): T | undefined => map.get(k) as T | undefined;
   return {
-    theme: get<ThemePref>(KEY_THEME) ?? DEFAULT_PREFERENCES.theme,
+    theme: ((): ThemePref => {
+      const stored = get<unknown>(KEY_THEME);
+      return isThemePref(stored) ? stored : DEFAULT_PREFERENCES.theme;
+    })(),
     themeId: get<string>(KEY_THEME_ID) ?? DEFAULT_PREFERENCES.themeId,
     backgroundKind:
       get<BackgroundKind>(KEY_BG_KIND) ?? DEFAULT_PREFERENCES.backgroundKind,
@@ -505,6 +523,8 @@ export async function loadPreferences(): Promise<Preferences> {
     openrouterModelId:
       get<string>(KEY_OPENROUTER_MODEL_ID) ??
       DEFAULT_PREFERENCES.openrouterModelId,
+    nvidiaModelId:
+      get<string>(KEY_NVIDIA_MODEL_ID) ?? DEFAULT_PREFERENCES.nvidiaModelId,
     sttProvider:
       get<SttProvider>(KEY_STT_PROVIDER) ?? DEFAULT_PREFERENCES.sttProvider,
     groqSttModel:
@@ -578,6 +598,10 @@ export async function loadPreferences(): Promise<Preferences> {
     agentNotificationSound:
       get<boolean>(KEY_AGENT_NOTIFICATION_SOUND) ??
       DEFAULT_PREFERENCES.agentNotificationSound,
+    approvalStrictness: coerceApprovalStrictness(
+      get<unknown>(KEY_APPROVAL_STRICTNESS),
+    ),
+    maxActiveAgents: clampMaxActiveAgents(get<unknown>(KEY_MAX_ACTIVE_AGENTS)),
     agentLaunchCommands: normalizeAgentLaunchCommands(
       get<unknown>(KEY_AGENT_LAUNCH_COMMANDS),
     ),
@@ -639,6 +663,18 @@ export async function setTheme(value: ThemePref): Promise<void> {
 
 export async function setThemeId(value: string): Promise<void> {
   await writePref(KEY_THEME_ID, value);
+}
+
+/** The theme choice exactly as stored: undefined when never chosen. */
+export async function getSavedThemeChoice(): Promise<{
+  themeId: unknown;
+  mode: unknown;
+}> {
+  const [themeId, mode] = await Promise.all([
+    store.get(KEY_THEME_ID),
+    store.get(KEY_THEME),
+  ]);
+  return { themeId, mode };
 }
 
 /** Slider stores 0..1. Actual rendered opacity is halved in SurfaceLayer
@@ -778,6 +814,10 @@ export async function setCustomEndpoints(
 
 export async function setOpenrouterModelId(value: string): Promise<void> {
   await writePref(KEY_OPENROUTER_MODEL_ID, value);
+}
+
+export async function setNvidiaModelId(value: string): Promise<void> {
+  await writePref(KEY_NVIDIA_MODEL_ID, value);
 }
 
 export async function setSttProvider(value: SttProvider): Promise<void> {
@@ -983,6 +1023,25 @@ export async function setAgentNotificationSound(value: boolean): Promise<void> {
   await writePref(KEY_AGENT_NOTIFICATION_SOUND, value);
 }
 
+export type ApprovalStrictness = "ask_always" | "risky_only" | "never_in_project";
+
+export function coerceApprovalStrictness(v: unknown): ApprovalStrictness {
+  return v === "ask_always" || v === "never_in_project" ? v : "risky_only";
+}
+
+export function clampMaxActiveAgents(v: unknown): number {
+  const n = typeof v === "number" && Number.isFinite(v) ? Math.round(v) : 1;
+  return Math.min(4, Math.max(1, n));
+}
+
+export async function setApprovalStrictness(value: ApprovalStrictness): Promise<void> {
+  await writePref(KEY_APPROVAL_STRICTNESS, coerceApprovalStrictness(value));
+}
+
+export async function setMaxActiveAgents(value: number): Promise<void> {
+  await writePref(KEY_MAX_ACTIVE_AGENTS, clampMaxActiveAgents(value));
+}
+
 export async function setAgentLaunchCommands(
   value: AgentLaunchCommands,
 ): Promise<void> {
@@ -1037,6 +1096,7 @@ export async function onPreferencesChange(
     [KEY_OPENAI_COMPAT_CONTEXT_LIMIT]: "openaiCompatibleContextLimit",
     [KEY_CUSTOM_ENDPOINTS]: "customEndpoints",
     [KEY_OPENROUTER_MODEL_ID]: "openrouterModelId",
+    [KEY_NVIDIA_MODEL_ID]: "nvidiaModelId",
     [KEY_STT_PROVIDER]: "sttProvider",
     [KEY_GROQ_STT_MODEL]: "groqSttModel",
     [KEY_WHISPERCPP_BASE_URL]: "whispercppBaseURL",
@@ -1064,6 +1124,8 @@ export async function onPreferencesChange(
     [KEY_ZOOM_LEVEL]: "zoomLevel",
     [KEY_AGENT_NOTIFICATIONS]: "agentNotifications",
     [KEY_AGENT_NOTIFICATION_SOUND]: "agentNotificationSound",
+    [KEY_APPROVAL_STRICTNESS]: "approvalStrictness",
+    [KEY_MAX_ACTIVE_AGENTS]: "maxActiveAgents",
     [KEY_AGENT_LAUNCH_COMMANDS]: "agentLaunchCommands",
     [KEY_DEFAULT_WORKSPACE_ENV]: "defaultWorkspaceEnv",
     [KEY_SHORTCUTS]: "shortcuts",

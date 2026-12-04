@@ -1,5 +1,7 @@
 import { useChat, type UIMessage } from "@ai-sdk/react";
 import {
+  Add01Icon,
+  ArrowDown01Icon,
   ArrowLeft01Icon,
   ArrowUpRight01Icon,
   Cancel01Icon,
@@ -7,6 +9,8 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useMemo } from "react";
+import { MaurfLogo } from "@/components/MaurfLogo";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { AgentsSection } from "@/settings/sections/AgentsSection";
 import { ModelsSection } from "@/settings/sections/ModelsSection";
@@ -17,7 +21,9 @@ import { AiComposerInput } from "./AiComposerInput";
 import { Body, ContextIndicator, SessionPicker } from "./AiMiniWindow";
 import { ComposerActions, ModelDropdown } from "./AiStatusBarControls";
 import { ChipsRow } from "./ChipsRow";
+import { ModelSelector } from "./ModelSelector";
 import { PlanDiffReview } from "./PlanDiffReview";
+import { TaskIndicator } from "./TaskIndicator";
 
 type Props = {
   /** A provider key or local model is configured, so the agent can run. */
@@ -38,7 +44,7 @@ export function AiAgentPanel({ hasComposer }: Props) {
 
   return (
     <div className="no-scrollbar-deep relative flex h-full min-h-0 flex-col text-[12.5px]">
-      <header className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-2">
+      <header className="@container flex h-11 shrink-0 items-center gap-1 border-b border-border px-2">
         {settings ? (
           <button
             type="button"
@@ -51,14 +57,43 @@ export function AiAgentPanel({ hasComposer }: Props) {
         ) : (
           // The composer carries the agent switcher; the header carries the model.
           <div className="flex min-w-0 flex-1 items-center overflow-hidden">
-            {hasComposer ? <ModelDropdown /> : null}
+            {hasComposer ? (
+              <ModelDropdown />
+            ) : (
+              <HeaderButton
+                label="No model: add an API key to choose one"
+                onClick={() => setView("settings")}
+              >
+                <span className="text-xs">No model</span>
+                <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={2} className="opacity-70" />
+              </HeaderButton>
+            )}
           </div>
         )}
         {settings ? <span className="flex-1" /> : null}
+        {!settings && hasComposer ? <TaskIndicator /> : null}
         {!settings && hasComposer ? (
           <div className="shrink-0">
             <SessionPicker />
           </div>
+        ) : null}
+        {!settings ? (
+          <HeaderButton
+            label="Add models: API keys and providers"
+            emphasized={!hasComposer}
+            onClick={() => setView("settings")}
+          >
+            <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={2} />
+            {/* Icon-only on narrow panels; the tooltip carries the label. */}
+            <span
+              className={cn(
+                "hidden text-[11.5px] font-medium",
+                hasComposer ? "@min-[28rem]:inline" : "@min-[20rem]:inline",
+              )}
+            >
+              Add models
+            </span>
+          </HeaderButton>
         ) : null}
         <HeaderButton
           label={settings ? "Back to chat" : "AI settings: models, API keys and agents"}
@@ -102,30 +137,39 @@ export function AiAgentPanel({ hasComposer }: Props) {
 function HeaderButton({
   label,
   pressed,
+  emphasized,
   onClick,
   children,
 }: {
   label: string;
   pressed?: boolean;
+  /** Accent fill: the one action the user should take next. */
+  emphasized?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      aria-pressed={pressed}
-      title={label}
-      className={cn(
-        "flex h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded-md px-1.5 outline-none transition-colors duration-[var(--dur-fast)] focus-visible:ring-2 focus-visible:ring-ring",
-        pressed
-          ? "bg-brand-strong/15 text-brand-strong"
-          : "text-muted-foreground hover:bg-accent hover:text-foreground",
-      )}
-    >
-      {children}
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={onClick}
+          aria-label={label}
+          aria-pressed={pressed}
+          className={cn(
+            "flex h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded-md px-1.5 outline-none transition-colors duration-[var(--dur-fast)] focus-visible:ring-2 focus-visible:ring-ring",
+            emphasized
+              ? "gap-1 bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              : pressed
+                ? "bg-brand-strong/15 text-brand-strong"
+                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          )}
+        >
+          {children}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -139,7 +183,7 @@ function Onboarding({ onOpenSettings }: { onOpenSettings: () => void }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
       <div className="mx-auto flex max-w-sm flex-col gap-5">
-        <img src="/logo.png" alt="" className="size-11 rounded-xl" draggable={false} />
+        <MaurfLogo className="size-11 rounded-xl" />
         <div>
           <h2 className="text-[17px] font-semibold tracking-tight">Add an API key to start</h2>
           <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
@@ -190,6 +234,9 @@ function DisabledComposer() {
         placeholder="Add an API key in Settings to start prompting."
         className="w-full resize-none rounded-md border border-border bg-muted/50 px-3 py-2 text-[13px] text-muted-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed"
       />
+      <div className="mt-1.5 flex justify-end">
+        <ModelSelector />
+      </div>
     </div>
   );
 }

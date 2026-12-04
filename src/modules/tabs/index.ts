@@ -7,6 +7,7 @@ export {
   useTabs,
   nextActiveInSpace,
   canReplaceLastTab,
+  dormantShellTab,
   planCloseTabsToRight,
   planCloseOtherTabs,
   type CloseTabsPlan,

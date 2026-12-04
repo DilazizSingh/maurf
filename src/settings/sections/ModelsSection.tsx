@@ -4,7 +4,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -15,7 +14,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
   type CustomEndpoint,
@@ -45,6 +50,11 @@ import {
   setCustomEndpointKey,
   setKey,
 } from "@/modules/ai/lib/keyring";
+import {
+  listProviderModels,
+  type RemoteModel,
+  type RemoteProvider,
+} from "@/modules/ai/lib/providerModels";
 import { useChatStore } from "@/modules/ai/store/chatStore";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import {
@@ -62,6 +72,7 @@ import {
   setLmstudioModelId,
   setMlxBaseURL,
   setMlxModelId,
+  setNvidiaModelId,
   setOllamaBaseURL,
   setOllamaModelId,
   setOpenaiCompatibleBaseURL,
@@ -79,16 +90,18 @@ import {
   ArrowUpRight01Icon,
   Cancel01Icon,
   CheckmarkCircle02Icon,
-  ChevronDown,
   Mic01Icon,
+  Search01Icon,
+  Tick01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ProviderIcon } from "../components/ProviderIcon";
 import { ProviderKeyCard } from "../components/ProviderKeyCard";
+import { ProviderLogo } from "../components/ProviderLogo";
 import { SectionHeader } from "../components/SectionHeader";
 
 type KeysMap = Record<ProviderId, string | null>;
@@ -134,16 +147,6 @@ const LOCAL_META: Partial<Record<ProviderId, LocalMeta>> = {
     description: "Any OpenAI-compatible endpoint — vLLM, Z.AI, Fireworks, etc.",
     modelHint: null,
   },
-  openrouter: {
-    urlPlaceholder: "",
-    modelPlaceholder: "anthropic/claude-sonnet-5, openai/gpt-5.6, …",
-    description: "Any model on OpenRouter — type its full provider/model id.",
-    modelHint: (
-      <>
-        Browse ids at <span className="font-mono">openrouter.ai/models</span>.
-      </>
-    ),
-  },
 };
 
 function reportCredentialRemovalError(error: unknown): void {
@@ -156,10 +159,9 @@ function reportPartialRemovalError(error: unknown): void {
   });
 }
 
-/** Providers whose cards are always shown (cloud, key only). */
-function isCloudKeyProvider(id: ProviderId): boolean {
-  return !isLocalProvider(id) && id !== "openrouter" && id !== "openai-compatible";
-}
+/** Gateways whose model is picked from a live list once the key is saved. */
+const isRemoteProvider = (id: ProviderId): id is RemoteProvider =>
+  id === "openrouter" || id === "nvidia";
 
 /** First-run providers shown inline in the AI panel. */
 const ONBOARDING_PROVIDERS: readonly ProviderId[] = ["openai", "anthropic", "google"];
@@ -172,7 +174,8 @@ export function ModelsSection({
 } = {}) {
   const [keys, setKeys] = useState<KeysMap | null>(null);
   const [epKeys, setEpKeys] = useState<CustomEndpointKeys>({});
-  const [adding, setAdding] = useState<Set<ProviderId>>(new Set());
+  // The one expanded row: a provider id, or "ep:<endpoint id>".
+  const [open, setOpen] = useState<string | null>(null);
 
   const defaultModel = usePreferencesStore((s) => s.defaultModelId);
   const lmstudioBaseURL = usePreferencesStore((s) => s.lmstudioBaseURL);
@@ -187,7 +190,13 @@ export function ModelsSection({
     (s) => s.openaiCompatibleContextLimit,
   );
   const openrouterModelId = usePreferencesStore((s) => s.openrouterModelId);
+  const nvidiaModelId = usePreferencesStore((s) => s.nvidiaModelId);
   const customEndpoints = usePreferencesStore((s) => s.customEndpoints);
+
+  const remoteModel = (id: RemoteProvider) =>
+    id === "openrouter"
+      ? { value: openrouterModelId, set: setOpenrouterModelId }
+      : { value: nvidiaModelId, set: setNvidiaModelId };
 
   useEffect(() => {
     void getAllKeys().then(setKeys);
@@ -230,6 +239,7 @@ export function ModelsSection({
       contextLimit: 128_000,
     };
     await setCustomEndpoints([...customEndpoints, ep]);
+    setOpen(`ep:${ep.id}`);
   };
 
   const updateCustomEndpoint = async (
@@ -321,21 +331,14 @@ export function ModelsSection({
           contextLimit: compatContextLimit,
           setContextLimit: setOpenaiCompatibleContextLimit,
         };
-      case "openrouter":
-        return {
-          baseURL: "",
-          modelId: openrouterModelId,
-          setBaseURL: async () => {},
-          setModelId: setOpenrouterModelId,
-          noBaseURL: true,
-        };
       default:
         return null;
     }
   };
 
   const isConfigured = (id: ProviderId): boolean => {
-    if (id === "openrouter") return !!keys?.[id] && !!openrouterModelId.trim();
+    if (isRemoteProvider(id))
+      return !!keys?.[id] && !!remoteModel(id).value.trim();
     if (!isLocalProvider(id)) return !!keys?.[id];
     const cfg = localConfig(id);
     if (!cfg) return false;
@@ -366,21 +369,16 @@ export function ModelsSection({
   const configuredIds = new Set(
     PROVIDERS.filter((p) => isConfigured(p.id)).map((p) => p.id),
   );
-  const visibleIds = new Set<ProviderId>(configuredIds);
-  for (const id of adding) visibleIds.add(id);
-  for (const p of PROVIDERS) if (isCloudKeyProvider(p.id)) visibleIds.add(p.id);
-  const visibleProviders = PROVIDERS.filter(
-    (p) => p.id !== "openai-compatible" && visibleIds.has(p.id),
-  );
-  const addableProviders = PROVIDERS.filter(
-    (p) => p.id !== "openai-compatible" && !visibleIds.has(p.id),
+  const cloudProviders = PROVIDERS.filter((p) => !isLocalProvider(p.id));
+  const localProviders = PROVIDERS.filter(
+    (p) => isLocalProvider(p.id) && p.id !== "openai-compatible",
   );
 
   const removeProvider = async (id: ProviderId) => {
     await onClearKey(id);
     try {
-      if (id === "openrouter") {
-        await setOpenrouterModelId("");
+      if (isRemoteProvider(id)) {
+        await remoteModel(id).set("");
       } else if (isLocalProvider(id)) {
         const cfg = localConfig(id);
         if (cfg) {
@@ -388,19 +386,80 @@ export function ModelsSection({
           if (id === "openai-compatible") await cfg.setBaseURL("");
         }
       }
-      setAdding((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
     } catch (error) {
       reportPartialRemovalError(error);
     }
   };
 
-  const addProvider = (id: ProviderId) => {
-    setAdding((prev) => new Set(prev).add(id));
+  const toggle = (rowId: string) =>
+    setOpen((cur) => (cur === rowId ? null : rowId));
+
+  const rowStatus = (id: ProviderId): RowStatus =>
+    configuredIds.has(id)
+      ? "ready"
+      : isRemoteProvider(id) && keys[id]
+        ? "partial"
+        : "none";
+
+  const providerBody = (p: ProviderInfo) => {
+    if (isLocalProvider(p.id)) {
+      return (
+        <LocalProviderCard
+          provider={p}
+          configured={configuredIds.has(p.id)}
+          config={localConfig(p.id)!}
+          meta={LOCAL_META[p.id]!}
+          onRemove={() =>
+            removeProvider(p.id).catch(reportCredentialRemovalError)
+          }
+        />
+      );
+    }
+    const remoteId = isRemoteProvider(p.id) ? p.id : null;
+    return (
+      <>
+        <ProviderKeyCard
+          embedded
+          provider={p}
+          currentKey={keys[p.id]}
+          onSave={(v) => onSaveKey(p.id, v)}
+          onClear={() => onClearKey(p.id).catch(reportCredentialRemovalError)}
+          onRemove={
+            remoteId
+              ? () => removeProvider(p.id).catch(reportCredentialRemovalError)
+              : undefined
+          }
+        />
+        {remoteId && keys[remoteId] ? (
+          <RemoteModelPicker
+            provider={remoteId}
+            label={p.label}
+            active={open === remoteId}
+            value={remoteModel(remoteId).value}
+            onChange={remoteModel(remoteId).set}
+          />
+        ) : null}
+      </>
+    );
   };
+
+  const providerRow = (p: ProviderInfo) => (
+    <ProviderRow
+      key={p.id}
+      title={p.label}
+      subtitle={
+        isRemoteProvider(p.id)
+          ? remoteModel(p.id).value
+          : localConfig(p.id)?.modelId
+      }
+      logo={<ProviderLogo provider={p.id} />}
+      status={rowStatus(p.id)}
+      open={open === p.id}
+      onToggle={() => toggle(p.id)}
+    >
+      {providerBody(p)}
+    </ProviderRow>
+  );
 
   return (
     <div className="flex flex-col gap-7">
@@ -409,74 +468,41 @@ export function ModelsSection({
         description="Add your API key to unlock models and start prompting. Keys stay in your OS keychain and are used only by Maurf."
       />
 
-      <div className="flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <Label>Providers</Label>
-          <AddProviderMenu
-            providers={addableProviders}
-            onAdd={addProvider}
-            onAddCompat={addCustomEndpoint}
-          />
+      <div className="flex flex-col gap-2">
+        <Label>Cloud providers</Label>
+        <div className="flex flex-col gap-1.5">
+          {cloudProviders.map(providerRow)}
         </div>
+      </div>
 
-        {visibleProviders.length === 0 && customEndpoints.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border/60 bg-card/40 px-4 py-8 text-center">
-            <p className="text-[12px] text-muted-foreground">
-              No providers connected yet.
-            </p>
-            <p className="mt-0.5 text-[10.5px] text-muted-foreground/70">
-              Click "Add provider" to connect a cloud or local model source.
-            </p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {visibleProviders.map((p) =>
-              p.id === "openrouter" ? (
-                <LocalProviderCard
-                  key={p.id}
-                  provider={p}
-                  configured={configuredIds.has(p.id)}
-                  config={localConfig(p.id)!}
-                  meta={LOCAL_META[p.id]!}
-                  compatKey={keys[p.id]}
-                  onSaveKey={(v) => onSaveKey(p.id, v)}
-                  onClearKey={() =>
-                    onClearKey(p.id).catch(reportCredentialRemovalError)
-                  }
-                  onRemove={() =>
-                    removeProvider(p.id).catch(reportCredentialRemovalError)
-                  }
-                />
-              ) : isLocalProvider(p.id) ? (
-                <LocalProviderCard
-                  key={p.id}
-                  provider={p}
-                  configured={configuredIds.has(p.id)}
-                  config={localConfig(p.id)!}
-                  meta={LOCAL_META[p.id]!}
-                  onSaveKey={(v) => onSaveKey(p.id, v)}
-                  onClearKey={() =>
-                    onClearKey(p.id).catch(reportCredentialRemovalError)
-                  }
-                  onRemove={() =>
-                    removeProvider(p.id).catch(reportCredentialRemovalError)
-                  }
-                />
-              ) : (
-                <ProviderKeyCard
-                  key={p.id}
-                  provider={p}
-                  currentKey={keys[p.id]}
-                  onSave={(v) => onSaveKey(p.id, v)}
-                  onClear={() =>
-                    onClearKey(p.id).catch(reportCredentialRemovalError)
-                  }
-                />
-              ),
-            )}
-            {customEndpoints.map((ep) => (
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <Label>Local & custom</Label>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void addCustomEndpoint()}
+            className="h-7 gap-1.5 px-2.5 text-[11px]"
+          >
+            <HugeiconsIcon icon={Add01Icon} size={12} strokeWidth={2} />
+            Add endpoint
+          </Button>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          {localProviders.map(providerRow)}
+          {customEndpoints.map((ep) => (
+            <ProviderRow
+              key={ep.id}
+              title={ep.name || "OpenAI Compatible"}
+              subtitle={ep.modelId}
+              logo={<ProviderLogo provider="openai-compatible" />}
+              status={
+                ep.baseURL.trim() && ep.modelId.trim() ? "ready" : "none"
+              }
+              open={open === `ep:${ep.id}`}
+              onToggle={() => toggle(`ep:${ep.id}`)}
+            >
               <CustomEndpointCard
-                key={ep.id}
                 endpoint={ep}
                 endpointKey={epKeys[ep.id] ?? null}
                 onSaveKey={(v) => onSaveEndpointKey(ep.id, v)}
@@ -490,9 +516,9 @@ export function ModelsSection({
                   )
                 }
               />
-            ))}
-          </div>
-        )}
+            </ProviderRow>
+          ))}
+        </div>
       </div>
 
       <AvailableModels configuredIds={configuredIds} />
@@ -554,79 +580,277 @@ type LocalConfig = {
   setModelId: (v: string) => Promise<void>;
   contextLimit?: number;
   setContextLimit?: (v: number) => Promise<void>;
-  noBaseURL?: boolean;
 };
 
-function AddProviderMenu({
-  providers,
-  onAdd,
-  onAddCompat,
-}: {
-  providers: readonly ProviderInfo[];
-  onAdd: (id: ProviderId) => void;
-  onAddCompat: () => void;
-}) {
-  const cloud = providers.filter((p) => !isLocalProvider(p.id));
-  const local = providers.filter(
-    (p) => isLocalProvider(p.id) && p.id !== "openai-compatible",
-  );
+type RowStatus = "ready" | "partial" | "none";
 
+const ROW_STATUS: Record<RowStatus, { text: string; dot: string }> = {
+  ready: { text: "Configured", dot: "bg-success" },
+  partial: { text: "Key saved: pick a model", dot: "bg-warning" },
+  none: { text: "Not configured", dot: "border border-muted-foreground/60" },
+};
+
+/** One provider as a logo button that expands inline into its settings. Only
+ *  the parent decides which row is open, so one is open at a time. */
+function ProviderRow({
+  title,
+  subtitle,
+  logo,
+  status,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  logo: React.ReactNode;
+  status: RowStatus;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  const panelId = useId();
+  const s = ROW_STATUS[status];
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-7 gap-1.5 px-2.5 text-[11px]"
-        >
-          <HugeiconsIcon icon={Add01Icon} size={12} strokeWidth={2} />
-          Add provider
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-55 p-1">
-        {cloud.length > 0 ? (
-          <>
-            <DropdownMenuLabel className="px-2 text-[10px] tracking-wide text-muted-foreground uppercase">
-              Cloud
-            </DropdownMenuLabel>
-            {cloud.map((p) => (
-              <ProviderMenuItem key={p.id} provider={p} onAdd={onAdd} />
-            ))}
-          </>
-        ) : null}
-        <DropdownMenuLabel className="px-2 text-[10px] tracking-wide text-muted-foreground uppercase">
-          Local & custom
-        </DropdownMenuLabel>
-        {local.map((p) => (
-          <ProviderMenuItem key={p.id} provider={p} onAdd={onAdd} />
-        ))}
-        <DropdownMenuItem
-          onSelect={() => onAddCompat()}
-          className="flex items-center gap-2 text-[12px]"
-        >
-          <ProviderIcon provider="openai-compatible" size={13} />
-          <span>OpenAI Compatible</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <div
+      className={cn(
+        "rounded-lg border bg-card transition-colors duration-[var(--dur-fast)]",
+        open ? "border-border" : "border-border/60",
+      )}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={onToggle}
+        className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {logo}
+        <span className="shrink-0 text-[12.5px] font-medium">{title}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-muted-foreground">
+          {subtitle?.trim()}
+        </span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className={cn("size-2 shrink-0 rounded-full", s.dot)} />
+          </TooltipTrigger>
+          <TooltipContent side="left">{s.text}</TooltipContent>
+        </Tooltip>
+        <span className="sr-only">{`, ${s.text}`}</span>
+        <HugeiconsIcon
+          icon={ArrowDown01Icon}
+          size={12}
+          strokeWidth={2}
+          className={cn(
+            "shrink-0 text-muted-foreground transition-transform duration-[var(--dur-base)] ease-[var(--ease-premium)]",
+            open && "rotate-180",
+          )}
+        />
+      </button>
+      <section
+        id={panelId}
+        aria-label={`${title} settings`}
+        inert={!open}
+        className={cn(
+          "grid transition-[grid-template-rows] duration-[var(--dur-base)] ease-[var(--ease-premium)]",
+          open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="flex flex-col gap-3 border-t border-border/60 px-3 py-3">
+            {children}
+          </div>
+        </div>
+      </section>
+    </div>
   );
 }
 
-function ProviderMenuItem({
+/** Live model list for a gateway, with search (lists run to hundreds), a
+ *  Free filter where the provider has free models, and a custom id escape. */
+function RemoteModelPicker({
   provider,
-  onAdd,
+  label,
+  active,
+  value,
+  onChange,
 }: {
-  provider: ProviderInfo;
-  onAdd: (id: ProviderId) => void;
+  provider: RemoteProvider;
+  label: string;
+  /** Fetch only once the row is first opened, not on every settings visit. */
+  active: boolean;
+  value: string;
+  onChange: (id: string) => Promise<void>;
 }) {
+  const searchId = useId();
+  const [list, setList] = useState<{
+    models: readonly RemoteModel[];
+    live: boolean;
+  } | null>(null);
+  const [query, setQuery] = useState("");
+  const [freeOnly, setFreeOnly] = useState(false);
+
+  // Retry clears the list, which runs this again; live lists come from cache.
+  useEffect(() => {
+    if (!active || list) return;
+    let alive = true;
+    void listProviderModels(provider).then((r) => {
+      if (alive) setList(r);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [active, provider, list]);
+  const loading = active && !list;
+
+  const q = query.trim().toLowerCase();
+  const all = list?.models ?? [];
+  const hasFree = all.some((m) => m.free);
+  const matches = all.filter(
+    (m) =>
+      (!freeOnly || m.free) &&
+      (!q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)),
+  );
+  // Rendering hundreds of rows is slow to scan and to tab through.
+  const shown = matches.slice(0, 60);
+  const custom = query.trim();
+  const canUseCustom = !!custom && !all.some((m) => m.id === custom);
+
+  const pick = (id: string) => {
+    void onChange(id).catch((e) =>
+      toast.error("Could not save the model", { description: String(e) }),
+    );
+  };
+
   return (
-    <DropdownMenuItem
-      onSelect={() => onAdd(provider.id)}
-      className="flex items-center gap-2 text-[12px]"
-    >
-      <ProviderIcon provider={provider.id} size={13} />
-      <span>{provider.label}</span>
-    </DropdownMenuItem>
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[11px] font-medium text-muted-foreground">
+          Default model
+        </span>
+        <span className="min-w-0 truncate font-mono text-[11px]">
+          {value.trim() || (
+            <span className="font-sans text-warning">None selected</span>
+          )}
+        </span>
+      </div>
+
+      <div className="flex gap-1.5">
+        <div className="relative min-w-0 flex-1">
+          <label htmlFor={searchId} className="sr-only">
+            {`Search ${label} models`}
+          </label>
+          <HugeiconsIcon
+            icon={Search01Icon}
+            size={13}
+            strokeWidth={1.75}
+            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            id={searchId}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search models or paste a model id"
+            spellCheck={false}
+            autoComplete="off"
+            className="h-8 pl-8 text-[12px]"
+          />
+        </div>
+        {hasFree ? (
+          <Button
+            size="sm"
+            variant={freeOnly ? "secondary" : "outline"}
+            aria-pressed={freeOnly}
+            onClick={() => setFreeOnly((v) => !v)}
+            className="h-8 px-2.5 text-[11.5px]"
+          >
+            Free
+          </Button>
+        ) : null}
+      </div>
+
+      <p aria-live="polite" className="text-[11px] text-muted-foreground">
+        {loading ? (
+          <span className="inline-flex items-center gap-1.5">
+            <Spinner className="size-3" /> Loading models…
+          </span>
+        ) : !list ? null : !list.live ? (
+          <span className="text-warning">
+            Couldn't load {label}'s live list, so this is a short default list.{" "}
+            <button
+              type="button"
+              onClick={() => setList(null)}
+              className="rounded underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Retry
+            </button>
+          </span>
+        ) : matches.length > shown.length ? (
+          `Showing ${shown.length} of ${matches.length}. Search to narrow the list.`
+        ) : (
+          `${matches.length} model${matches.length === 1 ? "" : "s"}`
+        )}
+      </p>
+
+      {canUseCustom ? (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => pick(custom)}
+          className="h-8 justify-start gap-1.5 truncate px-2.5 font-normal text-[11.5px]"
+        >
+          Use <span className="truncate font-mono">{custom}</span>
+        </Button>
+      ) : null}
+
+      {shown.length > 0 ? (
+        <ul
+          aria-label={`${label} models`}
+          className="flex max-h-60 flex-col overflow-y-auto overscroll-contain rounded-md border border-border/60 p-1"
+        >
+          {shown.map((m) => {
+            const selected = m.id === value;
+            return (
+              <li key={m.id}>
+                <button
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => pick(m.id)}
+                  className={cn(
+                    "flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+                    selected && "bg-accent",
+                  )}
+                >
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-[12px]">{m.name}</span>
+                    {m.name !== m.id ? (
+                      <span className="truncate font-mono text-[10.5px] text-muted-foreground">
+                        {m.id}
+                      </span>
+                    ) : null}
+                  </span>
+                  {m.free ? (
+                    <span className="shrink-0 rounded-full bg-success/12 px-1.5 text-[10.5px] font-medium text-success">
+                      Free
+                    </span>
+                  ) : null}
+                  {selected ? (
+                    <HugeiconsIcon
+                      icon={Tick01Icon}
+                      size={13}
+                      strokeWidth={2}
+                      className="shrink-0"
+                    />
+                  ) : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : list && !loading && !canUseCustom ? (
+        <p className="text-[11px] text-muted-foreground">No models match.</p>
+      ) : null}
+    </div>
   );
 }
 
@@ -921,23 +1145,18 @@ function AutocompleteRow({
   );
 }
 
+/** A local server's settings, shown inside its ProviderRow. */
 function LocalProviderCard({
   provider,
   configured,
   config,
   meta,
-  compatKey,
-  onSaveKey,
-  onClearKey,
   onRemove,
 }: {
   provider: ProviderInfo;
   configured: boolean;
   config: LocalConfig;
   meta: LocalMeta;
-  compatKey?: string | null;
-  onSaveKey: (v: string) => Promise<void>;
-  onClearKey: () => Promise<void>;
   onRemove: () => void;
 }) {
   const {
@@ -947,12 +1166,10 @@ function LocalProviderCard({
     setModelId,
     contextLimit,
     setContextLimit,
-    noBaseURL,
   } = config;
   const [urlDraft, setUrlDraft] = useState(baseURL);
   const [modelDraft, setModelDraft] = useState(modelId);
   const [contextDraft, setContextDraft] = useState(String(contextLimit ?? ""));
-  const [keyDraft, setKeyDraft] = useState("");
   const [testStatus, setTestStatus] = useState<
     "idle" | "testing" | "ok" | "fail"
   >("idle");
@@ -960,9 +1177,6 @@ function LocalProviderCard({
   useEffect(() => setUrlDraft(baseURL), [baseURL]);
   useEffect(() => setModelDraft(modelId), [modelId]);
   useEffect(() => setContextDraft(String(contextLimit ?? "")), [contextLimit]);
-
-  const supportsKey =
-    provider.id === "openai-compatible" || provider.id === "openrouter";
 
   const test = async () => {
     setTestStatus("testing");
@@ -975,14 +1189,12 @@ function LocalProviderCard({
   };
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-card/60 px-3 py-2.5">
+    <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <ProviderIcon provider={provider.id} size={15} />
-        <span className="text-[12.5px] font-medium">{provider.label}</span>
         {configured ? (
           <Badge
             variant="outline"
-            className="ml-1 h-4 gap-1 border-border/60 bg-muted/40 px-1.5 text-[10px] font-normal text-muted-foreground"
+            className="h-4 gap-1 border-border/60 bg-muted/40 px-1.5 text-[10px] font-normal text-muted-foreground"
           >
             <HugeiconsIcon
               icon={CheckmarkCircle02Icon}
@@ -1009,6 +1221,7 @@ function LocalProviderCard({
           variant="ghost"
           onClick={onRemove}
           title="Remove provider"
+          aria-label={`Remove ${provider.label}`}
           className="size-7 text-muted-foreground hover:text-destructive"
         >
           <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.75} />
@@ -1020,32 +1233,30 @@ function LocalProviderCard({
       </span>
 
       <div className="mt-0.5 flex flex-col gap-2.5">
-        {noBaseURL ? null : (
-          <FieldRow label="Base URL">
-            <div className="flex flex-1 gap-1.5">
-              <Input
-                value={urlDraft}
-                onChange={(e) => setUrlDraft(e.target.value)}
-                onBlur={() => {
-                  const v = urlDraft.trim();
-                  if (v !== baseURL) void setBaseURL(v);
-                }}
-                placeholder={meta.urlPlaceholder}
-                spellCheck={false}
-                className="h-8 flex-1 font-mono text-[11.5px]"
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void test()}
-                disabled={!urlDraft.trim()}
-                className="h-8 px-3 text-[11px]"
-              >
-                Test
-              </Button>
-            </div>
-          </FieldRow>
-        )}
+        <FieldRow label="Base URL">
+          <div className="flex flex-1 gap-1.5">
+            <Input
+              value={urlDraft}
+              onChange={(e) => setUrlDraft(e.target.value)}
+              onBlur={() => {
+                const v = urlDraft.trim();
+                if (v !== baseURL) void setBaseURL(v);
+              }}
+              placeholder={meta.urlPlaceholder}
+              spellCheck={false}
+              className="h-8 flex-1 font-mono text-[11.5px]"
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void test()}
+              disabled={!urlDraft.trim()}
+              className="h-8 px-3 text-[11px]"
+            >
+              Test
+            </Button>
+          </div>
+        </FieldRow>
 
         <FieldRow label="Model ID">
           <Input
@@ -1083,55 +1294,6 @@ function LocalProviderCard({
           </FieldRow>
         ) : null}
 
-        {supportsKey ? (
-          <FieldRow label="API key">
-            {compatKey ? (
-              <div className="flex flex-1 items-center gap-1.5">
-                <code className="flex-1 truncate rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground">
-                  {`${compatKey.slice(0, 4)}${"•".repeat(8)}${compatKey.slice(-4)}`}
-                </code>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  onClick={() => void onClearKey()}
-                  title="Remove key"
-                  className="size-7 text-muted-foreground hover:text-destructive"
-                >
-                  <HugeiconsIcon
-                    icon={Cancel01Icon}
-                    size={12}
-                    strokeWidth={1.75}
-                  />
-                </Button>
-              </div>
-            ) : (
-              <div className="flex flex-1 gap-1.5">
-                <Input
-                  type="password"
-                  value={keyDraft}
-                  onChange={(e) => setKeyDraft(e.target.value)}
-                  placeholder="Optional — leave empty for unauthenticated endpoints"
-                  spellCheck={false}
-                  className="h-8 flex-1 font-mono text-[11.5px]"
-                />
-                <Button
-                  size="sm"
-                  onClick={async () => {
-                    const v = keyDraft.trim();
-                    if (!v) return;
-                    await onSaveKey(v);
-                    setKeyDraft("");
-                  }}
-                  disabled={!keyDraft.trim()}
-                  className="h-8 px-3 text-[11px]"
-                >
-                  Save
-                </Button>
-              </div>
-            )}
-          </FieldRow>
-        ) : null}
-
         <StatusLine status={testStatus} />
 
         {!modelId.trim() && meta.modelHint ? (
@@ -1159,7 +1321,6 @@ function CustomEndpointCard({
   onUpdate: (patch: Partial<CustomEndpoint>) => Promise<void>;
   onRemove: () => void;
 }) {
-  const [expanded, setExpanded] = useState(!endpoint.baseURL.trim());
   const [nameDraft, setNameDraft] = useState(endpoint.name);
   const [urlDraft, setUrlDraft] = useState(endpoint.baseURL);
   const [modelDraft, setModelDraft] = useState(endpoint.modelId);
@@ -1192,34 +1353,12 @@ function CustomEndpointCard({
   };
 
   return (
-    <div className="flex flex-col rounded-lg border border-border/60 bg-card/60">
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        className="flex items-center gap-2 px-3 py-2 text-left"
-      >
-        <HugeiconsIcon
-          icon={ChevronDown}
-          size={12}
-          strokeWidth={2}
-          className={cn(
-            "shrink-0 text-muted-foreground/60 transition-transform",
-            !expanded && "-rotate-90",
-          )}
-        />
-        <ProviderIcon provider="openai-compatible" size={15} />
-        <span className="text-[12.5px] font-medium truncate">
-          {endpoint.name || "OpenAI Compatible"}
-        </span>
-        {endpoint.modelId.trim() && (
-          <span className="text-[10.5px] text-muted-foreground truncate font-mono">
-            {endpoint.modelId}
-          </span>
-        )}
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-center gap-2">
         {configured ? (
           <Badge
             variant="outline"
-            className="ml-1 h-4 gap-1 border-border/60 bg-muted/40 px-1.5 text-[10px] font-normal text-muted-foreground"
+            className="h-4 gap-1 border-border/60 bg-muted/40 px-1.5 text-[10px] font-normal text-muted-foreground"
           >
             <HugeiconsIcon
               icon={CheckmarkCircle02Icon}
@@ -1232,143 +1371,137 @@ function CustomEndpointCard({
         <Button
           size="icon"
           variant="ghost"
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemove();
-          }}
+          onClick={onRemove}
           title="Remove endpoint"
+          aria-label={`Remove ${endpoint.name || "endpoint"}`}
           className="ml-auto size-7 text-muted-foreground hover:text-destructive"
         >
           <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.75} />
         </Button>
-      </button>
+      </div>
 
-      {expanded && (
-        <div className="flex flex-col gap-2.5 border-t border-border/40 px-3 py-2.5">
-          <FieldRow label="Name">
-            <Input
-              value={nameDraft}
-              onChange={(e) => setNameDraft(e.target.value)}
-              onBlur={() => {
-                const v = nameDraft.trim();
-                if (v !== endpoint.name) void onUpdate({ name: v });
-              }}
-              placeholder="My endpoint"
-              spellCheck={false}
-              className="h-8 flex-1 text-[11.5px]"
-            />
-          </FieldRow>
+      <FieldRow label="Name">
+        <Input
+          value={nameDraft}
+          onChange={(e) => setNameDraft(e.target.value)}
+          onBlur={() => {
+            const v = nameDraft.trim();
+            if (v !== endpoint.name) void onUpdate({ name: v });
+          }}
+          placeholder="My endpoint"
+          spellCheck={false}
+          className="h-8 flex-1 text-[11.5px]"
+        />
+      </FieldRow>
 
-          <FieldRow label="Base URL">
-            <div className="flex flex-1 gap-1.5">
-              <Input
-                value={urlDraft}
-                onChange={(e) => setUrlDraft(e.target.value)}
-                onBlur={() => {
-                  const v = urlDraft.trim();
-                  if (v !== endpoint.baseURL) void onUpdate({ baseURL: v });
-                }}
-                placeholder="https://api.example.com/v1"
-                spellCheck={false}
-                className="h-8 flex-1 font-mono text-[11.5px]"
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void test()}
-                disabled={!urlDraft.trim()}
-                className="h-8 px-3 text-[11px]"
-              >
-                Test
-              </Button>
-            </div>
-          </FieldRow>
-
-          <FieldRow label="Model ID">
-            <Input
-              value={modelDraft}
-              onChange={(e) => setModelDraft(e.target.value)}
-              onBlur={() => {
-                const v = modelDraft.trim();
-                if (v !== endpoint.modelId) void onUpdate({ modelId: v });
-              }}
-              placeholder="gpt-4o, qwen3-max, glm-4.6, …"
-              spellCheck={false}
-              className="h-8 font-mono text-[11.5px]"
-            />
-          </FieldRow>
-
-          <FieldRow label="Context">
-            <div className="flex flex-1 items-center gap-1.5">
-              <Input
-                value={contextDraft}
-                onChange={(e) => setContextDraft(e.target.value)}
-                onBlur={() => {
-                  const v = parseInt(contextDraft);
-                  if (Number.isFinite(v) && v >= 1000)
-                    void onUpdate({ contextLimit: v });
-                  else setContextDraft(String(endpoint.contextLimit ?? ""));
-                }}
-                placeholder="128000"
-                spellCheck={false}
-                className="h-8 w-28 font-mono text-[11.5px]"
-              />
-              <span className="text-[10.5px] text-muted-foreground">
-                tokens
-              </span>
-            </div>
-          </FieldRow>
-
-          <FieldRow label="API key">
-            {endpointKey ? (
-              <div className="flex flex-1 items-center gap-1.5">
-                <code className="flex-1 truncate rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground">
-                  {`${endpointKey.slice(0, 4)}${"•".repeat(8)}${endpointKey.slice(-4)}`}
-                </code>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  onClick={() => void onClearKey()}
-                  title="Remove key"
-                  className="size-7 text-muted-foreground hover:text-destructive"
-                >
-                  <HugeiconsIcon
-                    icon={Cancel01Icon}
-                    size={12}
-                    strokeWidth={1.75}
-                  />
-                </Button>
-              </div>
-            ) : (
-              <div className="flex flex-1 gap-1.5">
-                <Input
-                  type="password"
-                  value={keyDraft}
-                  onChange={(e) => setKeyDraft(e.target.value)}
-                  placeholder="Optional — leave empty for unauthenticated endpoints"
-                  spellCheck={false}
-                  className="h-8 flex-1 font-mono text-[11.5px]"
-                />
-                <Button
-                  size="sm"
-                  onClick={async () => {
-                    const v = keyDraft.trim();
-                    if (!v) return;
-                    await onSaveKey(v);
-                    setKeyDraft("");
-                  }}
-                  disabled={!keyDraft.trim()}
-                  className="h-8 px-3 text-[11px]"
-                >
-                  Save
-                </Button>
-              </div>
-            )}
-          </FieldRow>
-
-          <StatusLine status={testStatus} />
+      <FieldRow label="Base URL">
+        <div className="flex flex-1 gap-1.5">
+          <Input
+            value={urlDraft}
+            onChange={(e) => setUrlDraft(e.target.value)}
+            onBlur={() => {
+              const v = urlDraft.trim();
+              if (v !== endpoint.baseURL) void onUpdate({ baseURL: v });
+            }}
+            placeholder="https://api.example.com/v1"
+            spellCheck={false}
+            className="h-8 flex-1 font-mono text-[11.5px]"
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void test()}
+            disabled={!urlDraft.trim()}
+            className="h-8 px-3 text-[11px]"
+          >
+            Test
+          </Button>
         </div>
-      )}
+      </FieldRow>
+
+      <FieldRow label="Model ID">
+        <Input
+          value={modelDraft}
+          onChange={(e) => setModelDraft(e.target.value)}
+          onBlur={() => {
+            const v = modelDraft.trim();
+            if (v !== endpoint.modelId) void onUpdate({ modelId: v });
+          }}
+          placeholder="gpt-4o, qwen3-max, glm-4.6, …"
+          spellCheck={false}
+          className="h-8 font-mono text-[11.5px]"
+        />
+      </FieldRow>
+
+      <FieldRow label="Context">
+        <div className="flex flex-1 items-center gap-1.5">
+          <Input
+            value={contextDraft}
+            onChange={(e) => setContextDraft(e.target.value)}
+            onBlur={() => {
+              const v = parseInt(contextDraft);
+              if (Number.isFinite(v) && v >= 1000)
+                void onUpdate({ contextLimit: v });
+              else setContextDraft(String(endpoint.contextLimit ?? ""));
+            }}
+            placeholder="128000"
+            spellCheck={false}
+            className="h-8 w-28 font-mono text-[11.5px]"
+          />
+          <span className="text-[10.5px] text-muted-foreground">
+            tokens
+          </span>
+        </div>
+      </FieldRow>
+
+      <FieldRow label="API key">
+        {endpointKey ? (
+          <div className="flex flex-1 items-center gap-1.5">
+            <code className="flex-1 truncate rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground">
+              {`${endpointKey.slice(0, 4)}${"•".repeat(8)}${endpointKey.slice(-4)}`}
+            </code>
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={() => void onClearKey()}
+              title="Remove key"
+              className="size-7 text-muted-foreground hover:text-destructive"
+            >
+              <HugeiconsIcon
+                icon={Cancel01Icon}
+                size={12}
+                strokeWidth={1.75}
+              />
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-1 gap-1.5">
+            <Input
+              type="password"
+              value={keyDraft}
+              onChange={(e) => setKeyDraft(e.target.value)}
+              placeholder="Optional — leave empty for unauthenticated endpoints"
+              spellCheck={false}
+              className="h-8 flex-1 font-mono text-[11.5px]"
+            />
+            <Button
+              size="sm"
+              onClick={async () => {
+                const v = keyDraft.trim();
+                if (!v) return;
+                await onSaveKey(v);
+                setKeyDraft("");
+              }}
+              disabled={!keyDraft.trim()}
+              className="h-8 px-3 text-[11px]"
+            >
+              Save
+            </Button>
+          </div>
+        )}
+      </FieldRow>
+
+      <StatusLine status={testStatus} />
     </div>
   );
 }

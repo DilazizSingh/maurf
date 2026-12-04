@@ -206,12 +206,19 @@ function UnifiedDiffPreview({
   const setA = new Set(a);
   const setB = new Set(b);
 
-  const lines: Array<{ kind: "add" | "del" | "ctx"; text: string }> = [];
+  const lines: DiffLine[] = [];
   // First pass: removed (in a, not in b).
   for (const l of a) if (!setB.has(l)) lines.push({ kind: "del", text: l });
   // Then: added (in b, not in a).
   for (const l of b) if (!setA.has(l)) lines.push({ kind: "add", text: l });
 
+  return <DiffLines lines={lines} />;
+}
+
+export type DiffLine = { kind: "add" | "del"; text: string };
+
+/** Red/green line list, capped at 80 rows. Shared with the chat's edit rows. */
+export function DiffLines({ lines }: { lines: DiffLine[] }) {
   if (lines.length === 0) {
     return (
       <div className="text-[11px] italic text-muted-foreground">

@@ -39,6 +39,7 @@ import { SLASH_COMMANDS, MAURF_CMD_RE } from "../lib/slashCommands";
 import { Spinner } from "@/components/ui/spinner";
 import { useChatStore } from "../store/chatStore";
 import { sendMessage } from "../store/chatRuntime";
+import { usePlanStore } from "../store/planStore";
 import type {
   ChatStatus,
   DynamicToolUIPart,
@@ -48,6 +49,12 @@ import type {
 } from "ai";
 import { memo, useCallback, useMemo } from "react";
 import { AiToolApproval } from "./AiToolApproval";
+import {
+  ACTION_FRAME,
+  PromptActions,
+  PromptEditor,
+  ResponseActions,
+} from "./MessageActions";
 import { estimateMessageHeight } from "./messageHeightEstimate";
 
 function CommandSnippet({ name }: { name: string }) {
@@ -205,9 +212,33 @@ export function AiChatView({
   const patchAgentMeta = useChatStore((s) => s.patchAgentMeta);
   const showContinue =
     !isBusy && hitStepCap && lastMessage?.role === "assistant";
+  const planMode = usePlanStore((s) => s.mode === "plan");
+  const awaiting = useChatStore(
+    (s) => s.agentMeta.status === "awaiting-approval",
+  );
+  const showPlanApprove =
+    planMode &&
+    !isBusy &&
+    !awaiting &&
+    !error &&
+    lastMessage?.role === "assistant";
+  const editingId = useChatStore((s) => s.editingMessageId);
+  let lastPromptId: string | null = null;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === "user") {
+      lastPromptId = messages[i].id;
+      break;
+    }
+  }
 
   const onApproval = useCallback(
-    (id: string, approved: boolean) => addToolApprovalResponse({ id, approved }),
+    (id: string, approved: boolean) =>
+      addToolApprovalResponse({
+        id,
+        approved,
+        // The model sees this and carries on another way instead of failing.
+        ...(approved ? {} : { reason: REJECTED_REASON }),
+      }),
     [addToolApprovalResponse],
   );
 
@@ -234,6 +265,9 @@ export function AiChatView({
             onApproval={onApproval}
             streaming={m.id === streamingMessageId}
             deferOffscreen={i < messages.length - LIVE_TAIL_MESSAGES}
+            busy={isBusy}
+            editing={m.id === editingId}
+            lastPrompt={m.id === lastPromptId}
           />
         ))}
         {compactionNotice && (
@@ -255,6 +289,14 @@ export function AiChatView({
               void sendMessage(
                 "Continue from where you stopped. Don't recap — just keep going.",
               );
+            }}
+          />
+        )}
+        {showPlanApprove && (
+          <PlanApproveRow
+            onApprove={() => {
+              usePlanStore.getState().setMode("agent");
+              void sendMessage(PLAN_APPROVED_PROMPT);
             }}
           />
         )}
@@ -304,6 +346,33 @@ const CompactionNotice = memo(function CompactionNotice({
   );
 });
 
+const REJECTED_REASON =
+  "The user rejected this action. Do not retry it. Continue the task another way if one exists, otherwise explain what is blocked and ask the user.";
+
+const PLAN_APPROVED_PROMPT =
+  "I approve the plan above. Implement it now: follow the steps in order, keep a todo list of them, and finish with the verification steps.";
+
+const PlanApproveRow = memo(function PlanApproveRow({
+  onApprove,
+}: {
+  onApprove: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2 rounded-md border border-border/50 bg-card/60 px-2.5 py-1.5 text-[11px]">
+      <span className="flex-1 text-muted-foreground">
+        Happy with the plan? Reply to revise it, or run it.
+      </span>
+      <button
+        type="button"
+        onClick={onApprove}
+        className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        Approve and run in Agent mode
+      </button>
+    </div>
+  );
+});
+
 const ContinueRow = memo(function ContinueRow({
   onContinue,
 }: {
@@ -338,19 +407,22 @@ const RenderedMessage = memo(function RenderedMessage({
   onApproval,
   streaming,
   deferOffscreen,
+  busy,
+  editing,
+  lastPrompt,
 }: {
   message: UIMessage;
   onApproval: (id: string, approved: boolean) => void;
   streaming: boolean;
   deferOffscreen: boolean;
+  /** The agent is running (actions that change the conversation wait). */
+  busy: boolean;
+  editing: boolean;
+  lastPrompt: boolean;
 }) {
-  const deferProps = deferOffscreen
-    ? {
-        className: "maurf-chat-item",
-        style: {
-          containIntrinsicSize: `auto ${estimateMessageHeight(message)}px`,
-        },
-      }
+  const frameClass = cn(ACTION_FRAME, deferOffscreen && "maurf-chat-item");
+  const frameStyle = deferOffscreen
+    ? { containIntrinsicSize: `auto ${estimateMessageHeight(message)}px` }
     : undefined;
   // Index of the trailing text part — only that one is "live" mid-stream.
   // Earlier text parts (separated by tool calls) are already finalized.
@@ -378,8 +450,21 @@ const RenderedMessage = memo(function RenderedMessage({
     const withoutCmd = cmdMatch ? rawText.slice(cmdMatch[0].length) : rawText;
     const stripped = stripUserContextBlocks(withoutCmd);
 
+    if (editing) {
+      return (
+        <Message from="user" className={cn(frameClass, "max-w-full")} style={frameStyle}>
+          <PromptEditor
+            message={message}
+            rawText={rawText}
+            visibleText={stripped.text}
+            busy={busy}
+          />
+        </Message>
+      );
+    }
+
     return (
-      <Message from="user" {...deferProps}>
+      <Message from="user" className={frameClass} style={frameStyle}>
         <MessageContent>
           {commandName ? <CommandSnippet name={commandName} /> : null}
           {stripped.chips.length > 0 ? (
@@ -391,12 +476,18 @@ const RenderedMessage = memo(function RenderedMessage({
             </p>
           ) : null}
         </MessageContent>
+        <PromptActions
+          message={message}
+          copyText={stripped.text || rawText}
+          busy={busy}
+          lastPrompt={lastPrompt}
+        />
       </Message>
     );
   }
 
   return (
-    <Message from={message.role} {...deferProps}>
+    <Message from={message.role} className={frameClass} style={frameStyle}>
       <MessageContent>
         <div className="flex flex-col gap-3">
           {groups.map((g) => {
@@ -430,6 +521,7 @@ const RenderedMessage = memo(function RenderedMessage({
           })}
         </div>
       </MessageContent>
+      <ResponseActions message={message} streaming={streaming} busy={busy} />
     </Message>
   );
 });
@@ -699,6 +791,7 @@ const RenderedTool = memo(function RenderedTool({
     <Tool
       toolName={toolName}
       state={part.state}
+      toolCallId={part.toolCallId}
       input={part.input}
       output={"output" in part ? part.output : undefined}
       errorText={"errorText" in part ? part.errorText : undefined}

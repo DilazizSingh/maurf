@@ -12,6 +12,11 @@ use std::time::Duration;
 
 use shared_child::SharedChild;
 
+/// Sees every output chunk (stdout and stderr) as the reader threads get it.
+pub type Tap = Arc<dyn Fn(&[u8]) + Send + Sync>;
+/// Kills a running child; for `run_tree`, everything it started too.
+pub type Killer = Arc<dyn Fn() + Send + Sync>;
+
 const READER_STACK: usize = 128 * 1024;
 const READ_CHUNK: usize = 16 * 1024;
 /// How long output may keep arriving after a child exited normally. A
@@ -52,12 +57,21 @@ struct Reader {
 
 /// Keeps reading past the cap so the child never blocks on a full pipe, unless
 /// `on_cap` is given, which is called once when the cap is first exceeded.
-fn drain<R: Read>(mut reader: R, cap: usize, shared: &Mutex<Drained>, on_cap: Option<&dyn Fn()>) {
+fn drain<R: Read>(
+    mut reader: R,
+    cap: usize,
+    shared: &Mutex<Drained>,
+    on_cap: Option<&dyn Fn()>,
+    tap: Option<&Tap>,
+) {
     let mut buf = [0u8; READ_CHUNK];
     loop {
         match reader.read(&mut buf) {
             Ok(0) | Err(_) => break,
             Ok(n) => {
+                if let Some(tap) = tap {
+                    tap(&buf[..n]);
+                }
                 let mut out = shared.lock().unwrap_or_else(|e| e.into_inner());
                 let take = cap.saturating_sub(out.bytes.len()).min(n);
                 out.bytes.extend_from_slice(&buf[..take]);
@@ -79,6 +93,7 @@ fn spawn_reader<R: Read + Send + 'static>(
     reader: R,
     cap: usize,
     on_cap: Option<Arc<SharedChild>>,
+    tap: Option<Tap>,
 ) -> io::Result<Reader> {
     let shared = Arc::new(Mutex::new(Drained::default()));
     let (tx, done) = mpsc::channel();
@@ -92,7 +107,13 @@ fn spawn_reader<R: Read + Send + 'static>(
                     let _ = child.kill();
                 }
             });
-            drain(reader, cap, &writer, stop.as_ref().map(|f| f as &dyn Fn()));
+            drain(
+                reader,
+                cap,
+                &writer,
+                stop.as_ref().map(|f| f as &dyn Fn()),
+                tap.as_ref(),
+            );
             let _ = tx.send(());
         })?;
     Ok(Reader { shared, done })
@@ -135,9 +156,73 @@ pub fn run_with_input(
     limits: Limits,
     input: Option<Vec<u8>>,
 ) -> io::Result<Captured> {
+    run_inner(cmd, timeout, limits, input, None, |_| {})
+}
+
+/// Like `run`, but streams output to `tap` as it arrives and owns the child's
+/// whole process tree (process group on Unix, job object on Windows). The tree
+/// is killed on timeout, when the `Killer` handed to `on_spawn` fires, and once
+/// the child exits, so a foreground run never leaves orphans behind.
+pub fn run_tree(
+    cmd: &mut Command,
+    timeout: Duration,
+    limits: Limits,
+    tap: Tap,
+    on_spawn: impl FnOnce(Killer),
+) -> io::Result<Captured> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    run_inner(cmd, timeout, limits, None, Some(tap), on_spawn)
+}
+
+pub(crate) fn tree_killer(child: &Arc<SharedChild>) -> Killer {
+    let child = child.clone();
+    #[cfg(windows)]
+    {
+        let job = Mutex::new(super::job::ProcessJob::create_for(child.id()).ok());
+        Arc::new(move || {
+            // Closing a KILL_ON_JOB_CLOSE job kills every process in it.
+            drop(job.lock().unwrap_or_else(|e| e.into_inner()).take());
+            let _ = child.kill();
+        })
+    }
+    #[cfg(unix)]
+    {
+        let pgid = child.id() as libc::pid_t;
+        Arc::new(move || {
+            // SAFETY: plain syscall; the group was created by `process_group(0)`.
+            unsafe { libc::killpg(pgid, libc::SIGKILL) };
+            let _ = child.kill();
+        })
+    }
+}
+
+fn run_inner(
+    cmd: &mut Command,
+    timeout: Duration,
+    limits: Limits,
+    input: Option<Vec<u8>>,
+    tap: Option<Tap>,
+    on_spawn: impl FnOnce(Killer),
+) -> io::Result<Captured> {
     let child = Arc::new(SharedChild::spawn(cmd)?);
+    // Only a tapped (`run_tree`) run owns the tree; git and friends keep
+    // killing just their direct child.
+    let owns_tree = tap.is_some();
+    let kill: Killer = if owns_tree {
+        tree_killer(&child)
+    } else {
+        let child = child.clone();
+        Arc::new(move || {
+            let _ = child.kill();
+        })
+    };
+    on_spawn(kill.clone());
     let fail = |error: io::Error| {
-        let _ = child.kill();
+        kill();
         let _ = child.wait();
         error
     };
@@ -152,9 +237,11 @@ pub fn run_with_input(
         stdout,
         limits.stdout,
         limits.stop_on_stdout_cap.then(|| child.clone()),
+        tap.clone(),
     )
     .map_err(fail)?;
-    let stderr_reader = spawn_reader("maurf-cap-err", stderr, limits.stderr, None).map_err(fail)?;
+    let stderr_reader =
+        spawn_reader("maurf-cap-err", stderr, limits.stderr, None, tap).map_err(fail)?;
     if let Some(input) = input {
         feed_stdin(&child, input).map_err(fail)?;
     }
@@ -162,11 +249,15 @@ pub fn run_with_input(
     let (exit_code, timed_out) = match child.wait_timeout(timeout)? {
         Some(status) => (status.code(), false),
         None => {
-            let _ = child.kill();
+            kill();
             let _ = child.wait();
             (None, true)
         }
     };
+    if owns_tree {
+        // Whatever the child left running in the background goes with it.
+        kill();
+    }
 
     let grace = if timed_out {
         KILLED_DRAIN_GRACE
@@ -326,5 +417,70 @@ mod tests {
         let mut cmd = Command::new("/definitely/not/a/binary");
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         assert!(run(&mut cmd, Duration::from_secs(1), LIMITS).is_err());
+    }
+}
+
+#[cfg(test)]
+mod tree_tests {
+    use super::*;
+    use std::process::Stdio;
+    use std::time::Instant;
+
+    const LIMITS: Limits = Limits {
+        stdout: 1024,
+        stderr: 1024,
+        stop_on_stdout_cap: false,
+    };
+
+    /// Prints "hi", then starts a grandchild that writes `marker` after ~2s.
+    fn shell_with_grandchild(marker: &std::path::Path) -> Command {
+        let marker = marker.display();
+        #[cfg(unix)]
+        let mut cmd = {
+            let mut c = Command::new("/bin/sh");
+            c.arg("-c")
+                .arg(format!("echo hi; (sleep 2; echo x > '{marker}') & sleep 30"));
+            c
+        };
+        #[cfg(windows)]
+        let mut cmd = {
+            let mut c = Command::new("cmd.exe");
+            c.arg("/C").arg(format!(
+                "echo hi & start /b cmd /C \"ping -n 3 127.0.0.1 > nul & echo x > {marker}\" & ping -n 30 127.0.0.1 > nul"
+            ));
+            c
+        };
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        cmd
+    }
+
+    #[test]
+    fn taps_output_and_the_killer_takes_the_whole_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("marker");
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        let tap: Tap = Arc::new(move |b: &[u8]| sink.lock().unwrap().extend_from_slice(b));
+        let started = Instant::now();
+        let out = run_tree(
+            &mut shell_with_grandchild(&marker),
+            Duration::from_secs(60),
+            LIMITS,
+            tap,
+            |kill| {
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(700));
+                    kill();
+                });
+            },
+        )
+        .unwrap();
+        assert!(!out.timed_out);
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(String::from_utf8_lossy(&seen.lock().unwrap()).contains("hi"));
+        thread::sleep(Duration::from_secs(4));
+        assert!(!marker.exists(), "grandchild survived the kill");
     }
 }

@@ -1,3 +1,4 @@
+import { MaurfLogo } from "@/components/MaurfLogo";
 import { homeRelativePath } from "@/lib/homeRelativePath";
 import { type ShortcutId, useShortcutLabel } from "@/modules/shortcuts";
 import {
@@ -33,12 +34,7 @@ export function WelcomeScreen({
     <div className="absolute inset-0 overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-10 px-8 py-12">
         <header className="flex items-center gap-4">
-          <img
-            src="/logo.png"
-            alt=""
-            className="size-14 rounded-2xl"
-            draggable={false}
-          />
+          <MaurfLogo className="size-14 rounded-2xl" />
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Maurf</h1>
             <p className="text-sm text-muted-foreground">

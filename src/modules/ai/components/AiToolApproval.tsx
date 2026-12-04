@@ -1,18 +1,29 @@
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
+  AlertCircleIcon,
   Cancel01Icon,
   Edit02Icon,
+  File01Icon,
   FileEditIcon,
   FilePlusIcon,
   FolderAddIcon,
+  FolderOpenIcon,
+  Search01Icon,
   TerminalIcon,
   Tick02Icon,
   ToolsIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ToolUIPart } from "ai";
-import { memo } from "react";
+import { memo, useEffect, useState } from "react";
+import type { ActionAssessment } from "../lib/native";
+import { useChatStore } from "../store/chatStore";
+import {
+  assessToolCall,
+  grantForTask,
+  recalledAssessment,
+} from "../tools/approval";
 
 type Props = {
   part: Extract<ToolUIPart, { state: "approval-requested" }>;
@@ -28,6 +39,14 @@ const TOOL_META: Record<string, { label: string; icon: typeof FilePlusIcon }> =
     create_directory: { label: "Create directory", icon: FolderAddIcon },
     bash_run: { label: "Run shell command", icon: TerminalIcon },
     bash_background: { label: "Spawn background process", icon: TerminalIcon },
+    // Read tools only ask when the path is outside the open project.
+    read_file: { label: "Read file outside project", icon: File01Icon },
+    list_directory: {
+      label: "List folder outside project",
+      icon: FolderOpenIcon,
+    },
+    grep: { label: "Search outside project", icon: Search01Icon },
+    glob: { label: "Find files outside project", icon: Search01Icon },
   };
 
 function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
@@ -35,6 +54,11 @@ function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
   const label = meta?.label ?? toolName;
   const Icon = meta?.icon ?? ToolsIcon;
   const input = part.input as Record<string, unknown>;
+  const assessment = useAssessment(part.toolCallId, toolName, input);
+  const risks = assessment?.risks ?? [];
+  const shownPath = typeof input.path === "string" ? input.path : null;
+  const paths = (assessment?.paths ?? []).filter((p) => p !== shownPath);
+  const grantKeys = assessment?.grant_keys ?? [];
 
   return (
     <div className="rounded-lg border border-border bg-card shadow-sm">
@@ -50,15 +74,47 @@ function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
           {label}
         </span>
         <span className="ml-auto text-[10px] text-muted-foreground">
-          needs approval
+          {risks.length > 0 ? "risky · needs approval" : "needs approval"}
         </span>
       </div>
 
+      {risks.length > 0 ? (
+        <ul className="flex flex-col gap-1 border-b border-border/60 bg-amber-500/8 px-3 py-2">
+          {risks.map((r) => (
+            <li key={r.kind} className="flex min-w-0 items-start gap-1.5 text-[11px] leading-snug">
+              <HugeiconsIcon
+                icon={AlertCircleIcon}
+                size={12}
+                strokeWidth={1.75}
+                className="mt-px shrink-0 text-amber-600 dark:text-amber-400"
+              />
+              <span className="min-w-0">
+                <span className="font-medium text-foreground">{r.label}</span>
+                <span className="text-muted-foreground"> · {r.reason}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
       <div className="px-3 py-2.5">
         <PreviewBlock toolName={toolName} input={input} />
+        {paths.length > 0 ? (
+          <div className="mt-2 space-y-0.5">
+            <div className="text-[10px] font-medium text-muted-foreground">Affects</div>
+            {paths.slice(0, 6).map((p) => (
+              <div key={p} className="truncate font-mono text-[10.5px] text-foreground/80" title={p}>
+                {p}
+              </div>
+            ))}
+            {paths.length > 6 ? (
+              <div className="text-[10px] text-muted-foreground">+{paths.length - 6} more</div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
-      <div className="flex items-center justify-end gap-1.5 border-t border-border/60 px-3 py-2">
+      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-border/60 px-3 py-2">
         <Button
           size="sm"
           variant="ghost"
@@ -66,8 +122,26 @@ function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
           className="h-7 gap-1.5 text-[11px]"
         >
           <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2} />
-          Deny
+          Reject
         </Button>
+        {grantKeys.length > 0 ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              grantForTask(useChatStore.getState().activeSessionId, grantKeys);
+              onRespond(true);
+            }}
+            className="h-7 text-[11px]"
+            title={
+              risks.length > 0
+                ? `Don't ask again for: ${risks.map((r) => r.label.toLowerCase()).join(", ")}, until this task ends`
+                : `Don't ask again for ${label.toLowerCase()} until this task ends`
+            }
+          >
+            Approve for this task
+          </Button>
+        ) : null}
         <Button
           size="sm"
           variant="default"
@@ -81,6 +155,44 @@ function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
     </div>
   );
 }
+
+/** The guard's answer for this call: remembered from when it asked, else recomputed. */
+function useAssessment(
+  toolCallId: string,
+  toolName: string,
+  input: Record<string, unknown>,
+): ActionAssessment | null {
+  const [a, setA] = useState<ActionAssessment | null>(
+    () => recalledAssessment(toolCallId) ?? null,
+  );
+  useEffect(() => {
+    if (a || !GUARDED_TOOLS.has(toolName)) return;
+    let cancelled = false;
+    const { live, activeSessionId } = useChatStore.getState();
+    void assessToolCall(toolName, input, {
+      cwd: live.getCwd(),
+      root: live.getWorkspaceRoot(),
+      sessionId: activeSessionId,
+    })
+      .then((r) => {
+        if (!cancelled && r) setA(r);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [a, toolName, input]);
+  return a;
+}
+
+const GUARDED_TOOLS = new Set([
+  "write_file",
+  "edit",
+  "multi_edit",
+  "create_directory",
+  "bash_run",
+  "bash_background",
+]);
 
 export const AiToolApproval = memo(AiToolApprovalImpl, (a, b) => {
   // The approval card never changes content for a given approvalId — once

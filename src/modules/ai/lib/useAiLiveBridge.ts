@@ -35,6 +35,7 @@ type Params = {
   launchCwd: string | null;
   home: string | null;
   openPreviewTab: (url: string) => void;
+  openFileAt: (path: string, line: number) => void;
   newAgentTab: (
     cwd: string | undefined,
     title: string,
@@ -163,6 +164,17 @@ export function useAiLiveBridge(params: Params) {
       readLeafBuffer: (leafId: number) => {
         const buf = terminalRefs.current.get(leafId)?.getBuffer(300);
         return buf ? redactSensitive(buf) : null;
+      },
+      openFileAt: (path, line) => ref.current.openFileAt(path, line),
+      openTerminalWith: (cwd, title, command) => {
+        const { leafId } = ref.current.newAgentTab(
+          cwd ?? findCwd() ?? undefined,
+          title,
+        );
+        void whenSessionReady(leafId).then(() =>
+          writeToSession(leafId, `${command}\r`),
+        );
+        return true;
       },
     });
   }, [setLive, terminalRefs]);

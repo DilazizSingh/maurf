@@ -203,6 +203,76 @@ export function planMarkdownTabOpen(
   };
 }
 
+/**
+ * Settles an AI diff tab once its approval is answered. Accepted, it becomes
+ * the file's permanent editor tab in place, or gives way to a tab already
+ * showing the file. Rejected, it gives way to that open tab, else closes; it
+ * stays (marked rejected) only as its space's last tab. Null: no such diff.
+ */
+export function planAiDiffSettle(
+  tabs: Tab[],
+  approvalId: string,
+  accepted: boolean,
+  allocId: () => number,
+): { tabs: Tab[]; tabId: number; diffId: number } | null {
+  const diff = tabs.find(
+    (t): t is AiDiffTab => t.kind === "ai-diff" && t.approvalId === approvalId,
+  );
+  if (!diff) return null;
+  const key = diff.path.replace(/\\/g, "/");
+  const open = tabs.find(
+    (t) =>
+      (t.kind === "editor" || t.kind === "markdown") &&
+      t.spaceId === diff.spaceId &&
+      t.path.replace(/\\/g, "/") === key,
+  );
+  if (open) {
+    return {
+      tabs: tabs.flatMap((t) =>
+        t.id === diff.id
+          ? []
+          : accepted && t.id === open.id && t.kind === "editor" && t.preview
+            ? [{ ...t, preview: false }]
+            : [t],
+      ),
+      tabId: open.id,
+      diffId: diff.id,
+    };
+  }
+  if (accepted) {
+    const tabId = allocId();
+    const editor: EditorTab = {
+      id: tabId,
+      kind: "editor",
+      spaceId: diff.spaceId,
+      title: basename(diff.path),
+      path: diff.path,
+      dirty: false,
+      preview: false,
+    };
+    return {
+      tabs: tabs.map((t) => (t.id === diff.id ? editor : t)),
+      tabId,
+      diffId: diff.id,
+    };
+  }
+  const fallback = nextActiveInSpace(tabs, diff.id);
+  if (fallback === null) {
+    return {
+      tabs: tabs.map((t) =>
+        t.id === diff.id ? { ...diff, status: "rejected" as const } : t,
+      ),
+      tabId: diff.id,
+      diffId: diff.id,
+    };
+  }
+  return {
+    tabs: tabs.filter((t) => t.id !== diff.id),
+    tabId: fallback,
+    diffId: diff.id,
+  };
+}
+
 export function planFileTabOpen(
   tabs: Tab[],
   path: string,
@@ -398,8 +468,35 @@ export function planCloseOtherTabs(
   };
 }
 
-export function canReplaceLastTab(tab: Tab): tab is GitHistoryTab {
-  return tab.kind === "git-history";
+// A space keeps at least one tab, so closing its last Git graph or terminal
+// swaps in a cold shell: it spawns nothing until the terminal panel shows it.
+export function canReplaceLastTab(
+  tab: Tab,
+): tab is GitHistoryTab | TerminalTab {
+  return tab.kind === "git-history" || tab.kind === "terminal";
+}
+
+/**
+ * The space's only terminal tab when it is a plain shell that never started
+ * (a fresh space, or what closing the last terminal left behind). A new
+ * terminal takes its place instead of opening beside it.
+ */
+export function dormantShellTab(
+  tabs: Tab[],
+  spaceId: string,
+): TerminalTab | null {
+  const terms = tabs.filter(
+    (t) => t.spaceId === spaceId && t.kind === "terminal",
+  );
+  const t = terms.length === 1 ? terms[0] : null;
+  return t?.kind === "terminal" &&
+    t.cold &&
+    t.paneTree.kind === "leaf" &&
+    !t.blocks &&
+    !t.private &&
+    t.customTitle === undefined
+    ? t
+    : null;
 }
 
 export function planSingleTabClose(
@@ -412,16 +509,17 @@ export function planSingleTabClose(
   if (fallback === null) {
     const closing = tabs.find((tab) => tab.id === closingId);
     if (!closing || !canReplaceLastTab(closing)) return null;
+    const terminal = closing.kind === "terminal";
     const replacement = coldTerminalTab(
       allocId(),
       allocId(),
       closing.spaceId,
-      closing.repoRoot,
+      terminal ? closing.cwd : closing.repoRoot,
     );
     return {
       tabs: tabs.map((tab) => (tab.id === closingId ? replacement : tab)),
       closeIds: [closingId],
-      disposeLeafIds: [],
+      disposeLeafIds: terminal ? leafIds(closing.paneTree) : [],
       nextActiveId: activeId === closingId ? replacement.id : activeId,
     };
   }
@@ -654,15 +752,26 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     renderActiveId(next);
   }, []);
 
+  const warmTab = useCallback(
+    (id: number) => {
+      setTabs((curr) =>
+        curr.some((x) => x.id === id && x.cold)
+          ? curr.map((x) => (x.id === id ? { ...x, cold: false } : x))
+          : curr,
+      );
+    },
+    [setTabs],
+  );
+
   // Activating a cold tab warms it: one choke point for every activation path.
+  // Terminal tabs are the exception: the host warms them once the terminal
+  // panel shows them, so a hidden panel never spawns a shell.
   useEffect(() => {
     if (!booted) return;
-    setTabs((curr) => {
-      const t = curr.find((x) => x.id === activeId);
-      if (!t?.cold) return curr;
-      return curr.map((x) => (x.id === activeId ? { ...x, cold: false } : x));
-    });
-  }, [activeId, booted, setTabs]);
+    if (tabsRef.current.find((x) => x.id === activeId)?.kind === "terminal")
+      return;
+    warmTab(activeId);
+  }, [activeId, booted, warmTab]);
 
   const allocId = useCallback(() => nextIdRef.current++, []);
 
@@ -998,25 +1107,19 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     [setTabs],
   );
 
-  const closeAiDiffTab = useCallback(
-    (approvalId: string) => {
-      setTabs((curr) => {
-        const target = curr.find(
-          (t) => t.kind === "ai-diff" && t.approvalId === approvalId,
-        );
-        if (!target) return curr;
-        const fallback = nextActiveInSpace(curr, target.id);
-        if (fallback === null) {
-          return curr.map((t) =>
-            t.kind === "ai-diff" && t.approvalId === approvalId
-              ? { ...t, status: "approved" as AiDiffStatus }
-              : t,
-          );
-        }
-        const next = curr.filter((t) => t.id !== target.id);
-        setActiveId((active) => (target.id === active ? fallback : active));
-        return next;
-      });
+  // Focus follows only when the diff tab itself was focused.
+  const settleAiDiffTab = useCallback(
+    (approvalId: string, accepted: boolean): number | null => {
+      const plan = planAiDiffSettle(
+        tabsRef.current,
+        approvalId,
+        accepted,
+        () => nextIdRef.current++,
+      );
+      if (!plan) return null;
+      setTabs(plan.tabs);
+      if (activeIdRef.current === plan.diffId) setActiveId(plan.tabId);
+      return plan.tabId;
     },
     [setTabs, setActiveId],
   );
@@ -1524,6 +1627,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     setActiveId,
     allocId,
     booted,
+    warmTab,
     replaceTabs,
     moveTabToSpace,
     reorderTab,
@@ -1548,7 +1652,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     openCommitHistoryTab,
     openCommitFileDiffTab,
     setAiDiffStatus,
-    closeAiDiffTab,
+    settleAiDiffTab,
     closeTab,
     closeTabs,
     updateTab,

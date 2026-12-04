@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import type { Tab } from "@/modules/tabs";
 import {
@@ -8,9 +15,10 @@ import {
 } from "@/modules/tabs/lib/tabRegions";
 
 const PANEL_HEIGHT_KEY = "maurf.panel.height";
-const PANEL_HIDDEN_KEY = "maurf.panel.hidden";
 const PANEL_DEFAULT_HEIGHT = 300;
 export const PANEL_MIN_HEIGHT = 120;
+// The panel starts hidden on every launch; only its height is remembered.
+const INITIAL = { editor: "100%", panel: "0%" } as const;
 
 function readHeight(): number {
   try {
@@ -18,14 +26,6 @@ function readHeight(): number {
     return Number.isFinite(n) && n >= PANEL_MIN_HEIGHT ? n : PANEL_DEFAULT_HEIGHT;
   } catch {
     return PANEL_DEFAULT_HEIGHT;
-  }
-}
-
-function readHidden(): boolean {
-  try {
-    return localStorage.getItem(PANEL_HIDDEN_KEY) === "1";
-  } catch {
-    return false;
   }
 }
 
@@ -38,11 +38,30 @@ function write(key: string, value: string) {
 }
 
 /**
+ * Whether focusing `activeId` should bring the hidden terminal panel on screen:
+ * a running terminal always does; a cold one (no shell yet) only when the user
+ * moved focus to it, not when it inherited focus from a closed tab or a launch.
+ */
+export function revealsPanel(
+  tabs: Tab[],
+  activeId: number,
+  prevId: number | null,
+): boolean {
+  const active = tabs.find((t) => t.id === activeId);
+  if (active?.kind !== "terminal") return false;
+  return !active.cold || (prevId !== null && tabs.some((t) => t.id === prevId));
+}
+
+/**
  * The editor area shows document tabs and the bottom panel shows terminal
  * tabs. Each region remembers the tab it last showed; the focused tab
  * (activeId) is whichever region the user last worked in.
  */
-export function useWorkbenchRegions(spaceTabs: Tab[], activeId: number) {
+export function useWorkbenchRegions(
+  spaceTabs: Tab[],
+  activeId: number,
+  warmTab: (id: number) => void,
+) {
   const docTabs = useMemo(
     () => spaceTabs.filter((t) => regionOf(t) === "documents"),
     [spaceTabs],
@@ -74,32 +93,52 @@ export function useWorkbenchRegions(spaceTabs: Tab[], activeId: number) {
   const editorRef = useRef<PanelImperativeHandle | null>(null);
   const panelRef = useRef<PanelImperativeHandle | null>(null);
   const heightRef = useRef(readHeight());
-  const [initial] = useState(() => {
-    const hidden = readHidden();
-    const hasTerms = termTabs.length > 0;
-    if (!hasTerms || hidden) return { editor: "100%", panel: "0%" };
-    return { editor: undefined, panel: `${heightRef.current}px` };
-  });
-  const [panelHidden, setPanelHidden] = useState(initial.panel === "0%");
+  const [panelHidden, setPanelHidden] = useState(true);
   const [panelMaximized, setPanelMaximized] = useState(false);
 
-  const hasTerms = termTabs.length > 0;
-  // Keep the region that holds the focused tab on screen, collapse a region
-  // that has nothing to show, and never leave both collapsed.
+  // Read by the effect below without re-running it on every tab edit.
+  const spaceTabsRef = useRef(spaceTabs);
+  useLayoutEffect(() => {
+    spaceTabsRef.current = spaceTabs;
+  }, [spaceTabs]);
+  // The tab focused before the last focus change; null at mount, so a launch
+  // never opens the panel.
+  const prevActiveRef = useRef<number | null>(null);
+
+  const liveTerms = termTabs.some((t) => !t.cold);
+  // Show the panel whenever focus moves to a terminal (new, switched to or
+  // reopened), hide it once no terminal runs, and never leave both regions
+  // collapsed. Keyed on activeId, not just the region: focus moving from one
+  // terminal to a new one while the panel is hidden must still reveal it.
   useEffect(() => {
+    const prev = prevActiveRef.current;
+    prevActiveRef.current = activeId;
     const editor = editorRef.current;
     const panel = panelRef.current;
     if (!editor || !panel) return;
-    if (!hasTerms) panel.collapse();
+    if (!liveTerms) panel.collapse();
     if (activeRegion === "documents" && editor.isCollapsed()) {
       editor.expand();
       if (!panel.isCollapsed()) panel.resize(`${heightRef.current}px`);
     }
-    if (activeRegion === "terminals" && panel.isCollapsed()) {
+    if (
+      activeRegion === "terminals" &&
+      panel.isCollapsed() &&
+      prev !== activeId &&
+      revealsPanel(spaceTabsRef.current, activeId, prev)
+    ) {
       panel.resize(`${heightRef.current}px`);
     }
     if (editor.isCollapsed() && panel.isCollapsed()) editor.expand();
-  }, [hasTerms, activeRegion]);
+  }, [liveTerms, activeRegion, activeId]);
+
+  // A terminal starts its shell once the panel shows it, never while hidden.
+  // Reads the panel itself: the effect above may have just collapsed it.
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (termId !== null && !panelHidden && panel && !panel.isCollapsed())
+      warmTab(termId);
+  }, [termId, panelHidden, warmTab]);
 
   const togglePanel = useCallback(() => {
     const panel = panelRef.current;
@@ -129,7 +168,6 @@ export function useWorkbenchRegions(spaceTabs: Tab[], activeId: number) {
     const collapsed = panel.isCollapsed();
     setPanelHidden(collapsed);
     setPanelMaximized(editor.isCollapsed() && !collapsed);
-    write(PANEL_HIDDEN_KEY, collapsed ? "1" : "0");
     const px = panel.getSize().inPixels;
     if (userInteraction && !collapsed && !editor.isCollapsed() && px >= PANEL_MIN_HEIGHT) {
       heightRef.current = Math.round(px);
@@ -145,7 +183,7 @@ export function useWorkbenchRegions(spaceTabs: Tab[], activeId: number) {
     activeRegion,
     editorRef,
     panelRef,
-    initial,
+    initial: INITIAL,
     panelHidden,
     panelMaximized,
     togglePanel,

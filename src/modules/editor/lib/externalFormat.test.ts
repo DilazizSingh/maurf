@@ -1,5 +1,7 @@
+import { EditorSelection, EditorState, type TransactionSpec } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
-import { resolveFormatter } from "./externalFormat";
+import { applyFormattedContent, resolveFormatter } from "./externalFormat";
 
 const prefs = (
   global: Parameters<typeof resolveFormatter>[1]["editorFormatter"],
@@ -25,5 +27,25 @@ describe("resolveFormatter", () => {
 
   it("unknown language falls back to lsp for external globals", () => {
     expect(resolveFormatter(null, prefs("biome"))).toBe("lsp");
+  });
+});
+
+describe("applyFormattedContent", () => {
+  it("edits only the changed span, so a cursor after it keeps its line", () => {
+    let state = EditorState.create({
+      doc: "a\nb\nc\nd",
+      selection: EditorSelection.cursor(6), // start of "d"
+    });
+    const view = {
+      get state() {
+        return state;
+      },
+      dispatch: (spec: TransactionSpec) => {
+        state = state.update(spec).state;
+      },
+    } as unknown as EditorView;
+    applyFormattedContent(view, "a\nB!\nc\nd");
+    expect(state.doc.toString()).toBe("a\nB!\nc\nd");
+    expect(state.sliceDoc(state.selection.main.head)).toBe("d");
   });
 });

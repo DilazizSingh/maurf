@@ -7,6 +7,7 @@ import {
   Grok02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import { MaurfLogo } from "@/components/MaurfLogo";
 
 // Pi mark, from github.com/earendil-works pi-website logo.svg (MIT).
 function PiIcon({ size, className }: { size: number; className?: string }) {
@@ -53,14 +54,7 @@ export function AgentIcon({
   }
   if (agent.toLowerCase().includes("maurf")) {
     return (
-      <img
-        src="/logo.png"
-        alt=""
-        width={size}
-        height={size}
-        className={className}
-        style={{ width: size, height: size }}
-      />
+      <MaurfLogo className={className} style={{ width: size, height: size }} />
     );
   }
   return (

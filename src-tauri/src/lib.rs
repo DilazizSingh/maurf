@@ -261,6 +261,7 @@ pub fn run() {
         .manage(pty::PtyState::default())
         .manage(net::AiStreamState::default())
         .manage(modules::ai_sessions::SessionFilesState::default())
+        .manage(modules::agent_checkpoints::CheckpointState::default())
         .manage(modules::window_presentation::WindowPresentationState::default())
         .manage(control_state)
         .manage(shell::ShellState::default())
@@ -379,10 +380,17 @@ pub fn run() {
             shell::shell_run_command,
             shell::shell_session_open,
             shell::shell_session_run,
+            shell::shell_session_run_live,
+            shell::shell_run_cancel,
+            shell::shell_write_run_log,
             shell::shell_session_close,
             shell::shell_bg_spawn,
             shell::shell_bg_logs,
             shell::shell_bg_kill,
+            shell::shell_bg_restart,
+            shell::shell_bg_kill_session,
+            shell::shell_bg_kill_under,
+            shell::project_detect_commands,
             shell::shell_bg_list,
             workspace::wsl_list_distros,
             workspace::wsl_default_distro,
@@ -414,6 +422,16 @@ pub fn run() {
             modules::ai_sessions::ai_session_delete,
             modules::ai_sessions::ai_session_finish_migration,
             modules::ai_sessions::ai_session_prune_backup,
+            modules::agent_guard::agent_assess_action,
+            modules::agent_checkpoints::agent_checkpoint_record,
+            modules::agent_checkpoints::agent_checkpoint_list,
+            modules::agent_checkpoints::agent_checkpoint_preview,
+            modules::agent_checkpoints::agent_checkpoint_restore,
+            modules::agent_checkpoints::agent_checkpoint_delete_session,
+            modules::agent_tasks::agent_task_save,
+            modules::agent_tasks::agent_task_load,
+            modules::agent_tasks::agent_task_check,
+            modules::agent_tasks::agent_task_delete,
             history::history_suggest,
             history::history_commands,
             history::history_record,
@@ -451,6 +469,9 @@ pub fn run() {
                     #[cfg(target_os = "macos")]
                     modules::window_presentation::macos::uninstall();
                     if let Some(state) = app.try_state::<lsp::LspState>() {
+                        state.kill_all();
+                    }
+                    if let Some(state) = app.try_state::<shell::ShellState>() {
                         state.kill_all();
                     }
                     if let Some(state) = app.try_state::<control::ControlState>() {

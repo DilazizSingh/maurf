@@ -1,0 +1,171 @@
+import type { UIMessage } from "@ai-sdk/react";
+import type { ToolSet } from "ai";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("./native", () => ({ native: { checkpointRecord: vi.fn(async () => undefined) } }));
+import { getTask, useTaskStore } from "../store/taskStore";
+const run = (tools: ToolSet, name: string, input: unknown, options: unknown = {}) => {
+  const execute = tools[name]?.execute;
+  if (!execute) throw new Error(`${name} has no execute`);
+  return execute(input as never, options as never);
+};
+
+import {
+  beginRequest,
+  checkpointBeforeWrite,
+  finishRequest,
+  markTaskStopped,
+  pauseTask,
+  promptText,
+  resumeTask,
+  startRequest,
+  trackTools,
+} from "./taskRuntime";
+
+const user = (id: string, text: string): UIMessage => ({
+  id,
+  role: "user",
+  parts: [{ type: "text", text }],
+});
+const assistant = (parts: unknown[]): UIMessage =>
+  ({ id: "a1", role: "assistant", parts }) as UIMessage;
+
+const info = { modelId: "m", root: "/p" };
+
+describe("task runtime", () => {
+  beforeEach(() => useTaskStore.setState({ bySession: {} }));
+
+  it("starts a task on a user message and continues it otherwise", () => {
+    const t = beginRequest("s", [user("u1", "fix the bug")], info);
+    expect(t).toMatchObject({ id: "u1", goal: "fix the bug", state: "thinking" });
+    useTaskStore.getState().patch("s", { filesChanged: ["/p/a"] });
+    const again = beginRequest("s", [user("u1", "x"), assistant([])], info);
+    expect(again.filesChanged).toEqual(["/p/a"]);
+    const next = beginRequest("s", [user("u2", "next")], info);
+    expect(next).toMatchObject({ id: "u2", filesChanged: [] });
+  });
+
+  it("settles to awaiting-approval, done, stopped or failed", () => {
+    beginRequest("s", [user("u1", "go")], info);
+    const waiting = [
+      user("u1", "go"),
+      assistant([{ type: "tool-edit", state: "approval-requested" }]),
+    ];
+    finishRequest("s", waiting, { isAbort: false, isError: false });
+    expect(getTask("s")).toMatchObject({ state: "awaiting-approval", endedAt: null });
+    beginRequest("s", waiting, info);
+    finishRequest("s", [user("u1", "go")], { isAbort: false, isError: false });
+    expect(getTask("s")?.state).toBe("done");
+    expect(getTask("s")?.endedAt).not.toBeNull();
+    beginRequest("s", [user("u2", "go")], info);
+    finishRequest("s", [], { isAbort: true, isError: false });
+    expect(getTask("s")?.state).toBe("stopped");
+  });
+
+  it("strips attached context blocks from the goal", () => {
+    expect(
+      promptText(user("u", '<file name="a.ts">secret body</file>\nrefactor a')),
+    ).toBe("refactor a");
+  });
+
+  it("tracks the running tool and the files written", async () => {
+    beginRequest("s", [user("u1", "go")], info);
+    let seen = "";
+    const tools = trackTools(
+      {
+        edit: {
+          execute: async () => {
+            seen = getTask("s")?.state ?? "";
+            return { ok: true, path: "/p/a.ts" };
+          },
+        },
+        write_file: { execute: async () => ({ error: "nope", path: "/p/b" }) },
+      } as unknown as ToolSet,
+      () => "s",
+    );
+    await run(tools, "edit", { path: "a.ts" });
+    await run(tools, "write_file", { path: "b" });
+    expect(seen).toBe("tool");
+    expect(getTask("s")).toMatchObject({ state: "thinking", filesChanged: ["/p/a.ts"] });
+  });
+});
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+describe("background tasks", () => {
+  beforeEach(() => useTaskStore.setState({ bySession: {} }));
+
+  it("queues a second task in the same project until the first settles", async () => {
+    await startRequest("a", [user("ua", "first")], { ...info, maxActive: 1 });
+    let started = false;
+    const b = startRequest("b", [user("ub", "second")], { ...info, maxActive: 1 }).then(() => {
+      started = true;
+    });
+    await tick();
+    expect(getTask("b")).toMatchObject({ state: "queued", waitingFor: "a" });
+    expect(started).toBe(false);
+    // Another project is not blocked.
+    await startRequest("c", [user("uc", "x")], { modelId: "m", root: "/other", maxActive: 1 });
+    expect(getTask("c")?.state).toBe("thinking");
+    finishRequest("a", [user("ua", "first")], { isAbort: false, isError: false });
+    await b;
+    expect(getTask("b")).toMatchObject({ state: "thinking", waitingFor: null });
+  });
+
+  it("stopping a queued task ends its wait", async () => {
+    await startRequest("a", [user("ua", "first")], { ...info, maxActive: 1 });
+    const b = startRequest("b", [user("ub", "second")], { ...info, maxActive: 1 });
+    await tick();
+    markTaskStopped("b");
+    await expect(b).rejects.toThrow("Stopped");
+  });
+
+  it("with a higher limit, a write to a file another task changed waits for it", async () => {
+    await startRequest("a", [user("ua", "first")], { ...info, maxActive: 2 });
+    useTaskStore.getState().patch("a", { filesChanged: ["/p/x.ts"] });
+    await startRequest("b", [user("ub", "second")], { ...info, maxActive: 2 });
+    let wrote = false;
+    const w = checkpointBeforeWrite("b", ["/p/X.ts"]).then(() => {
+      wrote = true;
+    });
+    await tick();
+    expect(wrote).toBe(false);
+    expect(getTask("b")?.state).toBe("queued");
+    await checkpointBeforeWrite("b", ["/p/other.ts"]).catch(() => {});
+    finishRequest("a", [], { isAbort: false, isError: false });
+    await w;
+    expect(wrote).toBe(true);
+  });
+
+  it("pause holds the next tool call until resumed", async () => {
+    await startRequest("a", [user("ua", "go")], { ...info, maxActive: 1 });
+    let ran = false;
+    const tools = trackTools(
+      { read_file: { execute: async () => { ran = true; return {}; } } } as unknown as ToolSet,
+      () => "a",
+    );
+    pauseTask("a");
+    expect(getTask("a")?.state).toBe("paused");
+    const call = run(tools, "read_file", {});
+    await tick();
+    expect(ran).toBe(false);
+    resumeTask("a");
+    await call;
+    expect(ran).toBe(true);
+  });
+
+  it("a paused tool call aborts instead of running when stopped", async () => {
+    await startRequest("a", [user("ua", "go")], { ...info, maxActive: 1 });
+    const ctrl = new AbortController();
+    let ran = false;
+    const tools = trackTools(
+      { read_file: { execute: async () => { ran = true; return {}; } } } as unknown as ToolSet,
+      () => "a",
+    );
+    pauseTask("a");
+    const call = run(tools, "read_file", {}, { abortSignal: ctrl.signal });
+    ctrl.abort();
+    await expect(call).rejects.toThrow("Stopped");
+    expect(ran).toBe(false);
+  });
+});

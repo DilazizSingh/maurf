@@ -203,6 +203,76 @@ export function planMarkdownTabOpen(
   };
 }
 
+/**
+ * Settles an AI diff tab once its approval is answered. Accepted, it becomes
+ * the file's permanent editor tab in place, or gives way to a tab already
+ * showing the file. Rejected, it gives way to that open tab, else closes; it
+ * stays (marked rejected) only as its space's last tab. Null: no such diff.
+ */
+export function planAiDiffSettle(
+  tabs: Tab[],
+  approvalId: string,
+  accepted: boolean,
+  allocId: () => number,
+): { tabs: Tab[]; tabId: number; diffId: number } | null {
+  const diff = tabs.find(
+    (t): t is AiDiffTab => t.kind === "ai-diff" && t.approvalId === approvalId,
+  );
+  if (!diff) return null;
+  const key = diff.path.replace(/\\/g, "/");
+  const open = tabs.find(
+    (t) =>
+      (t.kind === "editor" || t.kind === "markdown") &&
+      t.spaceId === diff.spaceId &&
+      t.path.replace(/\\/g, "/") === key,
+  );
+  if (open) {
+    return {
+      tabs: tabs.flatMap((t) =>
+        t.id === diff.id
+          ? []
+          : accepted && t.id === open.id && t.kind === "editor" && t.preview
+            ? [{ ...t, preview: false }]
+            : [t],
+      ),
+      tabId: open.id,
+      diffId: diff.id,
+    };
+  }
+  if (accepted) {
+    const tabId = allocId();
+    const editor: EditorTab = {
+      id: tabId,
+      kind: "editor",
+      spaceId: diff.spaceId,
+      title: basename(diff.path),
+      path: diff.path,
+      dirty: false,
+      preview: false,
+    };
+    return {
+      tabs: tabs.map((t) => (t.id === diff.id ? editor : t)),
+      tabId,
+      diffId: diff.id,
+    };
+  }
+  const fallback = nextActiveInSpace(tabs, diff.id);
+  if (fallback === null) {
+    return {
+      tabs: tabs.map((t) =>
+        t.id === diff.id ? { ...diff, status: "rejected" as const } : t,
+      ),
+      tabId: diff.id,
+      diffId: diff.id,
+    };
+  }
+  return {
+    tabs: tabs.filter((t) => t.id !== diff.id),
+    tabId: fallback,
+    diffId: diff.id,
+  };
+}
+
 export function planFileTabOpen(
   tabs: Tab[],
   path: string,
@@ -1037,25 +1107,19 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     [setTabs],
   );
 
-  const closeAiDiffTab = useCallback(
-    (approvalId: string) => {
-      setTabs((curr) => {
-        const target = curr.find(
-          (t) => t.kind === "ai-diff" && t.approvalId === approvalId,
-        );
-        if (!target) return curr;
-        const fallback = nextActiveInSpace(curr, target.id);
-        if (fallback === null) {
-          return curr.map((t) =>
-            t.kind === "ai-diff" && t.approvalId === approvalId
-              ? { ...t, status: "approved" as AiDiffStatus }
-              : t,
-          );
-        }
-        const next = curr.filter((t) => t.id !== target.id);
-        setActiveId((active) => (target.id === active ? fallback : active));
-        return next;
-      });
+  // Focus follows only when the diff tab itself was focused.
+  const settleAiDiffTab = useCallback(
+    (approvalId: string, accepted: boolean): number | null => {
+      const plan = planAiDiffSettle(
+        tabsRef.current,
+        approvalId,
+        accepted,
+        () => nextIdRef.current++,
+      );
+      if (!plan) return null;
+      setTabs(plan.tabs);
+      if (activeIdRef.current === plan.diffId) setActiveId(plan.tabId);
+      return plan.tabId;
     },
     [setTabs, setActiveId],
   );
@@ -1588,7 +1652,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     openCommitHistoryTab,
     openCommitFileDiffTab,
     setAiDiffStatus,
-    closeAiDiffTab,
+    settleAiDiffTab,
     closeTab,
     closeTabs,
     updateTab,

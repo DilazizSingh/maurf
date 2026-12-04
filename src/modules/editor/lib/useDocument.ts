@@ -106,6 +106,11 @@ export function useDocument({ path, onDirtyChange }: Options) {
   }, [dirty]);
 
   const forceRef = useRef(false);
+  // Newest read wins: a slow initial load must not land over a later reload.
+  const readSeqRef = useRef(0);
+  // False until text loads, so a file that appears after an error (an accepted
+  // AI-created file, even an empty one) is still published.
+  const loadedRef = useRef(false);
 
   // Adopts a read result as the new saved baseline. `skipIfUnchanged` avoids
   // the re-render when disk already matches the buffer (self-save / duplicate
@@ -115,7 +120,9 @@ export function useDocument({ path, onDirtyChange }: Options) {
       eolRef.current = detectEol(res.content);
       diskMtimeRef.current = res.mtime;
       const content = normalizeToLf(res.content);
-      if (skipIfUnchanged && content === savedRef.current) return;
+      if (skipIfUnchanged && loadedRef.current && content === savedRef.current)
+        return;
+      loadedRef.current = true;
       savedRef.current = content;
       bufferRef.current = content;
       setDirty(false);
@@ -142,15 +149,18 @@ export function useDocument({ path, onDirtyChange }: Options) {
     let cancelled = false;
     // "Open anyway" is a per-file decision; a new path starts unforced.
     forceRef.current = false;
+    loadedRef.current = false;
     setDoc({ status: "loading" });
     setDirty(false);
 
+    const seq = ++readSeqRef.current;
     readFromDisk(forceRef.current)
       .then((res) => {
-        if (!cancelled) adoptRead(res);
+        if (!cancelled && seq === readSeqRef.current) adoptRead(res);
       })
       .catch((e) => {
-        if (!cancelled) setDoc({ status: "error", message: String(e) });
+        if (!cancelled && seq === readSeqRef.current)
+          setDoc({ status: "error", message: String(e) });
       });
 
     return () => {
@@ -166,17 +176,31 @@ export function useDocument({ path, onDirtyChange }: Options) {
       .catch((e) => setDoc({ status: "error", message: String(e) }));
   }, [readFromDisk, adoptRead]);
 
-  // Skipped while dirty: never clobber unsaved edits. Re-checked when the
-  // read resolves, since typing can start while it is in flight.
-  const reload = useCallback((): boolean => {
-    if (dirtyRef.current) return false;
+  // Skipped while dirty unless `discard` (the user chose to drop their edits):
+  // never clobber unsaved edits. Re-checked when the read resolves, since
+  // typing can start while it is in flight.
+  const reload = useCallback((discard = false): boolean => {
+    if (dirtyRef.current && !discard) return false;
+    const seq = ++readSeqRef.current;
+    if (discard) {
+      dirtyRef.current = false;
+      setDirty(false);
+    }
     void readFromDisk(forceRef.current)
       .then((res) => {
-        if (!dirtyRef.current) adoptRead(res, true);
+        if (seq === readSeqRef.current && !dirtyRef.current)
+          adoptRead(res, !discard);
       })
       // Transient failures (e.g. ENOENT mid atomic-rename) must not replace
-      // a healthy buffer with an error screen.
-      .catch((e) => console.warn("[editor] reload failed", path, e));
+      // a healthy buffer with an error screen; only a superseded first load
+      // (still "loading") surfaces the error.
+      .catch((e) => {
+        console.warn("[editor] reload failed", path, e);
+        if (seq === readSeqRef.current)
+          setDoc((d) =>
+            d.status === "loading" ? { status: "error", message: String(e) } : d,
+          );
+      });
     return true;
   }, [readFromDisk, adoptRead, path]);
 

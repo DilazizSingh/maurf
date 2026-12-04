@@ -73,8 +73,9 @@ export type EditorPaneHandle = {
   focus: () => void;
   getSelection: () => string | null;
   getPath: () => string;
-  /** Re-read the file from disk. Skips silently if the buffer is dirty. */
-  reload: () => boolean;
+  /** Re-read the file from disk. Skips (returns false) if the buffer is dirty,
+   * unless `discard` drops the unsaved edits. */
+  reload: (discard?: boolean) => boolean;
   /** Move the cursor to a 1-based line and center it, once content is ready. */
   gotoLine: (line: number, options?: { focus?: boolean }) => void;
   /** Apply CodeMirror's undo/redo commands. */
@@ -320,6 +321,14 @@ export const EditorPane = memo(
       applyPendingFocus();
     }, [doc.status, applyPendingFocus, applyPendingGoto]);
 
+    // A reload lands as a minimal edit so cursor, scroll and folds survive.
+    // Runs before CodeMirror's own value sync, which would replace the whole
+    // document; on first mount the view isn't attached yet and this no-ops.
+    useLayoutEffect(() => {
+      const view = cmRef.current?.view;
+      if (view && doc.status === "ready") applyFormattedContent(view, doc.content);
+    }, [doc]);
+
     const extensions = useMemo(
       () => [
         // basicSetup is added before user extensions by @uiw/react-codemirror,
@@ -530,7 +539,7 @@ export const EditorPane = memo(
           return view.state.sliceDoc(from, to);
         },
         getPath: () => path,
-        reload: () => reloadRef.current(),
+        reload: (discard) => reloadRef.current(discard),
         gotoLine: (line: number, options) => {
           pendingLineRef.current = {
             path,

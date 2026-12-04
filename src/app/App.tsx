@@ -218,7 +218,7 @@ export default function App() {
     setMarkdownView,
     setOverrideLanguage,
     openAiDiffTab,
-    closeAiDiffTab,
+    settleAiDiffTab,
     openGitDiffTab,
     openCommitHistoryTab,
     openCommitFileDiffTab,
@@ -1552,9 +1552,25 @@ export default function App() {
     [openFileTab],
   );
 
-  const openAcceptedFile = useCallback(
-    (path: string) => void openFileTab(path, true),
-    [openFileTab],
+  // Each diff tab becomes its file's tab before the approval is sent, so the
+  // file stays open whatever the run does next; focus lands on the first.
+  const acceptAiDiffs = useCallback(
+    (approvalIds: string[]) => {
+      let first: number | null = null;
+      for (const id of approvalIds) {
+        first ??= settleAiDiffTab(id, true);
+        respondToApproval(id, true);
+      }
+      if (first !== null) setActiveId(first);
+    },
+    [settleAiDiffTab, respondToApproval, setActiveId],
+  );
+  const rejectAiDiff = useCallback(
+    (approvalId: string) => {
+      settleAiDiffTab(approvalId, false);
+      respondToApproval(approvalId, false);
+    },
+    [settleAiDiffTab, respondToApproval],
   );
 
   // `target.side` (open to the side) has no host support yet: plain open.
@@ -1815,8 +1831,8 @@ export default function App() {
                       onEditorCloseTab: disposeTab,
                       registerPreviewHandle,
                       onPreviewUrlChange: handlePreviewUrl,
-                      onAiDiffAccept: (id) => respondToApproval(id, true),
-                      onAiDiffReject: (id) => respondToApproval(id, false),
+                      onAiDiffAccept: acceptAiDiffs,
+                      onAiDiffReject: rejectAiDiff,
                       onOpenCommitFile: openCommitFileDiffTab,
                       onGitHistorySearchHandle: setGitHistoryHandle,
                       onSetMarkdownView: setMarkdownView,
@@ -1926,8 +1942,7 @@ export default function App() {
             <>
               <AgentRunBridge
                 openAiDiffTab={openAiDiffTab}
-                closeAiDiffTab={closeAiDiffTab}
-                openAcceptedFile={openAcceptedFile}
+                settleAiDiffTab={settleAiDiffTab}
               />
               <LocalAgentNotificationsBridge />
             </>

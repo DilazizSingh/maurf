@@ -4,7 +4,8 @@ import { AiDiffPane } from "./AiDiffPane";
 type Props = {
   tabs: Tab[];
   activeId: number;
-  onAccept: (approvalId: string) => void;
+  /** One id for Accept; every pending diff in the space, in tab order, for Accept all. */
+  onAccept: (approvalIds: string[]) => void;
   onReject: (approvalId: string) => void;
 };
 
@@ -13,6 +14,12 @@ export function AiDiffStack({ tabs, activeId, onAccept, onReject }: Props) {
     (t): t is AiDiffTab => t.kind === "ai-diff" && t.id === activeId,
   );
   if (!active) return null;
+  const pending = tabs.filter(
+    (t): t is AiDiffTab =>
+      t.kind === "ai-diff" &&
+      t.status === "pending" &&
+      t.spaceId === active.spaceId,
+  );
   return (
     <div className="h-full w-full">
       <AiDiffPane
@@ -22,7 +29,9 @@ export function AiDiffStack({ tabs, activeId, onAccept, onReject }: Props) {
         proposedContent={active.proposedContent}
         status={active.status}
         isNewFile={active.isNewFile}
-        onAccept={() => onAccept(active.approvalId)}
+        pendingCount={pending.length}
+        onAccept={() => onAccept([active.approvalId])}
+        onAcceptAll={() => onAccept(pending.map((t) => t.approvalId))}
         onReject={() => onReject(active.approvalId)}
       />
     </div>

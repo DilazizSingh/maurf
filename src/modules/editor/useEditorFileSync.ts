@@ -9,6 +9,7 @@ import type { Tab } from "@/modules/tabs";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { type RefObject, useEffect, useRef } from "react";
+import { toast } from "sonner";
 import type { EditorPaneHandle } from "./EditorPane";
 
 type Params = {
@@ -23,25 +24,8 @@ type Params = {
  * the directories of open editor files.
  */
 export function useEditorFileSync({ tabs, tabsRef, editorRefs }: Params) {
-  // When an AI diff is approved (write_file applied to disk), reload any
-  // open editor tabs for that path so the user sees the new content. We
-  // track which approvalIds we've already handled to fire the reload only
-  // once per applied diff.
-  const appliedDiffsRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    for (const t of tabs) {
-      if (t.kind !== "ai-diff") continue;
-      if (t.status !== "approved") continue;
-      if (appliedDiffsRef.current.has(t.approvalId)) continue;
-      appliedDiffsRef.current.add(t.approvalId);
-      for (const e of tabs) {
-        if (e.kind !== "editor") continue;
-        if (e.path !== t.path) continue;
-        editorRefs.current.get(e.id)?.reload();
-      }
-    }
-  }, [tabs, editorRefs]);
-
+  // In-app writes (accepted AI edits, plan apply) refresh open editors here.
+  // A buffer with unsaved edits is never replaced silently: the user chooses.
   useEffect(() => {
     type FileWrittenPayload = { path: string; source?: string };
     const unlistenPromise =
@@ -53,9 +37,18 @@ export function useEditorFileSync({ tabs, tabsRef, editorRefs }: Params) {
           const currentTabs = tabsRef.current;
           for (const t of currentTabs) {
             if (t.kind !== "editor") continue;
-            if (t.path.replace(/\\/g, "/") === normalizedPath) {
-              editorRefs.current.get(t.id)?.reload();
-            }
+            if (t.path.replace(/\\/g, "/") !== normalizedPath) continue;
+            if (editorRefs.current.get(t.id)?.reload() !== false) continue;
+            toast.warning("File changed on disk", {
+              id: `reload-conflict:${normalizedPath}`,
+              description: `${t.title} has unsaved edits, so the new version was not loaded. Reload drops your edits; keeping them means saving will ask before overwriting.`,
+              duration: Number.POSITIVE_INFINITY,
+              action: {
+                label: "Reload",
+                onClick: () => editorRefs.current.get(t.id)?.reload(true),
+              },
+              cancel: { label: "Keep mine", onClick: () => {} },
+            });
           }
         },
       );

@@ -47,6 +47,8 @@ const TOOL_LABELS: Record<string, (input: Record<string, unknown>) => string> =
     bash_run: (i) => `Running ${ellipsize(String(i.command ?? ""), 60)}`,
     bash_background: (i) =>
       `Spawning ${ellipsize(String(i.command ?? ""), 60)}`,
+    run_app: () => `Waiting for you to start the app`,
+    run_tests: () => `Waiting for you to run the tests`,
     bash_logs: () => `Reading logs`,
     bash_list: () => `Listing background processes`,
     bash_kill: () => `Stopping background process`,

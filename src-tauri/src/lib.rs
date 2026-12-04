@@ -379,10 +379,17 @@ pub fn run() {
             shell::shell_run_command,
             shell::shell_session_open,
             shell::shell_session_run,
+            shell::shell_session_run_live,
+            shell::shell_run_cancel,
+            shell::shell_write_run_log,
             shell::shell_session_close,
             shell::shell_bg_spawn,
             shell::shell_bg_logs,
             shell::shell_bg_kill,
+            shell::shell_bg_restart,
+            shell::shell_bg_kill_session,
+            shell::shell_bg_kill_under,
+            shell::project_detect_commands,
             shell::shell_bg_list,
             workspace::wsl_list_distros,
             workspace::wsl_default_distro,
@@ -451,6 +458,9 @@ pub fn run() {
                     #[cfg(target_os = "macos")]
                     modules::window_presentation::macos::uninstall();
                     if let Some(state) = app.try_state::<lsp::LspState>() {
+                        state.kill_all();
+                    }
+                    if let Some(state) = app.try_state::<shell::ShellState>() {
                         state.kill_all();
                     }
                     if let Some(state) = app.try_state::<control::ControlState>() {

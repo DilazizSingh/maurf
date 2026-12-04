@@ -40,6 +40,10 @@ export type Live = {
     sessionId: string,
   ) => { tabId: number; leafId: number } | null;
   readLeafBuffer: (leafId: number) => string | null;
+  /** Opens `path` in the editor at `line` (1-based). */
+  openFileAt: (path: string, line: number) => void;
+  /** Opens a new terminal tab in `cwd` and runs `command` there once it starts. */
+  openTerminalWith: (cwd: string | null, title: string, command: string) => boolean;
 };
 
 export type AgentRunStatus =
@@ -178,6 +182,8 @@ const NOOP_LIVE: Live = {
   openPreview: () => false,
   spawnManagedAgent: () => null,
   readLeafBuffer: () => null,
+  openFileAt: () => {},
+  openTerminalWith: () => false,
 };
 
 const CHATS_LRU_CAP = 8;

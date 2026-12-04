@@ -1,18 +1,23 @@
 pub mod background;
+pub mod detect;
+pub mod diagnose;
+pub mod live;
+pub mod redact;
 pub mod ringbuffer;
 pub mod session;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::Manager;
 
-use crate::modules::proc::capture::{self, Limits};
+use crate::modules::proc::capture::{self, Killer, Limits, Tap};
 #[cfg(windows)]
 use crate::modules::workspace::validate_wsl_distro_name;
 use crate::modules::workspace::{authorize_spawn_cwd, WorkspaceEnv, WorkspaceRegistry};
@@ -65,7 +70,7 @@ pub async fn shell_run_command(
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        run_blocking(trimmed, cwd_path, workspace, dur)
+        run_blocking(trimmed, cwd_path, workspace, dur, None)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -79,13 +84,21 @@ fn clamp_timeout(timeout_secs: Option<u64>) -> Duration {
     )
 }
 
+/// Hooks for a streamed run: `tap` sees output as it arrives, `on_spawn` gets
+/// the killer for the whole process tree.
+pub struct Live {
+    pub tap: Tap,
+    pub on_spawn: Box<dyn FnOnce(Killer) + Send>,
+}
+
 pub(crate) fn run_blocking_inner(
     command: String,
     cwd: Option<String>,
     workspace: WorkspaceEnv,
     dur: Duration,
+    live: Option<Live>,
 ) -> Result<CommandOutput, String> {
-    run_blocking(command, cwd, workspace, dur)
+    run_blocking(command, cwd, workspace, dur, live)
 }
 
 fn run_blocking(
@@ -93,6 +106,7 @@ fn run_blocking(
     cwd: Option<String>,
     workspace: WorkspaceEnv,
     dur: Duration,
+    live: Option<Live>,
 ) -> Result<CommandOutput, String> {
     let mut cmd = build_oneshot_command(&command, &workspace, cwd.as_deref())?;
     if let (WorkspaceEnv::Local, Some(dir)) = (&workspace, cwd) {
@@ -103,15 +117,15 @@ fn run_blocking(
         .stderr(Stdio::piped());
     crate::modules::proc::hide_console(&mut cmd);
 
-    let captured = capture::run(
-        &mut cmd,
-        dur,
-        Limits {
-            stdout: MAX_OUTPUT_BYTES,
-            stderr: MAX_OUTPUT_BYTES,
-            stop_on_stdout_cap: false,
-        },
-    )
+    let limits = Limits {
+        stdout: MAX_OUTPUT_BYTES,
+        stderr: MAX_OUTPUT_BYTES,
+        stop_on_stdout_cap: false,
+    };
+    let captured = match live {
+        Some(live) => capture::run_tree(&mut cmd, dur, limits, live.tap, live.on_spawn),
+        None => capture::run(&mut cmd, dur, limits),
+    }
     .map_err(|e| {
         log::warn!("shell_run_command failed: {e}");
         e.to_string()
@@ -133,6 +147,8 @@ fn run_blocking(
 pub struct ShellState {
     sessions: RwLock<HashMap<u32, Arc<ShellSession>>>,
     bg: RwLock<HashMap<u32, Arc<BackgroundProc>>>,
+    /// Live runs by the caller's run id (the chat tool-call id).
+    runs: Mutex<HashMap<String, Killer>>,
     next_session_id: AtomicU32,
     next_bg_id: AtomicU32,
 }
@@ -142,6 +158,7 @@ impl Default for ShellState {
         Self {
             sessions: RwLock::new(HashMap::new()),
             bg: RwLock::new(HashMap::new()),
+            runs: Mutex::new(HashMap::new()),
             next_session_id: AtomicU32::new(1),
             next_bg_id: AtomicU32::new(1),
         }
@@ -217,10 +234,106 @@ pub async fn shell_session_run(
             cwd.as_deref(),
             &effective_workspace,
         )?;
-        session.run(command, cwd, workspace, dur)
+        session.run(command, cwd, workspace, dur, None)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// `shell_session_run`, streaming redacted output to `on_output` while it runs.
+/// `run_id` lets `shell_run_cancel` kill the run's whole process tree.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn shell_session_run_live(
+    app: tauri::AppHandle,
+    id: u32,
+    command: String,
+    cwd: Option<String>,
+    timeout_secs: Option<u64>,
+    workspace: Option<WorkspaceEnv>,
+    run_id: String,
+    on_output: Channel<String>,
+) -> Result<SessionRunOutput, String> {
+    let session = app
+        .state::<ShellState>()
+        .sessions
+        .read()
+        .unwrap()
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| "no shell session".to_string())?;
+    let dur = clamp_timeout(timeout_secs);
+    tauri::async_runtime::spawn_blocking(move || {
+        let effective_workspace = workspace
+            .clone()
+            .unwrap_or_else(|| session.workspace.clone());
+        authorize_spawn_cwd(
+            &app.state::<WorkspaceRegistry>(),
+            cwd.as_deref(),
+            &effective_workspace,
+        )?;
+        let stream = live::LiveStream::start(on_output, session.sentinel().to_string())?;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (flag, key, registry) = (cancelled.clone(), run_id.clone(), app.clone());
+        let on_spawn = Box::new(move |kill: Killer| {
+            let cancel: Killer = Arc::new(move || {
+                flag.store(true, Ordering::Release);
+                kill();
+            });
+            registry.state::<ShellState>().runs.lock().unwrap().insert(key, cancel);
+        });
+        let result = session.run(
+            command,
+            cwd,
+            workspace,
+            dur,
+            Some(Live {
+                tap: stream.tap(),
+                on_spawn,
+            }),
+        );
+        app.state::<ShellState>().runs.lock().unwrap().remove(&run_id);
+        drop(stream); // flushes the last output before the result returns
+        let mut out = result?;
+        out.cancelled = cancelled.load(Ordering::Acquire);
+        Ok(out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Saves a run's shown (already redacted) output to a temp log and returns the
+/// command that prints it, for "show in terminal".
+#[tauri::command]
+pub fn shell_write_run_log(run_id: String, text: String) -> Result<String, String> {
+    let name: String = run_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(64)
+        .collect();
+    let dir = std::env::temp_dir().join("maurf-runs");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{}.log", if name.is_empty() { "run" } else { &name }));
+    std::fs::write(&path, redact::redact(&text).as_bytes()).map_err(|e| e.to_string())?;
+    Ok(print_file_command(&path.to_string_lossy()))
+}
+
+/// `type` is understood by both cmd and PowerShell, the Windows terminal shells.
+fn print_file_command(path: &str) -> String {
+    if cfg!(windows) {
+        format!("type \"{path}\"")
+    } else {
+        format!("cat '{}'", path.replace('\'', r"'\''"))
+    }
+}
+
+/// Kills a live run and everything it started. Unknown or finished ids are a no-op.
+#[tauri::command]
+pub fn shell_run_cancel(state: tauri::State<ShellState>, run_id: String) {
+    let kill = state.runs.lock().unwrap().remove(&run_id);
+    if let Some(kill) = kill {
+        kill();
+    }
 }
 
 #[tauri::command]
@@ -235,6 +348,7 @@ pub async fn shell_bg_spawn(
     command: String,
     cwd: Option<String>,
     workspace: Option<WorkspaceEnv>,
+    session: Option<String>,
 ) -> Result<u32, String> {
     let workspace = WorkspaceEnv::from_option(workspace);
     tauri::async_runtime::spawn_blocking(move || {
@@ -243,7 +357,7 @@ pub async fn shell_bg_spawn(
             cwd.as_deref(),
             &workspace,
         )?;
-        let proc = background::spawn(command, cwd, workspace)?;
+        let proc = background::spawn(command, cwd, workspace, session)?;
         let state = app.state::<ShellState>();
         let id = state.next_bg_id.fetch_add(1, Ordering::Relaxed);
         state.bg.write().unwrap().insert(id, proc);
@@ -251,6 +365,80 @@ pub async fn shell_bg_spawn(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Stops the process tree and starts the same command again under the same handle.
+#[tauri::command]
+pub async fn shell_bg_restart(app: tauri::AppHandle, handle: u32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<ShellState>();
+        let old = state
+            .bg
+            .read()
+            .unwrap()
+            .get(&handle)
+            .cloned()
+            .ok_or_else(|| "no background handle".to_string())?;
+        old.kill();
+        let _ = old.child.wait();
+        authorize_spawn_cwd(
+            &app.state::<WorkspaceRegistry>(),
+            old.cwd.as_deref(),
+            &old.workspace,
+        )?;
+        let fresh = background::spawn(
+            old.command.clone(),
+            old.cwd.clone(),
+            old.workspace.clone(),
+            old.session.clone(),
+        )?;
+        state.bg.write().unwrap().insert(handle, fresh);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Stops every background process a chat session started (its Stop button).
+#[tauri::command]
+pub fn shell_bg_kill_session(state: tauri::State<ShellState>, session: String) {
+    state.kill_bg_where(|p| p.session.as_deref() == Some(session.as_str()));
+}
+
+/// Stops every background process running inside `root` (a closed project).
+#[tauri::command]
+pub async fn shell_bg_kill_under(app: tauri::AppHandle, root: String) -> Result<(), String> {
+    // is_under canonicalizes, which touches the disk.
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<ShellState>().kill_bg_where(|p| p.is_under(&root));
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+impl ShellState {
+    fn kill_bg_where(&self, pred: impl Fn(&BackgroundProc) -> bool) {
+        let doomed: Vec<_> = self
+            .bg
+            .read()
+            .unwrap()
+            .values()
+            .filter(|p| !p.exited.load(Ordering::Acquire) && pred(p))
+            .cloned()
+            .collect();
+        for p in doomed {
+            p.kill();
+        }
+    }
+
+    /// App exit: destructors are not guaranteed, so kill every tree explicitly.
+    pub fn kill_all(&self) {
+        self.kill_bg_where(|_| true);
+        let runs: Vec<_> = self.runs.lock().unwrap().drain().map(|(_, k)| k).collect();
+        for kill in runs {
+            kill();
+        }
+    }
 }
 
 #[tauri::command]
@@ -348,6 +536,7 @@ mod tests {
             None,
             WorkspaceEnv::Local,
             Duration::from_secs(timeout_secs),
+            None,
         )
         .expect("run")
     }
@@ -390,4 +579,18 @@ mod tests {
         let args: Vec<_> = cmd.get_args().collect();
         assert_eq!(args, vec!["-c", "echo hi"]);
     }
+}
+
+/// Run and test commands found in the project files at `root`.
+#[tauri::command]
+pub async fn project_detect_commands(
+    root: String,
+    workspace: Option<WorkspaceEnv>,
+) -> Result<detect::ProjectCommands, String> {
+    let workspace = WorkspaceEnv::from_option(workspace);
+    tauri::async_runtime::spawn_blocking(move || {
+        detect::detect(&crate::modules::workspace::resolve_path(&root, &workspace))
+    })
+    .await
+    .map_err(|e| e.to_string())
 }

@@ -16,6 +16,7 @@ import { BUILTIN_AGENTS } from "../lib/agents";
 import { useAgentsStore } from "./agentsStore";
 import { usePlanStore } from "./planStore";
 import { createContextAwareTransport } from "../lib/transport";
+import { native } from "../lib/native";
 import type { ToolContext } from "../tools/tools";
 import {
   chats,
@@ -158,6 +159,8 @@ export async function stopRun(sessionId: string): Promise<void> {
   const c = getChat(sessionId);
   if (!c) return;
   useChatStore.getState().patchAgentMeta({ lastOutcome: "stopped" });
+  // Stopping the task also stops the apps and processes it started.
+  void native.shellBgKillSession(sessionId).catch(() => {});
   const last = c.messages[c.messages.length - 1];
   const open =
     last?.role === "assistant"

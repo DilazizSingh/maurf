@@ -782,6 +782,7 @@ const RenderedTool = memo(function RenderedTool({
     <Tool
       toolName={toolName}
       state={part.state}
+      toolCallId={part.toolCallId}
       input={part.input}
       output={"output" in part ? part.output : undefined}
       errorText={"errorText" in part ? part.errorText : undefined}

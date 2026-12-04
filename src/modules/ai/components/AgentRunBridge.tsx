@@ -35,6 +35,8 @@ export type DiffOpenInput = {
 export type AgentRunBridgeProps = {
   openAiDiffTab: (input: DiffOpenInput) => number | null;
   closeAiDiffTab: (approvalId: string) => void;
+  /** Opens a file whose AI edit was approved and written, so it stays open. */
+  openAcceptedFile?: (path: string) => void;
 };
 
 export function AgentRunBridge(props: AgentRunBridgeProps) {
@@ -58,7 +60,12 @@ function Bridge({
   sessionId,
   openAiDiffTab,
   closeAiDiffTab,
+  openAcceptedFile,
 }: BridgeProps) {
+  // Diffs this bridge opened (approval id -> file), and those already reopened
+  // as editors after approval. Empty on mount, so loading history opens nothing.
+  const diffPathsRef = useRef(new Map<string, string>());
+  const acceptedRef = useRef(new Set<string>());
   const chat = useMemo(() => getOrCreateChat(sessionId), [sessionId]);
   const { status, messages, addToolApprovalResponse } = useChat<UIMessage>({
     chat,
@@ -189,6 +196,7 @@ function Bridge({
 
     const pending: Pending[] = [];
     const toClose = new Set<string>();
+    const toOpen: string[] = [];
 
     for (const m of messages) {
       if (m.role !== "assistant") continue;
@@ -197,6 +205,19 @@ function Bridge({
         if (!info) continue;
         const { state, approvalId, path, derive } = info;
         if (!approvalId) continue;
+        const approved =
+          (part as { approval?: { approved?: boolean } }).approval?.approved ===
+          true;
+        const accepted = diffPathsRef.current.get(approvalId);
+        if (
+          state === "output-available" &&
+          approved &&
+          accepted &&
+          !acceptedRef.current.has(approvalId)
+        ) {
+          acceptedRef.current.add(approvalId);
+          toOpen.push(accepted);
+        }
         if (state === "approval-requested") {
           if (!openedRef.current.has(approvalId)) {
             pending.push({ approvalId, path, derive });
@@ -215,6 +236,7 @@ function Bridge({
       openedRef.current.delete(id);
       closeAiDiffTab(id);
     }
+    for (const path of new Set(toOpen)) openAcceptedFile?.(path);
 
     if (pending.length === 0) return;
 
@@ -245,6 +267,7 @@ function Bridge({
           }
           proposed = r.content;
         }
+        diffPathsRef.current.set(p.approvalId, abs);
         openAiDiffTab({
           path: abs,
           originalContent: original.content,
@@ -258,7 +281,13 @@ function Bridge({
     return () => {
       cancelled = true;
     };
-  }, [messages, fileMutationFingerprint, openAiDiffTab, closeAiDiffTab]);
+  }, [
+    messages,
+    fileMutationFingerprint,
+    openAiDiffTab,
+    closeAiDiffTab,
+    openAcceptedFile,
+  ]);
 
   return null;
 }

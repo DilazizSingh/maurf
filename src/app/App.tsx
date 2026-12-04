@@ -1387,8 +1387,13 @@ export default function App() {
 
   const handleDeleteSpace = useCallback(
     (id: string) => {
+      const closedRoot = useSpaces
+        .getState()
+        .spaces.find((s) => s.id === id)?.root;
       const nextSpaceId = useSpaces.getState().remove(id);
       if (!nextSpaceId) return;
+      // Closing a project stops the apps the agent started inside it.
+      if (closedRoot) void native.shellBgKillUnder(closedRoot).catch(() => {});
       const root = useSpaces
         .getState()
         .spaces.find((s) => s.id === nextSpaceId)?.root;
@@ -1547,6 +1552,11 @@ export default function App() {
     [openFileTab],
   );
 
+  const openAcceptedFile = useCallback(
+    (path: string) => void openFileTab(path, true),
+    [openFileTab],
+  );
+
   // `target.side` (open to the side) has no host support yet: plain open.
   const openPaletteFile = useCallback(
     (path: string, target: OpenFileTarget) => {
@@ -1621,6 +1631,7 @@ export default function App() {
     home,
     openPreviewTab,
     newAgentTab,
+    openFileAt: openContentHit,
     terminalRefs,
   });
 
@@ -1916,6 +1927,7 @@ export default function App() {
               <AgentRunBridge
                 openAiDiffTab={openAiDiffTab}
                 closeAiDiffTab={closeAiDiffTab}
+                openAcceptedFile={openAcceptedFile}
               />
               <LocalAgentNotificationsBridge />
             </>

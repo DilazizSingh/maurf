@@ -62,6 +62,15 @@ function readFastThemeId(): string {
   return window.localStorage.getItem(FAST_PATH_THEME_ID) ?? DEFAULT_THEME_ID;
 }
 
+/** No theme was ever loaded in this webview: most likely a first launch. */
+export function neverLoadedTheme(): boolean {
+  try {
+    return window.localStorage.getItem(FAST_PATH_THEME_ID) === null;
+  } catch {
+    return false;
+  }
+}
+
 function writeFastThemeId(id: string): void {
   try { window.localStorage.setItem(FAST_PATH_THEME_ID, id); } catch { /* ignore */ }
 }

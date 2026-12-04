@@ -13,7 +13,6 @@ export type MenuCommandId =
   | ShortcutId
   | "workspace.clone"
   | "git.graph"
-  | "view.togglePanel"
   | "ai.settings"
   | "help.shortcuts"
   | "help.about"

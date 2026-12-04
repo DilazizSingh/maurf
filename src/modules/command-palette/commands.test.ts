@@ -46,6 +46,7 @@ function baseContext(
     toggleSidebar: noop,
     toggleHiddenFiles: noop,
     toggleAi: noop,
+    toggleTerminalPanel: noop,
     askAiSelection: noop,
     openSettings: noop,
     openKeyboardShortcuts: noop,

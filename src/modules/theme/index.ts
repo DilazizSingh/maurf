@@ -1,4 +1,5 @@
-export { ThemeProvider, useTheme } from "./ThemeProvider";
+export { neverLoadedTheme, ThemeProvider, useTheme } from "./ThemeProvider";
+export { needsThemeChoice } from "./firstRun";
 export { LivePageResizeBridge } from "./LivePageResizeBridge";
 export { WindowVibrancyBridge } from "./WindowVibrancyBridge";
 export { WindowActivityBridge } from "./WindowActivityBridge";

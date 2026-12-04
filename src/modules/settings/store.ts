@@ -34,6 +34,10 @@ import { LazyStore } from "@tauri-apps/plugin-store";
 
 export type ThemePref = "system" | "light" | "dark";
 
+export function isThemePref(v: unknown): v is ThemePref {
+  return v === "system" || v === "light" || v === "dark";
+}
+
 export const DEFAULT_THEME_ID = "maurf-default";
 
 export type BackgroundKind = "none" | "image";
@@ -415,7 +419,10 @@ export async function loadPreferences(): Promise<Preferences> {
   const map = new Map<string, unknown>(entries);
   const get = <T>(k: string): T | undefined => map.get(k) as T | undefined;
   return {
-    theme: get<ThemePref>(KEY_THEME) ?? DEFAULT_PREFERENCES.theme,
+    theme: ((): ThemePref => {
+      const stored = get<unknown>(KEY_THEME);
+      return isThemePref(stored) ? stored : DEFAULT_PREFERENCES.theme;
+    })(),
     themeId: get<string>(KEY_THEME_ID) ?? DEFAULT_PREFERENCES.themeId,
     backgroundKind:
       get<BackgroundKind>(KEY_BG_KIND) ?? DEFAULT_PREFERENCES.backgroundKind,
@@ -644,6 +651,18 @@ export async function setTheme(value: ThemePref): Promise<void> {
 
 export async function setThemeId(value: string): Promise<void> {
   await writePref(KEY_THEME_ID, value);
+}
+
+/** The theme choice exactly as stored: undefined when never chosen. */
+export async function getSavedThemeChoice(): Promise<{
+  themeId: unknown;
+  mode: unknown;
+}> {
+  const [themeId, mode] = await Promise.all([
+    store.get(KEY_THEME_ID),
+    store.get(KEY_THEME),
+  ]);
+  return { themeId, mode };
 }
 
 /** Slider stores 0..1. Actual rendered opacity is halved in SurfaceLayer

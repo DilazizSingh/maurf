@@ -94,6 +94,7 @@ import { AgentStatusPill } from "@/modules/ai/components/AgentStatusPill";
 import {
   TabSwitcherHud,
   type CloseTabsPlan,
+  dormantShellTab,
   useTabSwitcher,
   useTabs,
   useWindowTitle,
@@ -122,6 +123,8 @@ import { subscribeWindowPresentation } from "@/modules/terminal/ghostty/windowPr
 import {
   LivePageResizeBridge,
   ThemeProvider,
+  needsThemeChoice,
+  neverLoadedTheme,
   useThemeFileEditing,
   WindowActivityBridge,
   WindowVibrancyBridge,
@@ -184,6 +187,9 @@ const BenchBridge = __MAURF_BENCH__
   ? lazy(() => import("@/bench/BenchBridge"))
   : null;
 
+// First-run theme picker: loaded only when no theme choice is saved.
+const ThemeWelcome = lazy(() => import("@/modules/theme/ThemeWelcome"));
+
 export default function App() {
   const {
     tabs,
@@ -204,6 +210,7 @@ export default function App() {
     newAgentTab,
     newAgentGroupTab,
     newPrivateTab,
+    warmTab,
     openFileTab,
     pinTab,
     newPreviewTab,
@@ -352,6 +359,19 @@ export default function App() {
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
+  // Shown up front on a fresh install (no flash of the workspace); the saved
+  // choice then confirms it, or brings it up for a missing/corrupted theme.
+  // Bench builds start from a fresh profile every run and must not stop here.
+  const [themeWelcome, setThemeWelcome] = useState(
+    () => !__MAURF_BENCH__ && neverLoadedTheme(),
+  );
+  useEffect(() => {
+    if (__MAURF_BENCH__) return;
+    void needsThemeChoice()
+      .then(setThemeWelcome)
+      .catch(() => setThemeWelcome(false));
+  }, []);
+
   const spaceTabs = useMemo(
     () => tabs.filter((t) => t.spaceId === (activeSpaceId ?? DEFAULT_SPACE_ID)),
     [tabs, activeSpaceId],
@@ -396,7 +416,7 @@ export default function App() {
   useModelGuard(keysLoaded);
 
   const activeTab = tabs.find((t) => t.id === activeId);
-  const regions = useWorkbenchRegions(spaceTabs, activeId);
+  const regions = useWorkbenchRegions(spaceTabs, activeId, warmTab);
   const termTab = tabs.find((t) => t.id === regions.termId);
   const docTab = tabs.find((t) => t.id === regions.docId);
   // The docked agent panel and the floating window show the same chat; only
@@ -646,17 +666,43 @@ export default function App() {
   });
   const askPresence = usePresence(Boolean(askPopup), 120);
 
+  // A shell that never started (a fresh space, or what closing the last
+  // terminal left) gives way to the new terminal instead of sitting beside it.
+  const replacingDormantShell = useCallback(
+    (open: () => number) => {
+      const dormant = dormantShellTab(
+        tabsRef.current,
+        activeSpaceIdRef.current ?? DEFAULT_SPACE_ID,
+      );
+      const id = open();
+      if (dormant) closeTab(dormant.id);
+      return id;
+    },
+    [closeTab],
+  );
+
   const openNewTab = useCallback(() => {
-    newTab(inheritedCwdForNewTab());
-  }, [newTab, inheritedCwdForNewTab]);
+    replacingDormantShell(() => newTab(inheritedCwdForNewTab()));
+  }, [replacingDormantShell, newTab, inheritedCwdForNewTab]);
 
   const openNewPrivateTab = useCallback(() => {
-    newPrivateTab(inheritedCwdForNewTab());
-  }, [newPrivateTab, inheritedCwdForNewTab]);
+    replacingDormantShell(() => newPrivateTab(inheritedCwdForNewTab()));
+  }, [replacingDormantShell, newPrivateTab, inheritedCwdForNewTab]);
 
   const openNewBlockTab = useCallback(() => {
-    newBlockTab(inheritedCwdForNewTab());
-  }, [newBlockTab, inheritedCwdForNewTab]);
+    replacingDormantShell(() => newBlockTab(inheritedCwdForNewTab()));
+  }, [replacingDormantShell, newBlockTab, inheritedCwdForNewTab]);
+
+  // Opening the panel with no terminal to show starts one.
+  const toggleTerminalPanel = useCallback(() => {
+    if (regions.panelHidden && regions.termTabs.length === 0) openNewTab();
+    else regions.togglePanel();
+  }, [
+    regions.panelHidden,
+    regions.termTabs.length,
+    regions.togglePanel,
+    openNewTab,
+  ]);
 
   const launchAgentGroup = useCallback(
     (request: AgentLaunchRequest) => {
@@ -717,7 +763,7 @@ export default function App() {
 
   const cdInNewTab = useCallback(
     (path: string) => {
-      const tabId = newTab(path);
+      const tabId = replacingDormantShell(() => newTab(path));
       setTimeout(() => {
         const tab = tabsRef.current.find((x) => x.id === tabId);
         if (!tab || tab.kind !== "terminal") return;
@@ -727,7 +773,7 @@ export default function App() {
         t.focus();
       }, 80);
     },
-    [newTab],
+    [replacingDormantShell, newTab],
   );
 
 
@@ -1040,6 +1086,7 @@ export default function App() {
       "view.zoomOut": zoomOut,
       "view.zoomReset": zoomReset,
       "view.zenMode": () => setZenMode((v) => !v),
+      "view.togglePanel": toggleTerminalPanel,
       "workspace.openFolder": () => void pickFolder(),
       "workspace.openFile": () => void pickFile(),
       "editor.undo": () => editorRefs.current.get(activeId)?.undo(),
@@ -1079,11 +1126,14 @@ export default function App() {
       zoomOut,
       zoomReset,
       activateAgentTarget,
+      toggleTerminalPanel,
     ],
   );
 
   const shortcutsDisabled = useCallback(
     (id: ShortcutId, e: KeyboardEvent) => {
+      // The first-run theme picker is modal: inert stops clicks, not keys.
+      if (themeWelcome) return true;
       const terminalPaneCount =
         activeTab?.kind === "terminal"
           ? leafIds(activeTab.paneTree).length
@@ -1134,7 +1184,7 @@ export default function App() {
       }
       return false;
     },
-    [activeTab, captureActiveSelection],
+    [activeTab, captureActiveSelection, themeWelcome],
   );
 
   useGlobalShortcuts(shortcutHandlers, { isDisabled: shortcutsDisabled });
@@ -1143,6 +1193,7 @@ export default function App() {
   // shortcut's own handler; the rest are menu-only commands.
   const runMenuCommand = useCallback(
     (id: MenuCommandId) => {
+      if (themeWelcome) return;
       const handler = shortcutHandlers[id as ShortcutId];
       if (handler) {
         handler(new KeyboardEvent("keydown"));
@@ -1156,9 +1207,6 @@ export default function App() {
           break;
         case "git.graph":
           openGitGraphFromContext();
-          break;
-        case "view.togglePanel":
-          regions.togglePanel();
           break;
         case "ai.settings":
           useChatStore.getState().openAiSettings();
@@ -1191,7 +1239,7 @@ export default function App() {
           break;
       }
     },
-    [shortcutHandlers, openGitGraphFromContext, regions.togglePanel],
+    [shortcutHandlers, openGitGraphFromContext, themeWelcome],
   );
 
   useEffect(() => {
@@ -1274,14 +1322,12 @@ export default function App() {
         (t) => t.kind === "terminal" && hasLeaf(t.paneTree, leafId),
       );
       if (!tab || tab.kind !== "terminal") return;
-      // Last pane of the last tab: quit instead of respawning a shell.
-      if (leafIds(tab.paneTree).length === 1 && all.length === 1) {
-        void getCurrentWindow().close();
-      } else {
-        closePaneByLeaf(leafId);
-      }
+      // A shell's last pane closes its tab; the last terminal of a space
+      // leaves a cold one behind and the panel hides (the app keeps running).
+      if (leafIds(tab.paneTree).length === 1) closeTab(tab.id);
+      else closePaneByLeaf(leafId);
     },
-    [closePaneByLeaf],
+    [closePaneByLeaf, closeTab],
   );
 
   const handleEditorDirty = useCallback(
@@ -1431,6 +1477,7 @@ export default function App() {
             toggleSidebar,
             toggleHiddenFiles,
             toggleAi: togglePanelAndFocus,
+            toggleTerminalPanel,
             askAiSelection: askFromSelection,
             openSettings: () => void openSettingsWindow(),
             openFolder: () => void pickFolder(),
@@ -1462,6 +1509,7 @@ export default function App() {
       toggleSidebar,
       toggleHiddenFiles,
       togglePanelAndFocus,
+      toggleTerminalPanel,
       askFromSelection,
       activeSpaceId,
       handleNewSpace,
@@ -1597,12 +1645,15 @@ export default function App() {
             />
           </Suspense>
         )}
-        <div className="relative flex h-screen flex-col overflow-hidden bg-frame text-foreground">
+        <div
+          inert={themeWelcome}
+          className="relative flex h-screen flex-col overflow-hidden bg-frame text-foreground"
+        >
           {!zenMode && (
             <Header
               onToggleSidebar={toggleSidebar}
               sidebarOpen={!sidebarCollapsed}
-              onTogglePanel={regions.togglePanel}
+              onTogglePanel={toggleTerminalPanel}
               panelOpen={!regions.panelHidden}
               onToggleAgentPanel={togglePanelAndFocus}
               agentPanelOpen={agentDockOpen}
@@ -1934,6 +1985,11 @@ export default function App() {
             onConfirmAppClose={confirmAppClose}
           />
         </div>
+        {themeWelcome ? (
+          <Suspense fallback={<div className="fixed inset-0 z-50 bg-frame" />}>
+            <ThemeWelcome onDone={() => setThemeWelcome(false)} />
+          </Suspense>
+        ) : null}
       </TooltipProvider>
     </ThemeProvider>
   );

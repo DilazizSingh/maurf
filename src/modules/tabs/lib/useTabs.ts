@@ -398,8 +398,35 @@ export function planCloseOtherTabs(
   };
 }
 
-export function canReplaceLastTab(tab: Tab): tab is GitHistoryTab {
-  return tab.kind === "git-history";
+// A space keeps at least one tab, so closing its last Git graph or terminal
+// swaps in a cold shell: it spawns nothing until the terminal panel shows it.
+export function canReplaceLastTab(
+  tab: Tab,
+): tab is GitHistoryTab | TerminalTab {
+  return tab.kind === "git-history" || tab.kind === "terminal";
+}
+
+/**
+ * The space's only terminal tab when it is a plain shell that never started
+ * (a fresh space, or what closing the last terminal left behind). A new
+ * terminal takes its place instead of opening beside it.
+ */
+export function dormantShellTab(
+  tabs: Tab[],
+  spaceId: string,
+): TerminalTab | null {
+  const terms = tabs.filter(
+    (t) => t.spaceId === spaceId && t.kind === "terminal",
+  );
+  const t = terms.length === 1 ? terms[0] : null;
+  return t?.kind === "terminal" &&
+    t.cold &&
+    t.paneTree.kind === "leaf" &&
+    !t.blocks &&
+    !t.private &&
+    t.customTitle === undefined
+    ? t
+    : null;
 }
 
 export function planSingleTabClose(
@@ -412,16 +439,17 @@ export function planSingleTabClose(
   if (fallback === null) {
     const closing = tabs.find((tab) => tab.id === closingId);
     if (!closing || !canReplaceLastTab(closing)) return null;
+    const terminal = closing.kind === "terminal";
     const replacement = coldTerminalTab(
       allocId(),
       allocId(),
       closing.spaceId,
-      closing.repoRoot,
+      terminal ? closing.cwd : closing.repoRoot,
     );
     return {
       tabs: tabs.map((tab) => (tab.id === closingId ? replacement : tab)),
       closeIds: [closingId],
-      disposeLeafIds: [],
+      disposeLeafIds: terminal ? leafIds(closing.paneTree) : [],
       nextActiveId: activeId === closingId ? replacement.id : activeId,
     };
   }
@@ -654,15 +682,26 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     renderActiveId(next);
   }, []);
 
+  const warmTab = useCallback(
+    (id: number) => {
+      setTabs((curr) =>
+        curr.some((x) => x.id === id && x.cold)
+          ? curr.map((x) => (x.id === id ? { ...x, cold: false } : x))
+          : curr,
+      );
+    },
+    [setTabs],
+  );
+
   // Activating a cold tab warms it: one choke point for every activation path.
+  // Terminal tabs are the exception: the host warms them once the terminal
+  // panel shows them, so a hidden panel never spawns a shell.
   useEffect(() => {
     if (!booted) return;
-    setTabs((curr) => {
-      const t = curr.find((x) => x.id === activeId);
-      if (!t?.cold) return curr;
-      return curr.map((x) => (x.id === activeId ? { ...x, cold: false } : x));
-    });
-  }, [activeId, booted, setTabs]);
+    if (tabsRef.current.find((x) => x.id === activeId)?.kind === "terminal")
+      return;
+    warmTab(activeId);
+  }, [activeId, booted, warmTab]);
 
   const allocId = useCallback(() => nextIdRef.current++, []);
 
@@ -1524,6 +1563,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     setActiveId,
     allocId,
     booted,
+    warmTab,
     replaceTabs,
     moveTabToSpace,
     reorderTab,

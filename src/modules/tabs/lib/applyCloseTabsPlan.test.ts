@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyCloseTabsPlan,
+  dormantShellTab,
   planCloseTabsToRight,
   planSingleTabClose,
   type Tab,
@@ -42,8 +43,32 @@ describe("applyCloseTabsPlan", () => {
     expect(first?.nextActiveId).toBe(1);
     expect(first?.tabs.map((tab) => tab.id)).toEqual([1, 3]);
     expect(planSingleTabClose(first.tabs, 2, 1, noAllocation)).toBeNull();
-    expect(planSingleTabClose(first.tabs, 1, 1, noAllocation)).toBeNull();
     expect(tabs).toHaveLength(3);
+  });
+
+  it("replaces the last terminal of a space with a cold shell and disposes its panes", () => {
+    const last: Tab = { ...terminal(1, 10), cwd: "/proj" } as Tab;
+    let nextId = 5;
+    const result = planSingleTabClose(
+      [last, editor(3, "b")],
+      1,
+      1,
+      () => nextId++,
+    );
+    expect(result?.closeIds).toEqual([1]);
+    expect(result?.disposeLeafIds).toEqual([10]);
+    expect(result?.nextActiveId).toBe(5);
+    expect(result?.tabs[0]).toMatchObject({
+      id: 5,
+      kind: "terminal",
+      spaceId: "a",
+      cwd: "/proj",
+      cold: true,
+      paneTree: { kind: "leaf", id: 6 },
+    });
+    // The cold shell it leaves is what a new terminal takes over.
+    if (!result) throw new Error("Expected a replacement plan");
+    expect(dormantShellTab(result.tabs, "a")?.id).toBe(5);
   });
 
   it("preserves the active tab when closing a background editor", () => {
@@ -99,6 +124,24 @@ describe("applyCloseTabsPlan", () => {
       cwd: "/repo",
       cold: true,
     });
+  });
+
+  it("finds a dormant shell only when it is the space's one plain cold terminal", () => {
+    const cold = (id: number, over: Partial<Tab> = {}) =>
+      ({ ...terminal(id, id * 10), cold: true, ...over }) as Tab;
+    expect(dormantShellTab([cold(1), editor(2)], "a")?.id).toBe(1);
+    expect(dormantShellTab([cold(1)], "b")).toBeNull();
+    expect(dormantShellTab([terminal(1, 10)], "a")).toBeNull();
+    expect(dormantShellTab([cold(1), terminal(2, 20)], "a")).toBeNull();
+    expect(
+      dormantShellTab([cold(1, { blocks: true } as Partial<Tab>)], "a"),
+    ).toBeNull();
+    expect(
+      dormantShellTab([cold(1, { private: true } as Partial<Tab>)], "a"),
+    ).toBeNull();
+    expect(
+      dormantShellTab([cold(1, { customTitle: "api" } as Partial<Tab>)], "a"),
+    ).toBeNull();
   });
 
   it("closes exactly the planned tabs and returns terminal leaves to dispose", () => {

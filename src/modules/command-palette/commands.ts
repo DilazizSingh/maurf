@@ -57,6 +57,7 @@ export type CommandPaletteActionContext = {
   toggleSidebar: () => void;
   toggleHiddenFiles: () => void;
   toggleAi: () => void;
+  toggleTerminalPanel: () => void;
   askAiSelection: () => void;
   openSettings: () => void;
   openFolder: () => void;
@@ -306,6 +307,15 @@ export function createCommandItems(
       icon: SidebarLeftIcon,
       shortcutId: "sidebar.toggle",
       run: ctx.toggleSidebar,
+    },
+    {
+      id: "view.togglePanel",
+      title: "Toggle terminal panel",
+      group: "View",
+      keywords: ["terminal", "panel", "bottom", "shell", "show", "hide"],
+      icon: TerminalIcon,
+      shortcutId: "view.togglePanel",
+      run: ctx.toggleTerminalPanel,
     },
     {
       id: "explorer.toggleHidden",

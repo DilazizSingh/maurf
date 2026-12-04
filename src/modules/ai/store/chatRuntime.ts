@@ -1,6 +1,8 @@
 import { Chat, type UIMessage } from "@ai-sdk/react";
 import {
   type ChatTransport,
+  getToolName,
+  isToolUIPart,
   lastAssistantMessageIsCompleteWithApprovalResponses,
 } from "ai";
 import {
@@ -17,11 +19,15 @@ import { createContextAwareTransport } from "../lib/transport";
 import type { ToolContext } from "../tools/tools";
 import {
   chats,
+  getChat,
   getActiveProviderKey,
   seedMessages,
   touchChat,
   useChatStore,
 } from "./chatStore";
+
+/** Sessions whose Stop is closing tool calls: no auto-continue meanwhile. */
+const holdAutoSend = new Set<string>();
 
 function makeChat(sessionId: string): Chat<UIMessage> {
   const readCache = new Map<string, { size: number; hash: number }>();
@@ -63,7 +69,7 @@ function makeChat(sessionId: string): Chat<UIMessage> {
         activeFile: live.getActiveFile(),
       };
     },
-    getPlanMode: () => usePlanStore.getState().active,
+    getMode: () => usePlanStore.getState().mode,
     getLmstudioBaseURL: () => usePreferencesStore.getState().lmstudioBaseURL,
     getLmstudioModelId: () => usePreferencesStore.getState().lmstudioModelId,
     getMlxBaseURL: () => usePreferencesStore.getState().mlxBaseURL,
@@ -113,7 +119,9 @@ function makeChat(sessionId: string): Chat<UIMessage> {
     id: sessionId,
     transport,
     messages: initialMessages,
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
+    sendAutomaticallyWhen: (o) =>
+      !holdAutoSend.has(sessionId) &&
+      lastAssistantMessageIsCompleteWithApprovalResponses(o),
     onError: (e) => {
       const message = e instanceof Error ? e.message : String(e);
       const store = useChatStore.getState();
@@ -139,6 +147,42 @@ export function getOrCreateChat(sessionId: string): Chat<UIMessage> {
   const c = makeChat(sessionId);
   touchChat(sessionId, c);
   return c;
+}
+
+/**
+ * Stop the run at any point. A run paused on approval has no stream to abort,
+ * so its unexecuted tool calls are closed as errors. That leaves every call
+ * with a result, so the next message is valid for the provider.
+ */
+export async function stopRun(sessionId: string): Promise<void> {
+  const c = getChat(sessionId);
+  if (!c) return;
+  useChatStore.getState().patchAgentMeta({ lastOutcome: "stopped" });
+  const last = c.messages[c.messages.length - 1];
+  const open =
+    last?.role === "assistant"
+      ? last.parts.filter(
+          (p) =>
+            isToolUIPart(p) &&
+            (p.state === "approval-requested" ||
+              p.state === "approval-responded"),
+        )
+      : [];
+  holdAutoSend.add(sessionId);
+  try {
+    for (const p of open) {
+      if (!isToolUIPart(p)) continue;
+      await c.addToolOutput({
+        tool: getToolName(p),
+        toolCallId: p.toolCallId,
+        state: "output-error",
+        errorText: "Stopped by user before it ran.",
+      });
+    }
+  } finally {
+    holdAutoSend.delete(sessionId);
+  }
+  await c.stop();
 }
 
 export async function sendMessage(text: string): Promise<boolean> {

@@ -262,6 +262,22 @@ export async function checkWritableCanonical(
   }
 }
 
+/**
+ * True when `path` is `dir` or inside it. Case-sensitive, and any leftover
+ * `..` counts as outside, so a mismatch errs toward asking the user.
+ */
+export function isInsideDir(path: string, dir: string): boolean {
+  const norm = (s: string) =>
+    s
+      .replace(/\\/g, "/")
+      .replace(/^\/\/\?\//, "")
+      .replace(/\/+$/, "");
+  const p = norm(path);
+  const d = norm(dir);
+  if (!d || p.split("/").includes("..")) return false;
+  return p === d || p.startsWith(`${d}/`);
+}
+
 export function checkShellCommand(cmd: string): SafetyResult {
   const c = cmd.trim();
   if (c.length === 0) {

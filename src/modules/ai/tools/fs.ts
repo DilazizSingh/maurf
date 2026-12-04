@@ -6,7 +6,7 @@ import {
   checkWritableCanonical,
 } from "../lib/security";
 import { newQueuedEditId, usePlanStore } from "../store/planStore";
-import { resolvePath, type ToolContext } from "./context";
+import { isOutsideProject, resolvePath, type ToolContext } from "./context";
 
 const READ_BYTE_CAP = 25 * 1024;
 const READ_LINE_CAP = 2000;
@@ -40,6 +40,7 @@ export function buildFsTools(ctx: ToolContext) {
           .optional()
           .describe("Max lines to return. Default 2000."),
       }),
+      needsApproval: ({ path }) => isOutsideProject(ctx, path),
       execute: async ({ path, offset, limit }) => {
         const reqPath = resolvePath(path, ctx.getCwd());
         const safety = await checkReadableCanonical(reqPath, native.canonicalize);
@@ -116,6 +117,7 @@ export function buildFsTools(ctx: ToolContext) {
           .string()
           .describe("Absolute path, or relative to the active terminal cwd."),
       }),
+      needsApproval: ({ path }) => isOutsideProject(ctx, path),
       execute: async ({ path }) => {
         const reqPath = resolvePath(path, ctx.getCwd());
         const safety = await checkReadableCanonical(reqPath, native.canonicalize);

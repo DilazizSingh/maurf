@@ -59,6 +59,7 @@ import { modelLabel } from "../lib/modelOptions";
 import { toggleFavoriteModel } from "../lib/modelPrefs";
 import { useChatStore } from "../store/chatStore";
 import { usePreferencesStore } from "@/modules/settings/preferences";
+import { ModeSwitcher, RunStatus } from "./AgentModeControls";
 import { ModelSelector } from "./ModelSelector";
 
 const PROVIDER_ICON = {
@@ -87,10 +88,14 @@ const KEY_GATED: ReadonlySet<ProviderId> = new Set(["openrouter", "nvidia"]);
 /** Attach, voice, model, send / stop: the composer's own actions, for the AI panel. */
 export function ComposerActions() {
   const c = useComposer();
+  // A run paused on approval is still a run: offer Stop, not Send.
+  const awaiting = useChatStore(
+    (s) => s.agentMeta.status === "awaiting-approval",
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   return (
-    <div ref={rowRef} className="flex items-center gap-0.5">
+    <div ref={rowRef} className="@container flex items-center gap-0.5">
       <input
         ref={fileInputRef}
         type="file"
@@ -138,9 +143,11 @@ export function ComposerActions() {
           )}
         </IconBtn>
       )}
+      <RunStatus />
       <span className="flex-1" />
+      <ModeSwitcher />
       <ModelSelector anchorRef={rowRef} />
-      {c.isBusy ? (
+      {c.isBusy || awaiting ? (
         <Button
           type="button"
           size="icon"

@@ -59,6 +59,8 @@ export type AgentMeta = {
   lastCachedTokens: number;
   hitStepCap: boolean;
   compactionNotice: { droppedCount: number; at: number } | null;
+  /** How the last run ended, for the composer's run status; null before any run. */
+  lastOutcome: "done" | "stopped" | null;
 };
 
 const ZERO_USAGE: AgentUsage = {
@@ -77,6 +79,7 @@ const IDLE_META: AgentMeta = {
   lastCachedTokens: 0,
   hitStepCap: false,
   compactionNotice: null,
+  lastOutcome: null,
 };
 
 type MiniState = {

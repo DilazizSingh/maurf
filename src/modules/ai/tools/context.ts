@@ -1,3 +1,6 @@
+import { native } from "../lib/native";
+import { isInsideDir } from "../lib/security";
+
 export type ToolContext = {
   /** Active terminal tab cwd, used to resolve relative paths. Null = home. */
   getCwd: () => string | null;
@@ -21,6 +24,30 @@ export type ToolContext = {
   /** Active chat session id — used by tools that persist per-session state (todos). */
   getSessionId: () => string | null;
 };
+
+/**
+ * `needsApproval` for read tools: reads outside the open workspace pause for
+ * the user. With no workspace open there is no project boundary to enforce.
+ */
+export async function isOutsideProject(
+  ctx: ToolContext,
+  rawPath: string,
+): Promise<boolean> {
+  const root = ctx.getWorkspaceRoot();
+  if (!root) return false;
+  let abs: string;
+  try {
+    abs = resolvePath(rawPath, ctx.getCwd());
+  } catch {
+    return true;
+  }
+  // Canonical forms resolve symlinks and `..`; a path that does not exist yet
+  // keeps its literal form, which isInsideDir treats strictly.
+  const [p, r] = await Promise.all(
+    [abs, root].map((x) => native.canonicalize(x).catch(() => x)),
+  );
+  return !isInsideDir(p, r);
+}
 
 export function resolvePath(rawPath: string, cwd: string | null): string {
   if (rawPath.startsWith("/") || /^[a-zA-Z]:[\\/]/.test(rawPath))

@@ -3,9 +3,12 @@ import { cn } from "@/lib/utils";
 import {
   Cancel01Icon,
   Edit02Icon,
+  File01Icon,
   FileEditIcon,
   FilePlusIcon,
   FolderAddIcon,
+  FolderOpenIcon,
+  Search01Icon,
   TerminalIcon,
   Tick02Icon,
   ToolsIcon,
@@ -28,6 +31,14 @@ const TOOL_META: Record<string, { label: string; icon: typeof FilePlusIcon }> =
     create_directory: { label: "Create directory", icon: FolderAddIcon },
     bash_run: { label: "Run shell command", icon: TerminalIcon },
     bash_background: { label: "Spawn background process", icon: TerminalIcon },
+    // Read tools only ask when the path is outside the open project.
+    read_file: { label: "Read file outside project", icon: File01Icon },
+    list_directory: {
+      label: "List folder outside project",
+      icon: FolderOpenIcon,
+    },
+    grep: { label: "Search outside project", icon: Search01Icon },
+    glob: { label: "Find files outside project", icon: Search01Icon },
   };
 
 function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {

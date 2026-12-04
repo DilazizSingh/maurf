@@ -7,6 +7,7 @@ import { currentWorkspaceEnv } from "@/modules/workspace";
 import { native } from "./native";
 import { checkReadable } from "./security";
 import type { ToolContext } from "../tools/tools";
+import type { AgentMode } from "../store/planStore";
 
 async function readMaurfMd(
   workspaceRoot: string | null,
@@ -54,7 +55,7 @@ type Deps = {
   onUsage?: (delta: AgentUsageDelta) => void;
   onCompact?: (info: { droppedCount: number }) => void;
   onFinishMeta?: (info: { hitStepCap: boolean; finishReason: string }) => void;
-  getPlanMode?: () => boolean;
+  getMode?: () => AgentMode;
 };
 
 type SendOptions = {
@@ -94,7 +95,7 @@ export function createContextAwareTransport(deps: Deps) {
       nvidiaModelId: deps.getNvidiaModelId?.(),
       customEndpoints: deps.getCustomEndpoints?.(),
       customEndpointKeys: deps.getCustomEndpointKeys?.(),
-      planMode: deps.getPlanMode?.(),
+      mode: deps.getMode?.(),
       projectMemory,
       uiMessages: messagesForRun,
       abortSignal: options.abortSignal,

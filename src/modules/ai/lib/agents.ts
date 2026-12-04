@@ -1,4 +1,5 @@
 import { LazyStore } from "@tauri-apps/plugin-store";
+import type { AgentMode } from "../store/planStore";
 
 export type AgentIconId =
   | "coder"
@@ -82,12 +83,15 @@ export const BUILTIN_AGENTS: readonly Agent[] = [
 const STORE_PATH = "maurf-ai-agents.json";
 const KEY_CUSTOM = "customAgents";
 const KEY_ACTIVE = "activeAgentId";
+const KEY_MODE = "agentMode";
+const MODES: readonly AgentMode[] = ["ask", "plan", "agent"];
 
 const store = new LazyStore(STORE_PATH, { defaults: {}, autoSave: 200 });
 
 export type LoadedAgents = {
   custom: Agent[];
   activeId: string;
+  mode: AgentMode;
 };
 
 export async function loadAgents(): Promise<LoadedAgents> {
@@ -95,11 +99,23 @@ export async function loadAgents(): Promise<LoadedAgents> {
   const entries = await store.entries();
   let custom: Agent[] | undefined;
   let activeId: string | undefined;
+  let mode: AgentMode = "agent";
   for (const [k, v] of entries) {
     if (k === KEY_CUSTOM) custom = v as Agent[];
     else if (k === KEY_ACTIVE) activeId = v as string;
+    else if (k === KEY_MODE && MODES.includes(v as AgentMode))
+      mode = v as AgentMode;
   }
-  return { custom: custom ?? [], activeId: activeId ?? BUILTIN_AGENTS[0].id };
+  return {
+    custom: custom ?? [],
+    activeId: activeId ?? BUILTIN_AGENTS[0].id,
+    mode,
+  };
+}
+
+export async function saveAgentMode(mode: AgentMode): Promise<void> {
+  await store.set(KEY_MODE, mode);
+  await store.save();
 }
 
 export async function saveCustomAgents(custom: Agent[]): Promise<void> {

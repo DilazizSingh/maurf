@@ -39,6 +39,7 @@ import { SLASH_COMMANDS, MAURF_CMD_RE } from "../lib/slashCommands";
 import { Spinner } from "@/components/ui/spinner";
 import { useChatStore } from "../store/chatStore";
 import { sendMessage } from "../store/chatRuntime";
+import { usePlanStore } from "../store/planStore";
 import type {
   ChatStatus,
   DynamicToolUIPart,
@@ -211,6 +212,16 @@ export function AiChatView({
   const patchAgentMeta = useChatStore((s) => s.patchAgentMeta);
   const showContinue =
     !isBusy && hitStepCap && lastMessage?.role === "assistant";
+  const planMode = usePlanStore((s) => s.mode === "plan");
+  const awaiting = useChatStore(
+    (s) => s.agentMeta.status === "awaiting-approval",
+  );
+  const showPlanApprove =
+    planMode &&
+    !isBusy &&
+    !awaiting &&
+    !error &&
+    lastMessage?.role === "assistant";
   const editingId = useChatStore((s) => s.editingMessageId);
   let lastPromptId: string | null = null;
   for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -275,6 +286,14 @@ export function AiChatView({
             }}
           />
         )}
+        {showPlanApprove && (
+          <PlanApproveRow
+            onApprove={() => {
+              usePlanStore.getState().setMode("agent");
+              void sendMessage(PLAN_APPROVED_PROMPT);
+            }}
+          />
+        )}
         {error && (
           <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             <div className="font-medium">Request failed.</div>
@@ -316,6 +335,30 @@ const CompactionNotice = memo(function CompactionNotice({
         className="text-[10.5px] underline opacity-70 hover:opacity-100"
       >
         Dismiss
+      </button>
+    </div>
+  );
+});
+
+const PLAN_APPROVED_PROMPT =
+  "I approve the plan above. Implement it now: follow the steps in order, keep a todo list of them, and finish with the verification steps.";
+
+const PlanApproveRow = memo(function PlanApproveRow({
+  onApprove,
+}: {
+  onApprove: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2 rounded-md border border-border/50 bg-card/60 px-2.5 py-1.5 text-[11px]">
+      <span className="flex-1 text-muted-foreground">
+        Happy with the plan? Reply to revise it, or run it.
+      </span>
+      <button
+        type="button"
+        onClick={onApprove}
+        className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        Approve and run in Agent mode
       </button>
     </div>
   );

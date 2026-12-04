@@ -16,8 +16,17 @@ export type QueuedEdit = {
   description?: string;
 };
 
+/**
+ * Ask: read-only answers. Plan: read-only exploration that ends in a plan.
+ * Agent: full tool set. Enforced by `buildTools`, not just the prompt.
+ */
+export type AgentMode = "ask" | "plan" | "agent";
+
 type PlanState = {
+  mode: AgentMode;
+  /** `mode === "plan"`, kept for existing readers. */
   active: boolean;
+  setMode: (mode: AgentMode) => void;
   queue: QueuedEdit[];
   toggle: () => void;
   enable: () => void;
@@ -35,12 +44,18 @@ export function newQueuedEditId(): string {
 }
 
 export const usePlanStore = create<PlanState>((set, get) => ({
+  mode: "agent",
   active: false,
+  setMode: (mode) =>
+    set((s) => ({
+      mode,
+      active: mode === "plan",
+      queue: mode === "plan" ? s.queue : [],
+    })),
   queue: [],
-  toggle: () =>
-    set((s) => ({ active: !s.active, queue: s.active ? [] : s.queue })),
-  enable: () => set({ active: true }),
-  disable: () => set({ active: false, queue: [] }),
+  toggle: () => get().setMode(get().active ? "agent" : "plan"),
+  enable: () => get().setMode("plan"),
+  disable: () => get().setMode("agent"),
   enqueue: (q) => set((s) => ({ queue: [...s.queue, q] })),
   removeOne: (id) =>
     set((s) => ({ queue: s.queue.filter((q) => q.id !== id) })),

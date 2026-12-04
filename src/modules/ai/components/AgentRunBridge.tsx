@@ -103,6 +103,7 @@ function Bridge({
     return n;
   }, [messages]);
 
+  const prevRun = useRef({ sessionId, status: "idle" as AgentRunStatus });
   useEffect(() => {
     let runStatus: AgentRunStatus;
     if (approvalsPending > 0) runStatus = "awaiting-approval";
@@ -110,15 +111,26 @@ function Bridge({
     else if (status === "streaming") runStatus = "streaming";
     else if (status === "error") runStatus = "error";
     else runStatus = "idle";
+    const prev =
+      prevRun.current.sessionId === sessionId ? prevRun.current.status : "idle";
+    prevRun.current = { sessionId, status: runStatus };
+    // A run that went quiet without Stop finished on its own.
+    const ended =
+      runStatus === "idle" &&
+      prev !== "idle" &&
+      prev !== "error" &&
+      useChatStore.getState().agentMeta.lastOutcome !== "stopped";
     patch({
       status: runStatus,
       approvalsPending,
+      ...(runStatus === "thinking" ? { lastOutcome: null } : {}),
+      ...(ended ? { lastOutcome: "done" as const } : {}),
       ...(runStatus === "idle" || runStatus === "error"
         ? { step: null }
         : {}),
       ...(runStatus === "idle" ? { error: null } : {}),
     });
-  }, [status, approvalsPending, patch]);
+  }, [sessionId, status, approvalsPending, patch]);
 
   useEffect(() => {
     if (approvalsPending > 0) openPanel();

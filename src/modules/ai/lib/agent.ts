@@ -24,6 +24,7 @@ import {
   type CustomEndpoint,
   type ProviderId,
 } from "../config";
+import type { AgentMode } from "../store/planStore";
 import { buildTools, type ToolContext } from "../tools/tools";
 import { compactModelMessagesDetailed } from "./compact";
 import { withFriendlyHttpErrors } from "./errors";
@@ -322,8 +323,20 @@ export function buildConfiguredLanguageModel(
   });
 }
 
-const PLAN_MODE_PROMPT = `## PLAN MODE — ACTIVE
-Mutating tools (write_file, edit, multi_edit, create_directory) will queue their changes for the user to review as a single diff. Do NOT execute bash_run or bash_background while plan mode is active — restrict yourself to reads (read_file, grep, glob, list_directory) and the queued mutations. After queueing the full set of edits, stop and return a brief summary; do not continue acting until the user has accepted/rejected.`;
+// Tools are filtered per mode in `buildTools`; these prompts only explain why.
+const MODE_PROMPTS: Record<AgentMode, string | null> = {
+  agent: null,
+  ask: `## ASK MODE — ACTIVE (read-only)
+Answer the user's questions about their code and environment. You can only read: read_file, list_directory, grep, glob, terminal output. You cannot edit files or run commands in this mode; those tools are not available. If the user wants a change made, explain what you would change and tell them to switch to Agent mode.`,
+  plan: `## PLAN MODE — ACTIVE (read-only)
+Explore the codebase with read-only tools, then reply with a plan for the user to review. You cannot edit files or run commands in this mode; those tools are not available. Do not write code changes as if they were applied.
+Format the plan in markdown:
+1. **Goal**: one sentence.
+2. **Steps**: a numbered list. For each step give the files involved and the exact change.
+3. **Risks**: what could break.
+4. **Verification**: how to check it worked (commands, tests, manual checks).
+End there. The user will approve the plan and run it in Agent mode.`,
+};
 
 function buildStableSystem(
   modelId: string,
@@ -379,7 +392,7 @@ export type RunAgentOptions = {
   nvidiaModelId?: string;
   customEndpoints?: readonly CustomEndpoint[];
   customEndpointKeys?: CustomEndpointKeys;
-  planMode?: boolean;
+  mode?: AgentMode;
   projectMemory?: string | null;
   uiMessages: UIMessage[];
   abortSignal?: AbortSignal;
@@ -432,9 +445,10 @@ export async function runAgentStream(opts: RunAgentOptions) {
     opts.onCompact?.({ droppedCount: compact.droppedCount });
   }
 
+  const mode = opts.mode ?? "agent";
   const prompt = prepareAgentPrompt(
     stableSystem,
-    opts.planMode ? PLAN_MODE_PROMPT : null,
+    MODE_PROMPTS[mode],
     compactedHistory,
     provider,
   );
@@ -445,7 +459,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
     system: prompt.system,
     messages: prompt.messages,
     allowSystemInMessages: false,
-    tools: buildTools(opts.toolContext),
+    tools: buildTools(opts.toolContext, mode),
     stopWhen: stepCountIs(MAX_AGENT_STEPS),
     abortSignal: opts.abortSignal,
     onStepFinish: (step) => {

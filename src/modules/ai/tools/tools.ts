@@ -1,3 +1,5 @@
+import type { ToolSet } from "ai";
+import type { AgentMode } from "../store/planStore";
 import { buildManagedAgentTools } from "./agent";
 import { buildEditTools } from "./edit";
 import { buildFsTools } from "./fs";
@@ -14,8 +16,10 @@ export { resolvePath, type ToolContext } from "./context";
  *
  * Approval policy:
  *  - Read-only tools (`read_file`, `list_directory`, `grep`, `glob`)
- *    auto-execute, but go through the security guard which refuses obvious
- *    secret paths (.env*, .ssh/, credentials, etc.).
+ *    auto-execute inside the workspace and ask for approval outside it
+ *    (`isOutsideProject`). All go through the security guard which refuses
+ *    obvious secret paths (.env*, .ssh/, credentials, etc.).
+ *  - Ask and Plan modes get only `READ_ONLY_TOOLS` (see `buildTools`).
  *  - Mutating tools (`write_file`, `edit`, `multi_edit`, `create_directory`,
  *    `run_command`) require explicit user approval — the AI SDK pauses on
  *    tool-call and surfaces a `tool-approval-request` part that the UI
@@ -28,8 +32,11 @@ export { resolvePath, type ToolContext } from "./context";
  * active terminal's cwd (provided via `getCwd`); it should not invent paths
  * outside that.
  */
-export function buildTools(ctx: import("./context").ToolContext) {
-  return {
+export function buildTools(
+  ctx: import("./context").ToolContext,
+  mode: AgentMode = "agent",
+): ToolSet {
+  const all = {
     ...buildFsTools(ctx),
     ...buildEditTools(ctx),
     ...buildSearchTools(ctx),
@@ -39,4 +46,25 @@ export function buildTools(ctx: import("./context").ToolContext) {
     ...buildTodoTools(ctx),
     ...buildManagedAgentTools(ctx),
   } as const;
+  if (mode === "agent") return all;
+  // Ask and Plan: the model is never given a write or exec tool, so it cannot
+  // call one even if it tries. An allow-list, so a new tool stays out by default.
+  return Object.fromEntries(
+    Object.entries(all).filter(([name]) => READ_ONLY_TOOLS.has(name)),
+  );
 }
+
+/** Tools that never write files, run commands or drive another agent. */
+export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  "read_file",
+  "list_directory",
+  "grep",
+  "glob",
+  "get_terminal_output",
+  "suggest_command", // renders a card; only the user's click inserts it, unexecuted
+  "bash_logs",
+  "bash_list",
+  "read_agent_output",
+  "run_subagent", // subagents only get read_file/list_directory/grep/glob
+  "todo_write", // chat checklist, not a file
+]);

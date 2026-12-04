@@ -5,9 +5,11 @@ import {
   loadAgents,
   newAgentId,
   saveActiveAgentId,
+  saveAgentMode,
   saveCustomAgents,
   type Agent,
 } from "../lib/agents";
+import { usePlanStore } from "./planStore";
 
 const CHANGED_EVENT = "maurf://ai-agents-changed";
 
@@ -37,8 +39,14 @@ export const useAgentsStore = create<AgentsState>((set, get) => ({
   hydrate: async () => {
     if (initialized) return;
     initialized = true;
-    const { custom, activeId } = await loadAgents();
+    const { custom, activeId, mode } = await loadAgents();
     set({ customAgents: custom, activeId, hydrated: true });
+    // Restore the Ask/Plan/Agent choice, then save every later change.
+    // Subscribing after the restore keeps the default from overwriting it.
+    usePlanStore.getState().setMode(mode);
+    usePlanStore.subscribe((s, prev) => {
+      if (s.mode !== prev.mode) void saveAgentMode(s.mode);
+    });
 
     void listen(CHANGED_EVENT, async () => {
       const fresh = await loadAgents();

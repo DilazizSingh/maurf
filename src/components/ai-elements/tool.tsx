@@ -24,6 +24,10 @@ import {
   ToolsIcon,
 } from "@hugeicons/core-free-icons";
 import { useChatStore } from "@/modules/ai/store/chatStore";
+import {
+  type DiffLine,
+  DiffLines,
+} from "@/modules/ai/components/PlanDiffReview";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
 import type { ComponentProps, ReactNode } from "react";
@@ -155,8 +159,11 @@ const ToolImpl = ({
   // body, which is huge and re-renders per token.
   const showInputBody = !isHeavy && Boolean(input);
   const showOutputBody = !isHeavy && output !== undefined;
+  // File edits open to a diff once their input has finished streaming.
+  const showDiff =
+    DIFF_TOOLS.has(toolName) && state !== "input-streaming" && Boolean(input);
   const hasDetails =
-    showInputBody || showOutputBody || Boolean(errorText);
+    showInputBody || showOutputBody || Boolean(errorText) || showDiff;
 
   return (
     <Collapsible
@@ -203,6 +210,7 @@ const ToolImpl = ({
           className={cn("maurf-collapsible-content")}
         >
           <div className="ml-3 mt-1 space-y-2 border-l border-border/60 pl-3 pb-1">
+            {showDiff ? <EditDiff toolName={toolName} input={input} /> : null}
             {showInputBody ? (
               <ToolInput toolName={toolName} input={input} />
             ) : null}
@@ -234,6 +242,35 @@ export const Tool = memo(ToolImpl, (a, b) => {
   }
   return a.input === b.input;
 });
+
+const DIFF_TOOLS = new Set(["edit", "multi_edit", "write_file"]);
+
+/** Mounted only while the row is open, so streaming never pays for it. */
+function EditDiff({ toolName, input }: { toolName: string; input: unknown }) {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const split = (s: unknown, kind: DiffLine["kind"]): DiffLine[] =>
+    typeof s === "string" && s
+      ? s.split("\n").map((text) => ({ kind, text }))
+      : [];
+  const pair = (e: Record<string, unknown>) => [
+    ...split(e.old_string, "del"),
+    ...split(e.new_string, "add"),
+  ];
+  const lines =
+    toolName === "write_file"
+      ? split(i.content, "add")
+      : toolName === "multi_edit" && Array.isArray(i.edits)
+        ? (i.edits as Record<string, unknown>[]).flatMap(pair)
+        : pair(i);
+  return (
+    <div className="space-y-1">
+      <div className="text-[10px] font-medium text-muted-foreground">
+        {toolName === "write_file" ? "New content" : "Changes"}
+      </div>
+      <DiffLines lines={lines} />
+    </div>
+  );
+}
 
 function ToolInput({ toolName, input }: { toolName: string; input: unknown }) {
   if (input == null) return null;

@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import {
   AlertCircleIcon,
   Cancel01Icon,
+  HierarchyIcon,
   Edit02Icon,
   File01Icon,
   FileEditIcon,
@@ -47,6 +48,7 @@ const TOOL_META: Record<string, { label: string; icon: typeof FilePlusIcon }> =
     },
     grep: { label: "Search outside project", icon: Search01Icon },
     glob: { label: "Find files outside project", icon: Search01Icon },
+    delegate_tasks: { label: "Start specialist agents", icon: HierarchyIcon },
   };
 
 function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
@@ -275,6 +277,30 @@ function PreviewBlock({
         <div className="text-[10.5px] text-muted-foreground/80">
           {edits.length} edit{edits.length === 1 ? "" : "s"} · review in the
           diff tab
+        </div>
+      </div>
+    );
+  }
+  if (toolName === "delegate_tasks") {
+    const subtasks = Array.isArray(input.subtasks)
+      ? (input.subtasks as Array<{ id?: string; title?: string; role?: string; depends_on?: string[] }>)
+      : [];
+    return (
+      <div className="space-y-1 text-[11.5px]">
+        <div className="text-foreground">{String(input.goal ?? "")}</div>
+        <ol className="space-y-0.5">
+          {subtasks.map((t) => (
+            <li key={String(t.id)} className="flex min-w-0 gap-1.5">
+              <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">{String(t.role ?? "")}</span>
+              <span className="min-w-0 truncate text-foreground/90">{String(t.title ?? "")}</span>
+              {t.depends_on?.length ? (
+                <span className="shrink-0 text-[10.5px] text-muted-foreground">after {t.depends_on.join(", ")}</span>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+        <div className="text-[10.5px] text-muted-foreground">
+          Each runs in its own isolated copy. Their risky actions still ask you; you review the changes before they reach the project.
         </div>
       </div>
     );

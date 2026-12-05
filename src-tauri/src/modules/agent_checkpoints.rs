@@ -238,6 +238,26 @@ fn walk(dir: &Path, shown: &Path, out: &mut Vec<(String, PathBuf)>, budget: &mut
     }
 }
 
+/// `path` as it was before the first of `checkpoints` (all of the session's
+/// when `None`) that recorded it: `Some(None)` when it did not exist, `None`
+/// when not recorded or not kept.
+pub(crate) fn original_before(root: &Path, session: &str, checkpoints: Option<&[String]>, path: &str) -> Option<Option<Vec<u8>>> {
+    let dir = session_dir(root, session).ok()?;
+    let norm = |p: &str| {
+        let p = p.replace('\\', "/");
+        if cfg!(windows) { p.to_lowercase() } else { p }
+    };
+    let want = norm(path);
+    manifests(&dir).into_iter().filter(|(_, m)| checkpoints.is_none_or(|c| c.contains(&m.id))).find_map(|(d, m)| {
+        let e = m.files.into_iter().find(|e| norm(&e.path) == want)?;
+        Some(match e.kept {
+            Kept::File => Some(Some(fs::read(d.join(e.blob?)).ok()?)),
+            Kept::Absent => Some(None),
+            Kept::Skipped => None,
+        })
+    })?
+}
+
 /// What restoring to `id` puts back: every path a checkpoint from `id` on
 /// recorded, at its earliest recorded state.
 fn targets(session_dir: &Path, id: &str) -> Result<Vec<(PathBuf, Entry)>, String> {
@@ -678,4 +698,9 @@ mod tests {
         assert_eq!(line_changes(b"", b"a\n"), (1, 0));
         assert_eq!(count_lines(b"a\nb\n"), 2);
     }
+}
+
+#[cfg(test)]
+pub(crate) fn record_for_test(root: &Path, session: &str, id: &str, paths: &[String]) {
+    record(&session_dir(root, session).unwrap(), id, "t1", "test", paths, &|p: &str| PathBuf::from(p)).unwrap();
 }

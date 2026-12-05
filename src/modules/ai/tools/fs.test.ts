@@ -88,3 +88,23 @@ it.each(["original", ""])(
     });
   },
 );
+
+it("never overwrites a file another agent task changed until it is read again", async () => {
+  const { useTaskStore } = await import("../store/taskStore");
+  usePlanStore.setState({ active: false, queue: [] });
+  useTaskStore.setState({
+    bySession: {
+      other: { sessionId: "other", filesChanged: ["/workspace/file.txt"] } as never,
+    },
+  });
+  nativeMock.readFile.mockResolvedValue({ kind: "text", content: "theirs", size: 6 });
+  expect(await queueWrite()).toMatchObject({ error: expect.stringContaining("Not overwritten") });
+  expect(nativeMock.writeFile).not.toHaveBeenCalled();
+
+  // After reading the current content, the overwrite goes through.
+  const read = buildFsTools(context).read_file.execute;
+  await read?.({ path: "/workspace/file.txt" }, options);
+  expect(await queueWrite()).toMatchObject({ ok: true });
+  expect(nativeMock.writeFile).toHaveBeenCalledOnce();
+  useTaskStore.setState({ bySession: {} });
+});

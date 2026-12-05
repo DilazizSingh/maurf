@@ -42,9 +42,18 @@ export type TaskRun = {
   checkpoints: string[];
   /** What ran, for the saved task state (no outputs). */
   tools: ToolRun[];
+  /** Specialist role acting in this task (agent_roles.rs), if any. */
+  role?: string | null;
 };
 
-export type ToolRun = { name: string; label: string; ok: boolean };
+export type ToolRun = {
+  name: string;
+  label: string;
+  ok: boolean;
+  /** How long it ran, and which call it was (joins the chat's tool part). */
+  ms?: number;
+  callId?: string;
+};
 
 export const ACTIVE_STATES: ReadonlySet<TaskState> = new Set([
   "queued",

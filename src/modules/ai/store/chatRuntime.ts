@@ -1,18 +1,21 @@
 import { Chat, type UIMessage } from "@ai-sdk/react";
 import {
   type ChatTransport,
+  type ToolSet,
   getToolName,
   isToolUIPart,
   lastAssistantMessageIsCompleteWithApprovalResponses,
 } from "ai";
 import {
   getModel,
+  isCompatModelId,
   isKnownModelId,
   providerNeedsKey,
   type ModelId,
 } from "../config";
 import { usePreferencesStore } from "@/modules/settings/preferences";
-import { BUILTIN_AGENTS } from "../lib/agents";
+import { BUILTIN_AGENTS, ROLE_PREFIX } from "../lib/agents";
+import type { AgentRole } from "../lib/native";
 import { useAgentsStore } from "./agentsStore";
 import { usePlanStore } from "./planStore";
 import { createContextAwareTransport } from "../lib/transport";
@@ -55,12 +58,46 @@ const holdAutoSend = new Set<string>();
 setSessionDescriber(sessionTitle);
 setQueuedListener(notifyQueued);
 
+/** Chats started by `delegate_tasks`: the specialist role each one runs as. */
+export const childRoles = new Map<string, string>();
+/** ...and the isolated working copy each one works in, instead of the project. */
+export const childRoots = new Map<string, string>();
+
+/** Adds the coordinator's tools to chats that are not themselves subtasks. */
+let coordinatorTools: ((sessionId: string, ctx: ToolContext) => ToolSet) | null = null;
+export function setCoordinatorTools(fn: (sessionId: string, ctx: ToolContext) => ToolSet): void {
+  coordinatorTools = fn;
+}
+
+function findRole(id: string | null | undefined): AgentRole | undefined {
+  return id ? useAgentsStore.getState().roles.find((r) => r.id === id) : undefined;
+}
+
+/** The role a new task in `sessionId` starts with: a delegated chat's, else the picked specialist. */
+function roleForNewTask(sessionId: string): string | null {
+  const child = childRoles.get(sessionId);
+  if (child) return child;
+  const active = useAgentsStore.getState().activeId;
+  return active.startsWith(ROLE_PREFIX) ? active.slice(ROLE_PREFIX.length) : null;
+}
+
+/** A role's preferred model when it can run (known, with a key), else null. */
+export function roleModel(role: AgentRole | undefined): string | null {
+  const id = role?.model;
+  if (!id) return null;
+  if (isCompatModelId(id)) return id;
+  if (!isKnownModelId(id)) return null;
+  const provider = getModel(id).provider;
+  return providerNeedsKey(provider) && !useChatStore.getState().apiKeys[provider] ? null : id;
+}
+
 function makeChat(sessionId: string): Chat<UIMessage> {
   const isActive = () => useChatStore.getState().activeSessionId === sessionId;
   const readCache = new Map<string, { size: number; hash: number }>();
+  const childRoot = () => childRoots.get(sessionId) ?? null;
   const toolContext: ToolContext = {
-    getCwd: () => useChatStore.getState().live.getCwd(),
-    getWorkspaceRoot: () => useChatStore.getState().live.getWorkspaceRoot(),
+    getCwd: () => childRoot() ?? useChatStore.getState().live.getCwd(),
+    getWorkspaceRoot: () => childRoot() ?? useChatStore.getState().live.getWorkspaceRoot(),
     getTerminalContext: () => useChatStore.getState().live.getTerminalContext(),
     isActiveTerminalPrivate: () =>
       useChatStore.getState().live.isActiveTerminalPrivate(),
@@ -73,15 +110,24 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       useChatStore.getState().live.readLeafBuffer(leafId),
     readCache,
     getSessionId: () => sessionId,
+    // One level of delegation: a subtask's chat never gets the coordinator's tools.
+    extraTools: () =>
+      coordinatorTools && !childRoles.has(sessionId) ? coordinatorTools(sessionId, toolContext) : {},
   };
 
   const transport = createContextAwareTransport({
     getKeys: () => useChatStore.getState().apiKeys,
     toolContext,
-    getModelId: () => useChatStore.getState().selectedModelId,
+    getModelId: () =>
+      roleModel(findRole(getTask(sessionId)?.role)) ??
+      useChatStore.getState().selectedModelId,
     getCustomInstructions: () =>
       usePreferencesStore.getState().customInstructions,
+    getAllowedTools: () => findRole(getTask(sessionId)?.role)?.tools ?? null,
     getAgentPersona: () => {
+      // A task keeps the role it started with, whatever is picked later.
+      const role = findRole(getTask(sessionId)?.role);
+      if (role) return { name: `${role.name} specialist`, instructions: role.instructions };
       const { activeId, customAgents } = useAgentsStore.getState();
       const all = [...BUILTIN_AGENTS, ...customAgents];
       const a = all.find((x) => x.id === activeId) ?? BUILTIN_AGENTS[0];
@@ -89,6 +135,9 @@ function makeChat(sessionId: string): Chat<UIMessage> {
     },
     getLive: () => {
       const live = useChatStore.getState().live;
+      const root = childRoot();
+      if (root)
+        return { cwd: root, terminalPrivate: false, workspaceRoot: root, activeFile: null };
       return {
         cwd: live.getCwd(),
         terminalPrivate: live.isActiveTerminalPrivate(),
@@ -96,7 +145,8 @@ function makeChat(sessionId: string): Chat<UIMessage> {
         activeFile: live.getActiveFile(),
       };
     },
-    getMode: () => usePlanStore.getState().mode,
+    // A subtask was approved to make changes: switching the panel's mode later does not stop it.
+    getMode: () => (childRoles.has(sessionId) ? "agent" : usePlanStore.getState().mode),
     getLmstudioBaseURL: () => usePreferencesStore.getState().lmstudioBaseURL,
     getLmstudioModelId: () => usePreferencesStore.getState().lmstudioModelId,
     getMlxBaseURL: () => usePreferencesStore.getState().mlxBaseURL,
@@ -119,9 +169,12 @@ function makeChat(sessionId: string): Chat<UIMessage> {
         sessionId,
         messages,
         {
-          modelId: useChatStore.getState().selectedModelId,
-          root: useChatStore.getState().live.getWorkspaceRoot(),
+          modelId:
+            roleModel(findRole(roleForNewTask(sessionId))) ??
+            useChatStore.getState().selectedModelId,
+          root: childRoot() ?? useChatStore.getState().live.getWorkspaceRoot(),
           maxActive: usePreferencesStore.getState().maxActiveAgents,
+          role: roleForNewTask(sessionId),
         },
         abortSignal,
       ),

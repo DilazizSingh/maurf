@@ -118,6 +118,149 @@ export type TaskRecord = {
   tools: { name: string; label: string; ok: boolean }[];
 };
 
+export type HistoryEvent = {
+  kind: "text" | "tool";
+  name?: string;
+  text?: string;
+  args?: string;
+  result?: string;
+  ok?: boolean;
+  ms?: number;
+  approval?: "approved" | "rejected";
+  exit_code?: number;
+};
+
+export type HistoryFileChange = {
+  path: string;
+  added: number;
+  removed: number;
+  diff?: string;
+  note?: string;
+};
+
+type HistoryBase = {
+  id: string;
+  session: string;
+  goal: string;
+  model_id: string;
+  role: string | null;
+  root: string | null;
+  started_at: number;
+  ended_at: number | null;
+  state: string;
+  error: string | null;
+};
+
+export type HistoryEntry = HistoryBase & {
+  outcome: string | null;
+  events: HistoryEvent[];
+  files: HistoryFileChange[];
+};
+
+export type HistoryEntryInput = Omit<HistoryEntry, "files"> & {
+  files_changed: string[];
+  checkpoints: string[];
+};
+
+export type HistorySummary = HistoryBase & {
+  files: string[];
+  tools: number;
+  rejected: number;
+};
+
+export type HistoryFilter = {
+  query?: string;
+  state?: string;
+  since?: number;
+  file?: string;
+};
+
+export type AgentRole = {
+  id: string;
+  name: string;
+  description: string;
+  instructions: string;
+  /** The only tools a task with this role is given. */
+  tools: string[];
+  model: string | null;
+};
+
+export type RolesLoad = { roles: AgentRole[]; path: string; error: string | null };
+
+export type NewSubtask = {
+  id: string;
+  title: string;
+  role: string;
+  prompt: string;
+  depends_on?: string[];
+};
+
+export type SubtaskState = "pending" | "running" | "done" | "failed" | "skipped" | "cancelled";
+
+export type Subtask = {
+  id: string;
+  title: string;
+  role: string;
+  prompt: string;
+  deps: string[];
+  state: SubtaskState;
+  child: string | null;
+  workspace: string | null;
+  result: string | null;
+  files: string[];
+  steps: number;
+};
+
+export type Board = {
+  session: string;
+  goal: string;
+  state: "running" | "done" | "cancelled";
+  created_ms: number;
+  steps: number;
+  subtasks: Subtask[];
+  limits: {
+    max_subtasks: number;
+    max_running: number;
+    max_total_steps: number;
+    max_subtask_steps: number;
+  };
+};
+
+export type BoardStart = {
+  id: string;
+  title: string;
+  role: string;
+  prompt: string;
+  overlays: string[];
+};
+
+export type AgentWorkspace = {
+  id: string;
+  root: string;
+  path: string;
+  mode: "git" | "copy";
+  branch: string | null;
+  created_ms: number;
+  files: number;
+  session: string | null;
+};
+
+export type WorkspaceChange = {
+  rel: string;
+  kind: "added" | "modified" | "deleted";
+  conflict: boolean;
+};
+
+export type WorkspaceFileReview = WorkspaceChange & {
+  path: string;
+  binary: boolean;
+  original: string;
+  proposed: string;
+  conflicts: number;
+  /** Hex hash of the project file as shown; apply refuses if it changed. */
+  expect: string | null;
+};
+
 /** A file someone changed after the task last saved. */
 export type FileDrift = { path: string; change: "modified" | "deleted" | "created" };
 
@@ -367,6 +510,58 @@ export const native = {
   taskCheck: (session: string) =>
     invoke<FileDrift[]>("agent_task_check", { session, workspace: currentWorkspaceEnv() }),
   taskDelete: (session: string) => invoke<void>("agent_task_delete", { session }),
+  /** Redacted, capped and diffed in Rust (agent_history.rs). */
+  historySave: (entry: HistoryEntryInput) =>
+    invoke<void>("agent_history_save", { entry, workspace: currentWorkspaceEnv() }),
+  historyList: (filter?: HistoryFilter) =>
+    invoke<HistorySummary[]>("agent_history_list", { filter: filter ?? null }),
+  historyGet: (id: string) => invoke<HistoryEntry | null>("agent_history_get", { id }),
+  historyClear: () => invoke<void>("agent_history_clear"),
+  /** Specialist roles from `agent-roles.toml` (agent_roles.rs). */
+  rolesLoad: () => invoke<RolesLoad>("agent_roles_load"),
+  /** The coordinator's task board; limits are enforced in agent_board.rs. */
+  boardPlan: (session: string, goal: string, subtasks: NewSubtask[], roles: string[]) =>
+    invoke<Board>("agent_board_plan", { session, goal, subtasks, roles }),
+  boardStart: (session: string) =>
+    invoke<[Board, BoardStart[]]>("agent_board_start", { session }),
+  boardAttach: (session: string, id: string, child: string, workspace: string | null) =>
+    invoke<Board>("agent_board_attach", { session, id, child, workspace }),
+  boardFinish: (
+    session: string,
+    id: string,
+    ok: boolean,
+    result: string,
+    files: string[],
+    steps: number,
+  ) => invoke<Board>("agent_board_finish", { session, id, ok, result, files, steps }),
+  boardCancel: (session: string) => invoke<Board | null>("agent_board_cancel", { session }),
+  boardGet: (session: string) => invoke<Board | null>("agent_board_get", { session }),
+  /** Isolated working copies for delegated agents (agent_workspace.rs). */
+  workspaceIsGit: (root: string) => invoke<boolean>("agent_workspace_is_git", { root }),
+  workspaceCreate: (
+    root: string,
+    id: string,
+    git: boolean,
+    session: string | null,
+    overlays: string[],
+  ) =>
+    invoke<AgentWorkspace>("agent_workspace_create", {
+      root,
+      id,
+      git,
+      session,
+      overlays,
+      workspace: currentWorkspaceEnv(),
+    }),
+  workspaceChanges: (id: string) =>
+    invoke<WorkspaceChange[]>("agent_workspace_changes", { id }),
+  workspaceReview: (id: string) =>
+    invoke<WorkspaceFileReview[]>("agent_workspace_review", { id }),
+  workspaceApply: (id: string, rel: string, merged: string | null, expect: string | null) =>
+    invoke<string>("agent_workspace_apply", { id, rel, merged, expect }),
+  workspaceDiscard: (id: string, keepBranch: boolean) =>
+    invoke<void>("agent_workspace_discard", { id, keepBranch }),
+  workspaceList: () => invoke<AgentWorkspace[]>("agent_workspace_list"),
   projectDetectCommands: (root: string) =>
     invoke<ProjectCommands>("project_detect_commands", {
       root,

@@ -4,11 +4,13 @@ import {
   BUILTIN_AGENTS,
   loadAgents,
   newAgentId,
+  roleAgent,
   saveActiveAgentId,
   saveAgentMode,
   saveCustomAgents,
   type Agent,
 } from "../lib/agents";
+import { type AgentRole, native } from "../lib/native";
 import { usePlanStore } from "./planStore";
 
 const CHANGED_EVENT = "maurf://ai-agents-changed";
@@ -17,9 +19,15 @@ type AgentsState = {
   hydrated: boolean;
   customAgents: Agent[];
   activeId: string;
-  /** All agents, builtin first. */
+  /** Specialist roles from agent-roles.toml, the file, and why it was not used. */
+  roles: AgentRole[];
+  rolesPath: string | null;
+  rolesError: string | null;
+  /** All agents: builtin, specialists, then custom. */
   all: () => Agent[];
   hydrate: () => Promise<void>;
+  /** Reads agent-roles.toml again (running tasks keep the role they started with). */
+  reloadRoles: () => Promise<void>;
   setActiveId: (id: string) => void;
   upsert: (agent: Agent) => void;
   remove: (id: string) => void;
@@ -35,10 +43,22 @@ export const useAgentsStore = create<AgentsState>((set, get) => ({
   hydrated: false,
   customAgents: [],
   activeId: BUILTIN_AGENTS[0].id,
-  all: () => [...BUILTIN_AGENTS, ...get().customAgents],
+  roles: [],
+  rolesPath: null,
+  rolesError: null,
+  all: () => [...BUILTIN_AGENTS, ...get().roles.map(roleAgent), ...get().customAgents],
+  reloadRoles: async () => {
+    try {
+      const r = await native.rolesLoad();
+      set({ roles: r.roles, rolesPath: r.path, rolesError: r.error });
+    } catch (e) {
+      set({ rolesError: String(e) });
+    }
+  },
   hydrate: async () => {
     if (initialized) return;
     initialized = true;
+    void get().reloadRoles();
     const { custom, activeId, mode } = await loadAgents();
     set({ customAgents: custom, activeId, hydrated: true });
     // Restore the Ask/Plan/Agent choice, then save every later change.

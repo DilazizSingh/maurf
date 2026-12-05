@@ -82,7 +82,7 @@ export function hasPendingApproval(messages: UIMessage[]): boolean {
 export function beginRequest(
   sessionId: string,
   messages: UIMessage[],
-  info: { modelId: string; root: string | null },
+  info: { modelId: string; root: string | null; role?: string | null },
 ): TaskRun {
   const last = messages[messages.length - 1];
   const cur = getTask(sessionId);
@@ -110,6 +110,7 @@ export function beginRequest(
       checkpointKey: null,
       checkpoints: [],
       tools: [],
+      role: info.role ?? null,
     };
     useTaskStore.getState().set(task);
     return task;
@@ -130,7 +131,7 @@ export function beginRequest(
 export async function startRequest(
   sessionId: string,
   messages: UIMessage[],
-  info: { modelId: string; root: string | null; maxActive: number },
+  info: { modelId: string; root: string | null; maxActive: number; role?: string | null },
   signal?: AbortSignal,
 ): Promise<void> {
   const isNew = messages[messages.length - 1]?.role === "user" || !getTask(sessionId);
@@ -237,6 +238,15 @@ async function waitForFiles(task: TaskRun, paths: string[], signal?: AbortSignal
         useTaskStore.getState().patch(task.sessionId, { state: prev, waitingFor: null });
     }
   }
+}
+
+/** Another chat's task that changed `path` in this app session, if any. */
+export function otherTaskChanged(sessionId: string | null, path: string): TaskRun | undefined {
+  const norm = (p: string) => p.replace(/\\/g, "/").toLowerCase();
+  const want = norm(path);
+  return Object.values(useTaskStore.getState().bySession).find(
+    (t) => t.sessionId !== sessionId && t.filesChanged.some((f) => norm(f) === want),
+  );
 }
 
 // ---- pause ------------------------------------------------------------------
@@ -370,6 +380,8 @@ export function trackTools(tools: ToolSet, getSessionId: () => string | null): T
         if (sid && isTaskActive(getTask(sid)))
           store.patch(sid, { state: "tool", step: label });
         let ok = false;
+        const started = Date.now();
+        const callId = (options as { toolCallId?: string } | undefined)?.toolCallId;
         try {
           const result = await (execute as (i: unknown, o: unknown) => unknown)(
             input,
@@ -392,7 +404,10 @@ export function trackTools(tools: ToolSet, getSessionId: () => string | null): T
           if (t && isTaskActive(t))
             store.patch(t.sessionId, {
               ...(t.state === "tool" ? { state: "thinking" as const } : {}),
-              tools: [...t.tools, { name, label, ok }].slice(-MAX_TOOL_RUNS),
+              tools: [
+                ...t.tools,
+                { name, label, ok, ms: Date.now() - started, callId },
+              ].slice(-MAX_TOOL_RUNS),
             });
         }
       },

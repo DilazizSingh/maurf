@@ -32,6 +32,12 @@ import {
   useSelectionAskAi,
 } from "@/modules/ai";
 import { AiComposerProvider } from "@/modules/ai/lib/composer";
+import {
+  acceptWorkspaceDiff,
+  isDeletion,
+  isWorkspaceDiff,
+  rejectWorkspaceDiff,
+} from "@/modules/ai/lib/workspaceReview";
 import { native } from "@/modules/ai/lib/native";
 import {
   CommandPalette,
@@ -1558,17 +1564,27 @@ export default function App() {
     (approvalIds: string[]) => {
       let first: number | null = null;
       for (const id of approvalIds) {
+        if (isWorkspaceDiff(id)) continue;
         first ??= settleAiDiffTab(id, true);
         respondToApproval(id, true);
       }
       if (first !== null) setActiveId(first);
+      // Agent workspace files: written into the project first; a refused
+      // apply (the file changed since) keeps its diff tab open.
+      void (async () => {
+        for (const id of approvalIds.filter(isWorkspaceDiff)) {
+          const deletion = isDeletion(id);
+          if (await acceptWorkspaceDiff(id)) settleAiDiffTab(id, !deletion);
+        }
+      })();
     },
     [settleAiDiffTab, respondToApproval, setActiveId],
   );
   const rejectAiDiff = useCallback(
     (approvalId: string) => {
       settleAiDiffTab(approvalId, false);
-      respondToApproval(approvalId, false);
+      if (isWorkspaceDiff(approvalId)) rejectWorkspaceDiff(approvalId);
+      else respondToApproval(approvalId, false);
     },
     [settleAiDiffTab, respondToApproval],
   );

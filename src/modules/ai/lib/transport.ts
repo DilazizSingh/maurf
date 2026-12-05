@@ -56,6 +56,7 @@ type Deps = {
   onCompact?: (info: { droppedCount: number }) => void;
   onFinishMeta?: (info: { hitStepCap: boolean; finishReason: string }) => void;
   getMode?: () => AgentMode;
+  getAllowedTools?: () => readonly string[] | null;
   /** Runs before each model request; may wait (queued or paused task). */
   onRequestStart?: (
     messages: UIMessage[],
@@ -102,6 +103,7 @@ export function createContextAwareTransport(deps: Deps) {
       customEndpoints: deps.getCustomEndpoints?.(),
       customEndpointKeys: deps.getCustomEndpointKeys?.(),
       mode: deps.getMode?.(),
+      allowedTools: deps.getAllowedTools?.() ?? null,
       projectMemory,
       uiMessages: messagesForRun,
       abortSignal: options.abortSignal,

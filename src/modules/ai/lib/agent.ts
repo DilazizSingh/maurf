@@ -57,6 +57,8 @@ const TOOL_LABELS: Record<string, (input: Record<string, unknown>) => string> =
     todo_write: (i) =>
       `Updating plan (${Array.isArray(i.todos) ? i.todos.length : 0} items)`,
     run_subagent: (i) => `Spawning ${String(i.type ?? "subagent")} subagent`,
+    delegate_tasks: (i) =>
+      `Coordinating ${Array.isArray(i.subtasks) ? i.subtasks.length : 0} specialist subtasks`,
   };
 
 /** Short present-tense label for a tool call, shown in the run status. */
@@ -403,6 +405,8 @@ export type RunAgentOptions = {
   customEndpoints?: readonly CustomEndpoint[];
   customEndpointKeys?: CustomEndpointKeys;
   mode?: AgentMode;
+  /** A specialist role's tools (null: every tool the mode allows). */
+  allowedTools?: readonly string[] | null;
   projectMemory?: string | null;
   uiMessages: UIMessage[];
   abortSignal?: AbortSignal;
@@ -469,7 +473,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
     system: prompt.system,
     messages: prompt.messages,
     allowSystemInMessages: false,
-    tools: buildTools(opts.toolContext, mode),
+    tools: buildTools(opts.toolContext, mode, opts.allowedTools),
     stopWhen: stepCountIs(MAX_AGENT_STEPS),
     abortSignal: opts.abortSignal,
     onStepFinish: (step) => {

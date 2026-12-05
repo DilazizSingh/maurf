@@ -17,7 +17,7 @@ pub mod operations;
 pub mod parser;
 pub mod patch;
 mod plumbing;
-mod process;
+pub(crate) mod process;
 pub mod refs;
 pub mod review;
 #[cfg(test)]

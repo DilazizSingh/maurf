@@ -1,0 +1,668 @@
+//! Isolated working copies for delegated agents, so parallel agents never
+//! write into the user's project (or each other's copy) while they work.
+//!
+//! A workspace lives in `<app data>/agent-workspaces/<id>/`, with its record in
+//! `<id>.json`. It is either a Git worktree on a new branch `maurf/agent-<id>`
+//! (only when the app passes `git`, which it does after the user agreed once)
+//! or a plain copy. Either way it is then synced to the project's working copy
+//! (uncommitted changes included), skipping ignored and heavy folders
+//! (`target`, `node_modules`, build output), and every file's size, mtime and
+//! hash are recorded as the base.
+//!
+//! The review compares the workspace with that base; a file the project also
+//! changed since is a conflict and is shown merged with conflict markers, never
+//! written over. Applying a file checks the project file is still what the
+//! review showed.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use tauri::{Emitter, Manager};
+
+use crate::modules::agent_checkpoints::original_before;
+use crate::modules::fs::file::write_atomic;
+use crate::modules::fs::read_policy::readable;
+use crate::modules::fs::to_canon;
+use crate::modules::git::process::{ensure_success, run_git};
+use crate::modules::line_diff::merge3;
+use crate::modules::workspace::{WorkspaceEnv, WorkspaceRegistry};
+
+const DIR: &str = "agent-workspaces";
+const MAX_FILES: usize = 50_000;
+const MAX_BYTES: u64 = 1 << 30;
+const MAX_TEXT_BYTES: u64 = 4 * 1024 * 1024;
+const GIT_TIMEOUT: u64 = 120;
+/// Heavy or generated folders never copied, even without a .gitignore.
+const SKIP_DIRS: &[&str] = &[
+    ".git", "node_modules", "target", "dist", "build", "out", ".next", ".nuxt", ".svelte-kit",
+    ".turbo", ".cache", "coverage", ".venv", "venv", "__pycache__", ".gradle", ".idea", ".vs",
+];
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Workspace {
+    pub id: String,
+    /// The project it was made from.
+    pub root: String,
+    /// The working copy the agent works in.
+    pub path: String,
+    /// "git" (worktree) or "copy".
+    pub mode: String,
+    pub branch: Option<String>,
+    pub created_ms: u64,
+    pub files: usize,
+    /// The chat that works here, for its checkpoints (merge bases).
+    #[serde(default)]
+    pub session: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    size: u64,
+    mtime: u128,
+    hash: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Record {
+    ws: Workspace,
+    base: BTreeMap<String, Stamp>,
+}
+
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub rel: String,
+    /// "added", "modified" or "deleted".
+    pub kind: &'static str,
+    /// The project changed this file too since the workspace was made.
+    pub conflict: bool,
+}
+
+#[derive(Serialize, Debug)]
+pub struct FileReview {
+    pub rel: String,
+    /// The project file.
+    pub path: String,
+    pub kind: &'static str,
+    pub conflict: bool,
+    pub binary: bool,
+    /// The project file now ("" when missing or binary).
+    pub original: String,
+    /// What Accept writes: the agent's version, or a merge with conflict markers.
+    pub proposed: String,
+    /// Unresolved `<<<<<<<` blocks in `proposed`.
+    pub conflicts: usize,
+    /// The project file's hash as shown (hex: JS numbers lose 64-bit
+    /// precision), checked again on apply.
+    pub expect: Option<String>,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+}
+
+/// FNV-1a: stable across builds, unlike the std hasher, so saved bases stay valid.
+fn hash_file(path: &Path) -> Option<u64> {
+    let mut f = fs::File::open(path).ok()?;
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf).ok()?;
+        if n == 0 {
+            return Some(h);
+        }
+        for b in &buf[..n] {
+            h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+}
+
+fn hex(h: u64) -> String {
+    format!("{h:016x}")
+}
+
+fn mtime(meta: &fs::Metadata) -> u128 {
+    meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0)
+}
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let meta = fs::metadata(path).ok().filter(|m| m.is_file())?;
+    Some(Stamp { size: meta.len(), mtime: mtime(&meta), hash: hash_file(path)? })
+}
+
+/// Project files that belong in a working copy, by `/`-separated relative path.
+fn walk(root: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
+    let mut out = BTreeMap::new();
+    let mut bytes = 0u64;
+    let walker = ignore::WalkBuilder::new(root)
+        .hidden(false)
+        .git_ignore(true)
+        .git_exclude(true)
+        .git_global(false)
+        .require_git(false)
+        .follow_links(false)
+        .filter_entry(|e| {
+            let name = e.file_name().to_string_lossy();
+            // `.git` is a file in a worktree: never copied, compared or deleted.
+            e.depth() == 0 || (name != ".git" && !(e.file_type().is_some_and(|t| t.is_dir()) && SKIP_DIRS.contains(&name.as_ref())))
+        })
+        .build();
+    for entry in walker.flatten() {
+        if !entry.file_type().is_some_and(|t| t.is_file()) {
+            continue;
+        }
+        let Ok(rel) = entry.path().strip_prefix(root) else { continue };
+        let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
+        if out.len() >= MAX_FILES || bytes > MAX_BYTES {
+            return Err(format!("the project is too large for an isolated copy (over {MAX_FILES} files or 1 GiB after ignores)"));
+        }
+        out.insert(rel, entry.path().to_path_buf());
+    }
+    Ok(out)
+}
+
+/// A safe relative path inside a root: no `..`, no absolute parts.
+fn join_rel(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    let p = Path::new(rel);
+    if rel.is_empty() || !p.components().all(|c| matches!(c, Component::Normal(_))) {
+        return Err(format!("invalid path {rel:?}"));
+    }
+    Ok(root.join(p))
+}
+
+fn copy_into(src: &Path, dst: &Path) -> Result<(), String> {
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::copy(src, dst).map(|_| ()).map_err(|e| format!("copy {}: {e}", src.display()))
+}
+
+/// Makes `dir` match the project's working copy: copies what differs and
+/// drops files the project no longer has.
+fn sync(root: &Path, dir: &Path) -> Result<(), String> {
+    let project = walk(root)?;
+    for (rel, src) in &project {
+        let dst = dir.join(rel);
+        let same = match (fs::metadata(src), fs::metadata(&dst)) {
+            (Ok(a), Ok(b)) if a.len() == b.len() => hash_file(src) == hash_file(&dst),
+            _ => false,
+        };
+        if !same {
+            copy_into(src, &dst)?;
+        }
+    }
+    for (rel, path) in walk(dir)? {
+        if !project.contains_key(&rel) {
+            let _ = fs::remove_file(path);
+        }
+    }
+    Ok(())
+}
+
+fn store(data: &Path) -> PathBuf {
+    data.join(DIR)
+}
+
+fn load(data: &Path, id: &str) -> Result<Record, String> {
+    if !valid_id(id) {
+        return Err("invalid workspace id".into());
+    }
+    let bytes = fs::read(store(data).join(format!("{id}.json"))).map_err(|_| "workspace not found".to_string())?;
+    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+}
+
+fn save(data: &Path, r: &Record) -> Result<(), String> {
+    let bytes = serde_json::to_vec(r).map_err(|e| e.to_string())?;
+    write_atomic(&store(data).join(format!("{}.json", r.ws.id)), &bytes).map_err(|e| e.to_string())
+}
+
+pub fn is_git(root: &Path) -> bool {
+    root.join(".git").exists()
+}
+
+fn git(cwd: &Path, args: &[&str], what: &'static str) -> Result<(), String> {
+    let out = run_git(&WorkspaceEnv::default(), Some(&to_canon(cwd)), args, GIT_TIMEOUT).map_err(|e| e.to_string())?;
+    ensure_success(&out, what).map_err(|e| e.to_string())
+}
+
+/// Workspace changes against its base.
+fn changes_of(r: &Record) -> Result<Vec<(String, &'static str)>, String> {
+    let dir = PathBuf::from(&r.ws.path);
+    let now = walk(&dir)?;
+    let mut out = Vec::new();
+    for (rel, path) in &now {
+        match r.base.get(rel) {
+            None => out.push((rel.clone(), "added")),
+            Some(b) => {
+                let Ok(meta) = fs::metadata(path) else { continue };
+                // Same size and mtime: untouched, no need to read it.
+                if meta.len() == b.size && mtime(&meta) == b.mtime {
+                    continue;
+                }
+                if meta.len() != b.size || hash_file(path) != Some(b.hash) {
+                    out.push((rel.clone(), "modified"));
+                }
+            }
+        }
+    }
+    for rel in r.base.keys() {
+        if !now.contains_key(rel) {
+            out.push((rel.clone(), "deleted"));
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+fn create(
+    data: &Path,
+    root: &Path,
+    id: &str,
+    use_git: bool,
+    session: Option<String>,
+    overlays: &[String],
+) -> Result<Workspace, String> {
+    if !valid_id(id) {
+        return Err("invalid workspace id".into());
+    }
+    let dir = store(data).join(id);
+    if dir.exists() || store(data).join(format!("{id}.json")).exists() {
+        return Err("workspace already exists".into());
+    }
+    fs::create_dir_all(store(data)).map_err(|e| e.to_string())?;
+    let git_mode = use_git && is_git(root);
+    let branch = git_mode.then(|| format!("maurf/agent-{id}"));
+    if let Some(b) = &branch {
+        git(root, &["worktree", "add", "-b", b, &to_canon(&dir), "HEAD"], "git worktree add")?;
+    } else {
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    }
+    let ws = Workspace {
+        id: id.into(),
+        root: to_canon(root),
+        path: to_canon(&dir),
+        mode: if git_mode { "git" } else { "copy" }.into(),
+        branch,
+        created_ms: now_ms(),
+        files: 0,
+        session,
+    };
+    let built = (|| {
+        sync(root, &dir)?;
+        // Work finished by the subtasks this one depends on.
+        for dep in overlays {
+            let d = load(data, dep)?;
+            let from = PathBuf::from(&d.ws.path);
+            for (rel, kind) in changes_of(&d)? {
+                let dst = join_rel(&dir, &rel)?;
+                if kind == "deleted" {
+                    let _ = fs::remove_file(dst);
+                } else {
+                    copy_into(&join_rel(&from, &rel)?, &dst)?;
+                }
+            }
+        }
+        let mut base = BTreeMap::new();
+        for (rel, path) in walk(&dir)? {
+            if let Some(s) = stamp(&path) {
+                base.insert(rel, s);
+            }
+        }
+        Ok::<_, String>(base)
+    })();
+    match built {
+        Ok(base) => {
+            let rec = Record { ws: Workspace { files: base.len(), ..ws }, base };
+            save(data, &rec)?;
+            Ok(rec.ws)
+        }
+        Err(e) => {
+            let _ = remove(data, ws, false);
+            Err(e)
+        }
+    }
+}
+
+fn remove(data: &Path, ws: Workspace, keep_branch: bool) -> Result<(), String> {
+    let dir = PathBuf::from(&ws.path);
+    let root = PathBuf::from(&ws.root);
+    let mut errors = Vec::new();
+    if ws.mode == "git" {
+        if let Err(e) = git(&root, &["worktree", "remove", "--force", &ws.path], "git worktree remove") {
+            errors.push(e);
+        }
+        let _ = git(&root, &["worktree", "prune"], "git worktree prune");
+        if let (Some(b), false) = (&ws.branch, keep_branch) {
+            if let Err(e) = git(&root, &["branch", "-D", b], "git branch -D") {
+                errors.push(e);
+            }
+        }
+    }
+    if dir.exists() {
+        if let Err(e) = fs::remove_dir_all(&dir) {
+            errors.push(format!("remove {}: {e}", dir.display()));
+        }
+    }
+    let _ = fs::remove_file(store(data).join(format!("{}.json", ws.id)));
+    if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
+}
+
+fn text_of(bytes: &[u8]) -> Option<String> {
+    (!bytes.contains(&0) && bytes.len() as u64 <= MAX_TEXT_BYTES).then(|| String::from_utf8_lossy(bytes).into_owned())
+}
+
+fn review(data: &Path, r: &Record) -> Result<Vec<FileReview>, String> {
+    let root = PathBuf::from(&r.ws.root);
+    let dir = PathBuf::from(&r.ws.path);
+    let mut out = Vec::new();
+    for (rel, kind) in changes_of(r)? {
+        let main = join_rel(&root, &rel)?;
+        let agent = join_rel(&dir, &rel)?;
+        if readable(&main).is_err() || readable(&agent).is_err() {
+            continue; // protected files (keys, .env) are never reviewed or applied
+        }
+        let main_bytes = fs::read(&main).ok();
+        let main_hash = main_bytes.as_ref().and_then(|_| hash_file(&main));
+        let expect = main_hash.map(hex);
+        let base = r.base.get(&rel);
+        // The project changed it too: it differs from what the workspace started from.
+        let conflict = match (base, &main_bytes) {
+            (Some(b), Some(_)) => main_hash != Some(b.hash),
+            (Some(_), None) => kind != "deleted",
+            (None, Some(_)) => true,
+            (None, None) => false,
+        };
+        let agent_bytes = if kind == "deleted" { Some(Vec::new()) } else { fs::read(&agent).ok() };
+        let (original, theirs) = (main_bytes.as_deref().map(text_of), agent_bytes.as_deref().map(text_of));
+        let binary = matches!(original, Some(None)) || matches!(theirs, Some(None));
+        let original = original.flatten().unwrap_or_default();
+        let theirs = theirs.flatten().unwrap_or_default();
+        let (proposed, conflicts) = if !conflict || binary {
+            (theirs, 0)
+        } else {
+            let abs = to_canon(&agent);
+            let base_text = r.ws.session.as_deref().and_then(|s| original_before(data, s, None, &abs)).map(|b| text_of(&b.unwrap_or_default()));
+            match base_text {
+                Some(Some(base)) => {
+                    let m = merge3(&base, &original, &theirs, "project", "agent");
+                    (m.text, m.conflicts)
+                }
+                // No base to merge from: show both versions whole.
+                _ => {
+                    let nl = |s: &str| if s.is_empty() || s.ends_with('\n') { "" } else { "\n" };
+                    (format!("<<<<<<< project\n{original}{}=======\n{theirs}{}>>>>>>> agent\n", nl(&original), nl(&theirs)), 1)
+                }
+            }
+        };
+        out.push(FileReview { rel, path: to_canon(&main), kind, conflict, binary, original, proposed, conflicts, expect });
+    }
+    Ok(out)
+}
+
+/// Writes one reviewed file into the project. `merged` is the text the user
+/// accepted for a conflict; otherwise the workspace's bytes are copied (or the
+/// file deleted). Refuses when the project file changed since the review.
+fn apply(r: &Record, rel: &str, merged: Option<String>, expect: Option<String>) -> Result<String, String> {
+    let main = join_rel(Path::new(&r.ws.root), rel)?;
+    let agent = join_rel(Path::new(&r.ws.path), rel)?;
+    readable(&main)?;
+    let now = fs::metadata(&main).ok().filter(|m| m.is_file()).and_then(|_| hash_file(&main)).map(hex);
+    if now != expect {
+        return Err(format!("{rel} changed in the project since the review opened; review it again"));
+    }
+    if let Some(text) = merged {
+        write_atomic(&main, text.as_bytes()).map_err(|e| e.to_string())?;
+    } else if agent.is_file() {
+        let bytes = fs::read(&agent).map_err(|e| e.to_string())?;
+        if let Some(parent) = main.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        write_atomic(&main, &bytes).map_err(|e| e.to_string())?;
+    } else if main.exists() {
+        fs::remove_file(&main).map_err(|e| e.to_string())?;
+    }
+    Ok(to_canon(&main))
+}
+
+fn list(data: &Path) -> Vec<Workspace> {
+    let mut out: Vec<Workspace> = fs::read_dir(store(data))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+        .filter_map(|e| fs::read(e.path()).ok())
+        .filter_map(|b| serde_json::from_slice::<Record>(&b).ok())
+        .map(|r| r.ws)
+        .collect();
+    out.sort_by_key(|w| std::cmp::Reverse(w.created_ms));
+    out
+}
+
+// ---- commands ----------------------------------------------------------------
+
+fn data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+/// Lets the agent's file tools work in the workspace: derived from the
+/// project, so it stops counting when the project is closed.
+fn grant(app: &tauri::AppHandle, ws: &Workspace) -> Result<(), String> {
+    app.state::<WorkspaceRegistry>()
+        .authorize_derived(Path::new(&ws.path), Path::new(&ws.root))
+        .map(|_| ())
+        .map_err(|e| format!("workspace access: {e}"))
+}
+
+fn authorized_root(app: &tauri::AppHandle, root: &str) -> Result<PathBuf, String> {
+    let canonical = fs::canonicalize(root).map_err(|e| format!("{root}: {e}"))?;
+    if !app.state::<WorkspaceRegistry>().is_authorized(&canonical) {
+        return Err("the project folder is not open".into());
+    }
+    Ok(PathBuf::from(to_canon(&canonical)))
+}
+
+/// Whether `root` is a Git repository (a file check; runs no Git command).
+#[tauri::command]
+pub async fn agent_workspace_is_git(root: String) -> bool {
+    is_git(Path::new(&root))
+}
+
+#[tauri::command]
+pub async fn agent_workspace_create(
+    app: tauri::AppHandle,
+    root: String,
+    id: String,
+    git: bool,
+    session: Option<String>,
+    overlays: Vec<String>,
+    workspace: Option<WorkspaceEnv>,
+) -> Result<Workspace, String> {
+    if WorkspaceEnv::from_option(workspace).is_wsl() {
+        return Err("isolated agent workspaces are not supported in WSL workspaces yet".into());
+    }
+    let data = data_root(&app)?;
+    let root = authorized_root(&app, &root)?;
+    let ws = crate::modules::fs::blocking(move || create(&data, &root, &id, git, session, &overlays)).await?;
+    grant(&app, &ws)?;
+    Ok(ws)
+}
+
+#[tauri::command]
+pub async fn agent_workspace_changes(app: tauri::AppHandle, id: String) -> Result<Vec<Change>, String> {
+    let data = data_root(&app)?;
+    crate::modules::fs::blocking(move || {
+        let r = load(&data, &id)?;
+        Ok(review(&data, &r)?.into_iter().map(|f| Change { rel: f.rel, kind: f.kind, conflict: f.conflict }).collect())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn agent_workspace_review(app: tauri::AppHandle, id: String) -> Result<Vec<FileReview>, String> {
+    let data = data_root(&app)?;
+    crate::modules::fs::blocking(move || review(&data, &load(&data, &id)?)).await
+}
+
+#[tauri::command]
+pub async fn agent_workspace_apply(
+    app: tauri::AppHandle,
+    id: String,
+    rel: String,
+    merged: Option<String>,
+    expect: Option<String>,
+) -> Result<String, String> {
+    let data = data_root(&app)?;
+    let r = load(&data, &id)?;
+    authorized_root(&app, &r.ws.root)?;
+    let path = crate::modules::fs::blocking(move || apply(&r, &rel, merged, expect)).await?;
+    // Open editor tabs reload from this event, as for any accepted AI edit.
+    let _ = app.emit("fs:file-written", serde_json::json!({ "path": path, "source": "agent-workspace" }));
+    Ok(path)
+}
+
+#[tauri::command]
+pub async fn agent_workspace_discard(app: tauri::AppHandle, id: String, keep_branch: bool) -> Result<(), String> {
+    let data = data_root(&app)?;
+    let ws = load(&data, &id)?.ws;
+    app.state::<WorkspaceRegistry>().revoke_derived(Path::new(&ws.path));
+    crate::modules::fs::blocking(move || remove(&data, ws, keep_branch)).await
+}
+
+#[tauri::command]
+pub async fn agent_workspace_list(app: tauri::AppHandle) -> Result<Vec<Workspace>, String> {
+    let data = data_root(&app)?;
+    let all = crate::modules::fs::blocking(move || Ok(list(&data))).await?;
+    // Grants are in memory: give them back after a restart (project still open).
+    for ws in &all {
+        let _ = grant(&app, ws);
+    }
+    Ok(all)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("proj");
+        let data = tmp.path().join("data");
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+        fs::create_dir_all(root.join("ignored")).unwrap();
+        fs::write(root.join("src/a.txt"), "one\ntwo\nthree\n").unwrap();
+        fs::write(root.join("src/b.txt"), "b\n").unwrap();
+        fs::write(root.join("node_modules/pkg/index.js"), "x").unwrap();
+        fs::write(root.join("ignored/big.bin"), "x").unwrap();
+        fs::write(root.join(".gitignore"), "ignored/\n").unwrap();
+        (tmp, root, data)
+    }
+
+    #[test]
+    fn copy_skips_heavy_and_ignored_folders() {
+        let (_t, root, data) = project();
+        let ws = create(&data, &root, "w1", false, None, &[]).unwrap();
+        let dir = PathBuf::from(&ws.path);
+        assert_eq!(ws.mode, "copy");
+        assert!(dir.join("src/a.txt").is_file());
+        assert!(!dir.join("node_modules").exists());
+        assert!(!dir.join("ignored").exists());
+        assert_eq!(ws.files, 3); // a, b, .gitignore
+        assert!(changes_of(&load(&data, "w1").unwrap()).unwrap().is_empty());
+        assert!(create(&data, &root, "w1", false, None, &[]).is_err());
+        assert!(create(&data, &root, "../x", false, None, &[]).is_err());
+    }
+
+    #[test]
+    fn review_applies_clean_changes_and_merges_conflicts() {
+        let (_t, root, data) = project();
+        let ws = create(&data, &root, "w2", false, None, &[]).unwrap();
+        let dir = PathBuf::from(&ws.path);
+        fs::write(dir.join("src/a.txt"), "one\ntwo\nTHREE\n").unwrap();
+        fs::write(dir.join("src/new.txt"), "new\n").unwrap();
+        fs::remove_file(dir.join("src/b.txt")).unwrap();
+        // The user edits the same file in the project meanwhile.
+        fs::write(root.join("src/a.txt"), "ONE\ntwo\nthree\n").unwrap();
+
+        let r = load(&data, "w2").unwrap();
+        let files = review(&data, &r).unwrap();
+        let by = |rel: &str| files.iter().find(|f| f.rel == rel).unwrap();
+        assert_eq!(files.len(), 3);
+        assert!(by("src/a.txt").conflict && by("src/a.txt").conflicts == 1);
+        assert!(by("src/a.txt").proposed.contains("<<<<<<< project"));
+        assert_eq!((by("src/new.txt").kind, by("src/new.txt").conflict), ("added", false));
+        assert_eq!(by("src/b.txt").kind, "deleted");
+
+        // Clean files apply; a stale expectation is refused.
+        apply(&r, "src/new.txt", None, by("src/new.txt").expect.clone()).unwrap();
+        assert_eq!(fs::read_to_string(root.join("src/new.txt")).unwrap(), "new\n");
+        apply(&r, "src/b.txt", None, by("src/b.txt").expect.clone()).unwrap();
+        assert!(!root.join("src/b.txt").exists());
+        fs::write(root.join("src/a.txt"), "changed again\n").unwrap();
+        assert!(apply(&r, "src/a.txt", Some("merged\n".into()), by("src/a.txt").expect.clone()).is_err());
+        assert_eq!(fs::read_to_string(root.join("src/a.txt")).unwrap(), "changed again\n");
+        assert!(apply(&r, "../escape", None, None).is_err());
+
+        remove(&data, r.ws, false).unwrap();
+        assert!(!dir.exists());
+        assert!(list(&data).is_empty());
+    }
+
+    #[test]
+    fn merge_uses_the_agent_checkpoint_as_base() {
+        let (_t, root, data) = project();
+        let ws = create(&data, &root, "w3", false, Some("s1".into()), &[]).unwrap();
+        let dir = PathBuf::from(&ws.path);
+        let agent_file = to_canon(dir.join("src/a.txt"));
+        crate::modules::agent_checkpoints::record_for_test(&data, "s1", "c1", &[agent_file.clone()]);
+        fs::write(&agent_file, "one\ntwo\nTHREE\n").unwrap();
+        fs::write(root.join("src/a.txt"), "ONE\ntwo\nthree\n").unwrap();
+        let files = review(&data, &load(&data, "w3").unwrap()).unwrap();
+        assert_eq!(files[0].conflicts, 0);
+        assert_eq!(files[0].proposed, "ONE\ntwo\nTHREE\n");
+    }
+
+    #[test]
+    fn git_mode_uses_a_worktree_branch_and_cleans_it_up() {
+        let (_t, root, data) = project();
+        let run = |args: &[&str]| {
+            let ok = std::process::Command::new("git").args(args).current_dir(&root).output().unwrap().status.success();
+            assert!(ok, "git {args:?}");
+        };
+        run(&["init", "-q"]);
+        run(&["-c", "user.email=t@t", "-c", "user.name=t", "add", "."]);
+        run(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+        // Uncommitted work in the project is in the workspace too.
+        fs::write(root.join("src/b.txt"), "dirty
+").unwrap();
+        let ws = create(&data, &root, "g1", true, None, &[]).unwrap();
+        assert_eq!((ws.mode.as_str(), ws.branch.as_deref()), ("git", Some("maurf/agent-g1")));
+        assert_eq!(fs::read_to_string(PathBuf::from(&ws.path).join("src/b.txt")).unwrap(), "dirty
+");
+        assert!(changes_of(&load(&data, "g1").unwrap()).unwrap().is_empty());
+        let branches = |root: &Path| String::from_utf8(std::process::Command::new("git").args(["branch", "--list"]).current_dir(root).output().unwrap().stdout).unwrap();
+        assert!(branches(&root).contains("maurf/agent-g1"));
+        remove(&data, ws.clone(), false).unwrap();
+        assert!(!PathBuf::from(&ws.path).exists());
+        assert!(!branches(&root).contains("maurf/agent-g1"));
+    }
+
+    #[test]
+    fn dependent_workspace_starts_from_its_dependency() {
+        let (_t, root, data) = project();
+        let a = create(&data, &root, "dep", false, None, &[]).unwrap();
+        fs::write(PathBuf::from(&a.path).join("src/api.txt"), "api\n").unwrap();
+        let b = create(&data, &root, "next", false, None, &["dep".into()]).unwrap();
+        assert!(PathBuf::from(&b.path).join("src/api.txt").is_file());
+        // The dependency's work is the base here, not a change of this subtask.
+        assert!(changes_of(&load(&data, "next").unwrap()).unwrap().is_empty());
+    }
+}

@@ -6,6 +6,7 @@ import {
   ArrowUpRight01Icon,
   Cancel01Icon,
   Settings01Icon,
+  WorkHistoryIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useMemo } from "react";
@@ -21,7 +22,9 @@ import { AiComposerInput } from "./AiComposerInput";
 import { Body, ContextIndicator, SessionPicker } from "./AiMiniWindow";
 import { ComposerActions, ModelDropdown } from "./AiStatusBarControls";
 import { ChipsRow } from "./ChipsRow";
+import { HistoryView } from "./HistoryView";
 import { ModelSelector } from "./ModelSelector";
+import { PlanBoard } from "./PlanBoard";
 import { PlanDiffReview } from "./PlanDiffReview";
 import { TaskIndicator } from "./TaskIndicator";
 
@@ -41,18 +44,19 @@ export function AiAgentPanel({ hasComposer }: Props) {
   const closePanel = useChatStore((s) => s.closePanel);
   const openMini = useChatStore((s) => s.openMini);
   const settings = view === "settings";
+  const history = view === "history";
 
   return (
     <div className="no-scrollbar-deep relative flex h-full min-h-0 flex-col text-[12.5px]">
       <header className="@container flex h-11 shrink-0 items-center gap-1 border-b border-border px-2">
-        {settings ? (
+        {settings || history ? (
           <button
             type="button"
             onClick={() => setView("chat")}
             className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[12.5px] font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           >
             <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.75} />
-            AI settings
+            {settings ? "AI settings" : "Agent history"}
           </button>
         ) : (
           // The composer carries the agent switcher; the header carries the model.
@@ -70,14 +74,21 @@ export function AiAgentPanel({ hasComposer }: Props) {
             )}
           </div>
         )}
-        {settings ? <span className="flex-1" /> : null}
-        {!settings && hasComposer ? <TaskIndicator /> : null}
-        {!settings && hasComposer ? (
+        {settings || history ? <span className="flex-1" /> : null}
+        {!settings && !history && hasComposer ? <TaskIndicator /> : null}
+        {!settings && !history && hasComposer ? (
           <div className="shrink-0">
             <SessionPicker />
           </div>
         ) : null}
-        {!settings ? (
+        <HeaderButton
+          label={history ? "Back to chat" : "Agent history: past tasks, tool calls and diffs"}
+          pressed={history}
+          onClick={() => setView(history ? "chat" : "history")}
+        >
+          <HugeiconsIcon icon={WorkHistoryIcon} size={14} strokeWidth={1.75} />
+        </HeaderButton>
+        {!settings && !history ? (
           <HeaderButton
             label="Add models: API keys and providers"
             emphasized={!hasComposer}
@@ -111,7 +122,9 @@ export function AiAgentPanel({ hasComposer }: Props) {
         </HeaderButton>
       </header>
 
-      {settings ? (
+      {history ? (
+        <HistoryView />
+      ) : settings ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
           <div className="flex flex-col gap-10">
             <ModelsSection />
@@ -128,7 +141,7 @@ export function AiAgentPanel({ hasComposer }: Props) {
         </div>
       )}
 
-      {!settings && !hasComposer ? <DisabledComposer /> : null}
+      {!settings && !history && !hasComposer ? <DisabledComposer /> : null}
       <PlanDiffReview />
     </div>
   );
@@ -259,6 +272,7 @@ function ChatWithComposer({ sessionId }: { sessionId: string }) {
           onHeaderPointerDown={() => {}}
         />
       </div>
+      <PlanBoard sessionId={sessionId} />
       <div className="shrink-0 border-t border-border px-3 pt-2 pb-2.5">
         <div className="flex flex-col gap-2">
           <ChipsRow

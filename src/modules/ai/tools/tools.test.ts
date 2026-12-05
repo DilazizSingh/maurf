@@ -49,6 +49,26 @@ describe("buildTools modes", () => {
   });
 });
 
+describe("specialist roles", () => {
+  it("give the model only the role's tools, and never more than the mode allows", () => {
+    const allowed = ["read_file", "edit", "bash_run"];
+    expect(Object.keys(buildTools(ctx("/w"), "agent", allowed)).sort()).toEqual([...allowed].sort());
+    expect(Object.keys(buildTools(ctx("/w"), "ask", allowed))).toEqual(["read_file"]);
+  });
+
+  it("every tool the Rust role config accepts exists", () => {
+    // Keep in step with KNOWN_TOOLS in src-tauri/src/modules/agent_roles.rs.
+    const known = [
+      "read_file", "list_directory", "grep", "glob", "edit", "multi_edit", "write_file",
+      "create_directory", "bash_run", "bash_background", "bash_logs", "bash_list", "bash_kill",
+      "run_tests", "run_app", "todo_write", "get_terminal_output", "suggest_command",
+      "open_preview", "run_subagent",
+    ];
+    const names = Object.keys(buildTools(ctx("/w"), "agent"));
+    for (const n of known) expect(names).toContain(n);
+  });
+});
+
 describe("isOutsideProject", () => {
   it("asks only for paths outside the workspace", async () => {
     canonicalize.mockImplementation(async (p: string) => p);

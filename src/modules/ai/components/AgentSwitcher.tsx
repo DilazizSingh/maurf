@@ -33,16 +33,19 @@ const ICONS: Record<AgentIconId, typeof CodeIcon> = {
 };
 
 export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
-  // Subscribe to customAgents + activeId so the trigger updates live.
+  // Subscribe to customAgents, roles + activeId so the trigger updates live.
   const customAgents = useAgentsStore((s) => s.customAgents);
+  const roles = useAgentsStore((s) => s.roles);
   const activeId = useAgentsStore((s) => s.activeId);
   const setActiveId = useAgentsStore((s) => s.setActiveId);
 
   const list = useAgentsStore.getState().all();
   void customAgents; // keeps the store subscription alive
+  void roles;
 
   const active = list.find((a) => a.id === activeId) ?? list[0];
-  const builtIn = list.filter((a) => a.builtIn);
+  const builtIn = list.filter((a) => a.builtIn && !a.roleId);
+  const specialists = list.filter((a) => a.roleId);
   const custom = list.filter((a) => !a.builtIn);
   const ActiveIcon = ICONS[active.icon] ?? SparklesIcon;
 
@@ -70,48 +73,60 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-60">
-        <div className="px-2 pt-1.5 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-          Built-in
-        </div>
-        {builtIn.map((a) => {
-          const Icon = ICONS[a.icon] ?? SparklesIcon;
-          return (
-            <DropdownMenuItem
-              key={a.id}
-              onSelect={() => setActiveId(a.id)}
-              className={cn(
-                "flex items-start gap-2 pr-2 text-[12px]",
-                a.id === activeId && "bg-accent/40",
-              )}
-            >
-              <HugeiconsIcon
-                icon={Icon}
-                size={13}
-                strokeWidth={1.75}
-                className={cn(
-                  "mt-0.5",
-                  a.id === activeId
-                    ? "text-foreground"
-                    : "text-muted-foreground",
-                )}
-              />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span>{a.name}</span>
-                <span className="line-clamp-1 text-[10.5px] text-muted-foreground">
-                  {a.description}
-                </span>
-              </span>
-              {a.id === activeId ? (
-                <HugeiconsIcon
-                  icon={Tick02Icon}
-                  size={12}
-                  strokeWidth={2}
-                  className="mt-0.5 shrink-0 text-foreground"
-                />
+        {[
+          { label: "Built-in", items: builtIn },
+          { label: "Specialists", items: specialists },
+        ].map((section) =>
+          section.items.length === 0 ? null : (
+            <div key={section.label}>
+              {section.label === "Specialists" ? (
+                <DropdownMenuSeparator />
               ) : null}
-            </DropdownMenuItem>
-          );
-        })}
+              <div className="px-2 pt-1.5 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+                {section.label}
+              </div>
+              {section.items.map((a) => {
+                const Icon = ICONS[a.icon] ?? SparklesIcon;
+                return (
+                  <DropdownMenuItem
+                    key={a.id}
+                    onSelect={() => setActiveId(a.id)}
+                    className={cn(
+                      "flex items-start gap-2 pr-2 text-[12px]",
+                      a.id === activeId && "bg-accent/40",
+                    )}
+                  >
+                    <HugeiconsIcon
+                      icon={Icon}
+                      size={13}
+                      strokeWidth={1.75}
+                      className={cn(
+                        "mt-0.5",
+                        a.id === activeId
+                          ? "text-foreground"
+                          : "text-muted-foreground",
+                      )}
+                    />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span>{a.name}</span>
+                      <span className="line-clamp-1 text-[10.5px] text-muted-foreground">
+                        {a.description}
+                      </span>
+                    </span>
+                    {a.id === activeId ? (
+                      <HugeiconsIcon
+                        icon={Tick02Icon}
+                        size={12}
+                        strokeWidth={2}
+                        className="mt-0.5 shrink-0 text-foreground"
+                      />
+                    ) : null}
+                  </DropdownMenuItem>
+                );
+              })}
+            </div>
+          ),
+        )}
         {custom.length > 0 ? (
           <>
             <DropdownMenuSeparator />

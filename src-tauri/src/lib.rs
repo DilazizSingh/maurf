@@ -262,6 +262,7 @@ pub fn run() {
         .manage(net::AiStreamState::default())
         .manage(modules::ai_sessions::SessionFilesState::default())
         .manage(modules::agent_checkpoints::CheckpointState::default())
+        .manage(modules::agent_board::BoardState::default())
         .manage(modules::window_presentation::WindowPresentationState::default())
         .manage(control_state)
         .manage(shell::ShellState::default())
@@ -432,6 +433,24 @@ pub fn run() {
             modules::agent_tasks::agent_task_load,
             modules::agent_tasks::agent_task_check,
             modules::agent_tasks::agent_task_delete,
+            modules::agent_history::agent_history_save,
+            modules::agent_history::agent_history_list,
+            modules::agent_history::agent_history_get,
+            modules::agent_history::agent_history_clear,
+            modules::agent_roles::agent_roles_load,
+            modules::agent_board::agent_board_plan,
+            modules::agent_board::agent_board_start,
+            modules::agent_board::agent_board_attach,
+            modules::agent_board::agent_board_finish,
+            modules::agent_board::agent_board_cancel,
+            modules::agent_board::agent_board_get,
+            modules::agent_workspace::agent_workspace_is_git,
+            modules::agent_workspace::agent_workspace_create,
+            modules::agent_workspace::agent_workspace_changes,
+            modules::agent_workspace::agent_workspace_review,
+            modules::agent_workspace::agent_workspace_apply,
+            modules::agent_workspace::agent_workspace_discard,
+            modules::agent_workspace::agent_workspace_list,
             history::history_suggest,
             history::history_commands,
             history::history_record,

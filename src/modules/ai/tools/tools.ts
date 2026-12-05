@@ -36,8 +36,10 @@ export { resolvePath, type ToolContext } from "./context";
 export function buildTools(
   ctx: import("./context").ToolContext,
   mode: AgentMode = "agent",
+  /** A specialist role's tools: the model is given nothing else. */
+  allowed?: readonly string[] | null,
 ): ToolSet {
-  const all = {
+  const every = {
     ...buildFsTools(ctx),
     ...buildEditTools(ctx),
     ...buildSearchTools(ctx),
@@ -46,7 +48,11 @@ export function buildTools(
     ...buildTerminalTools(ctx),
     ...buildTodoTools(ctx),
     ...buildManagedAgentTools(ctx),
-  } as const;
+    ...(ctx.extraTools?.() ?? {}),
+  } as ToolSet;
+  const all = allowed
+    ? Object.fromEntries(Object.entries(every).filter(([name]) => allowed.includes(name)))
+    : every;
   if (mode === "agent") return trackTools(all, ctx.getSessionId);
   // Ask and Plan: the model is never given a write or exec tool, so it cannot
   // call one even if it tries. An allow-list, so a new tool stays out by default.

@@ -10,6 +10,9 @@ import {
   type AgentRunStatus,
 } from "../store/chatStore";
 import { getOrCreateChat } from "../store/chatRuntime";
+import { installCoordinator } from "../lib/coordinator";
+import { watchHistory } from "../lib/history";
+import { setWorkspaceDiffOpener } from "../lib/workspaceReview";
 import { watchTaskPersistence } from "../lib/taskResume";
 
 /**
@@ -42,7 +45,16 @@ export type AgentRunBridgeProps = {
 export function AgentRunBridge(props: AgentRunBridgeProps) {
   const sessionId = useChatStore((s) => s.activeSessionId);
   // Saves agent task state to disk and brings it back when a chat opens.
-  useEffect(() => watchTaskPersistence(), []);
+  useEffect(() => {
+    watchTaskPersistence();
+    watchHistory();
+    installCoordinator();
+  }, []);
+  // Agent workspace reviews open the same AI diff tabs as agent edits.
+  useEffect(() => {
+    setWorkspaceDiffOpener(props.openAiDiffTab);
+    return () => setWorkspaceDiffOpener(null);
+  }, [props.openAiDiffTab]);
   if (!sessionId) return null;
   return <Bridge sessionId={sessionId} {...props} />;
 }

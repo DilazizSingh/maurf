@@ -103,6 +103,9 @@ type ApprovalResponder = (
   approved: boolean,
 ) => void;
 
+/** The AI panel's view: the conversation, past tasks, or AI settings. */
+export type AiView = "chat" | "history" | "settings";
+
 type StoreState = {
   live: Live;
   setLive: (live: Live) => void;
@@ -136,8 +139,8 @@ type StoreState = {
 
   panelOpen: boolean;
   /** What the AI panel shows: the conversation or AI settings. */
-  aiView: "chat" | "settings";
-  setAiView: (view: "chat" | "settings") => void;
+  aiView: AiView;
+  setAiView: (view: AiView) => void;
   /** Opens the docked AI panel on Models & API Keys. */
   openAiSettings: () => void;
   openPanel: () => void;
@@ -167,6 +170,8 @@ type StoreState = {
   activeSessionId: string | null;
   hydrateSessions: () => Promise<void>;
   newSession: () => string;
+  /** A chat for a delegated agent: listed, but the open chat stays open. */
+  addBackgroundSession: (title: string) => string;
   switchSession: (id: string) => void;
   deleteSession: (id: string) => void;
   renameSession: (id: string, title: string) => void;
@@ -424,6 +429,15 @@ export const useChatStore = create<StoreState>((set, get) => ({
     set({ sessions: next, activeSessionId: id, agentMeta: IDLE_META });
     void saveSessionsList(next);
     void saveActiveId(id);
+    return id;
+  },
+
+  addBackgroundSession: (title) => {
+    const id = newSessionId();
+    const meta: SessionMeta = { id, title, createdAt: Date.now(), updatedAt: Date.now() };
+    const next = [meta, ...get().sessions];
+    set({ sessions: next });
+    void saveSessionsList(next);
     return id;
   },
 

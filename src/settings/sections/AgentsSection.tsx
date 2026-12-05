@@ -38,6 +38,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useRef, useState } from "react";
 import { SectionHeader } from "../components/SectionHeader";
 import { AgentSafetyBlock } from "./AgentSafetyBlock";
+import { SpecialistsBlock } from "./SpecialistsBlock";
 
 const ICON_OPTIONS: AgentIconId[] = [
   "coder",
@@ -80,6 +81,8 @@ export function AgentsSection() {
       <CustomInstructionsBlock value={customInstructions} />
 
       <AgentSafetyBlock />
+
+      <SpecialistsBlock />
 
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between">

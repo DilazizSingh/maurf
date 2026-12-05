@@ -12,9 +12,10 @@ import { useShallow } from "zustand/react/shallow";
 import { openSession, sessionTitle } from "../lib/backgroundTasks";
 import { isPaused, pauseTask, resumeTask } from "../lib/taskRuntime";
 import { stopRun } from "../store/chatRuntime";
+import { useAgentsStore } from "../store/agentsStore";
 import { useChatStore } from "../store/chatStore";
 import { isTaskActive, type TaskRun, useTaskStore } from "../store/taskStore";
-import { STATE_LABEL } from "./AgentTaskHeader";
+import { modelLabel, STATE_LABEL } from "./AgentTaskHeader";
 
 /**
  * Running agent tasks, across chats, in the AI panel header: their state, and
@@ -71,6 +72,7 @@ export function TaskIndicator() {
 
 function TaskRow({ task, current }: { task: TaskRun; current: boolean }) {
   const paused = isPaused(task.sessionId);
+  const roleName = useAgentsStore((s) => s.roles.find((r) => r.id === task.role)?.name ?? task.role);
   return (
     <div className="flex flex-col gap-1 rounded-sm px-2 py-1.5 text-[11.5px]">
       <div className="flex min-w-0 items-center gap-1.5">
@@ -90,6 +92,10 @@ function TaskRow({ task, current }: { task: TaskRun; current: boolean }) {
         <span className="shrink-0 text-[10.5px] text-muted-foreground">
           {STATE_LABEL[task.state]}
         </span>
+      </div>
+      <div className="truncate pl-3 text-[10.5px] text-muted-foreground">
+        {roleName ? `${roleName} · ` : ""}
+        {modelLabel(task.modelId)}
       </div>
       {task.step || task.waitingFor ? (
         <div className="truncate pl-3 text-[10.5px] text-muted-foreground">

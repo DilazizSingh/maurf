@@ -8,10 +8,31 @@ import {
 import { newQueuedEditId, usePlanStore } from "../store/planStore";
 import { isOutsideProject, resolvePath, type ToolContext } from "./context";
 import { approvalHook } from "./approval";
-import { checkpointBeforeWrite } from "../lib/taskRuntime";
+import { checkpointBeforeWrite, otherTaskChanged } from "../lib/taskRuntime";
 
 const READ_BYTE_CAP = 25 * 1024;
 const READ_LINE_CAP = 2000;
+
+/**
+ * Overwriting a file whose content this agent has not seen would drop someone
+ * else's change: a file changed since its last read, or one another agent
+ * task changed that it never read. Checked after any wait for that task.
+ */
+async function staleOverwrite(abs: string, ctx: ToolContext): Promise<string | null> {
+  const seen = ctx.readCache.get(abs);
+  const other = otherTaskChanged(ctx.getSessionId(), abs);
+  if (!seen && !other) return null;
+  let r: Awaited<ReturnType<typeof native.readFile>>;
+  try {
+    r = await native.readFile(abs);
+  } catch {
+    return null; // gone or new: nothing to overwrite
+  }
+  if (r.kind !== "text") return null;
+  if (seen && seen.size === r.content.length && seen.hash === djb2(r.content)) return null;
+  const who = other ? " Another agent task changed it." : "";
+  return `${abs} changed since you last read it.${who} Not overwritten: read it again and fold your change into the current content (prefer edit).`;
+}
 
 function djb2(s: string): number {
   let h = 5381;
@@ -185,6 +206,8 @@ export function buildFsTools(ctx: ToolContext) {
 
         try {
           await checkpointBeforeWrite(ctx.getSessionId(), [abs]);
+          const stale = await staleOverwrite(abs, ctx);
+          if (stale) return { error: stale, path: abs };
           await native.writeFile(abs, content);
           ctx.readCache.set(abs, { size: content.length, hash: djb2(content) });
           return { path: abs, bytesWritten: content.length, ok: true };

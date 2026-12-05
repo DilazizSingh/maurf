@@ -16,7 +16,30 @@ export type Agent = {
   instructions: string;
   icon: AgentIconId;
   builtIn: boolean;
+  /** Set for a specialist from `agent-roles.toml`: its role id. */
+  roleId?: string;
 };
+
+/** Agent ids of specialists are `role:<role id>`. */
+export const ROLE_PREFIX = "role:";
+
+const ROLE_ICONS: Record<string, AgentIconId> = {
+  frontend: "designer",
+  backend: "architect",
+  testing: "reviewer",
+};
+
+export function roleAgent(r: { id: string; name: string; description: string; instructions: string }): Agent {
+  return {
+    id: `${ROLE_PREFIX}${r.id}`,
+    name: r.name,
+    description: r.description,
+    instructions: r.instructions,
+    icon: ROLE_ICONS[r.id] ?? "spark",
+    builtIn: true,
+    roleId: r.id,
+  };
+}
 
 export const BUILTIN_AGENTS: readonly Agent[] = [
   {
@@ -111,6 +134,20 @@ export async function loadAgents(): Promise<LoadedAgents> {
     activeId: activeId ?? BUILTIN_AGENTS[0].id,
     mode,
   };
+}
+
+const KEY_GIT_WORKTREES = "agentGitWorktrees";
+
+/** The user's one-time answer: may agent workspaces use Git worktrees? */
+export async function loadGitWorktreeChoice(): Promise<"yes" | "no" | null> {
+  const v = await store.get<string>(KEY_GIT_WORKTREES);
+  return v === "yes" || v === "no" ? v : null;
+}
+
+/** "ask" forgets the answer, so the next plan asks again. */
+export async function saveGitWorktreeChoice(choice: "yes" | "no" | "ask"): Promise<void> {
+  await store.set(KEY_GIT_WORKTREES, choice);
+  await store.save();
 }
 
 export async function saveAgentMode(mode: AgentMode): Promise<void> {

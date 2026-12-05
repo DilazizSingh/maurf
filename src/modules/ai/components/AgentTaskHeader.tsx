@@ -11,6 +11,7 @@ import {
   type ModelId,
 } from "../config";
 import type { Todo } from "../lib/todos";
+import { useAgentsStore } from "../store/agentsStore";
 import { useChatStore } from "../store/chatStore";
 import {
   isTaskActive,
@@ -123,6 +124,7 @@ function TaskHeader({ task }: { task: TaskRun }) {
         <span className="shrink-0 font-medium text-foreground">
           {STATE_LABEL[task.state]}
         </span>
+        {task.role ? <RoleBadge roleId={task.role} /> : null}
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
           {detail(task, step)}
         </span>
@@ -342,6 +344,19 @@ function detail(task: TaskRun, step: PlanStep): string {
     parts.push(n === 0 ? "no files changed" : `changed ${n} file${n === 1 ? "" : "s"} before it stopped`);
   }
   return parts.join(" · ");
+}
+
+/** Which specialist is acting in this task. */
+export function RoleBadge({ roleId }: { roleId: string }) {
+  const name = useAgentsStore((s) => s.roles.find((r) => r.id === roleId)?.name ?? roleId);
+  return (
+    <span
+      className="shrink-0 rounded bg-brand-strong/15 px-1.5 py-px text-[10px] font-medium text-brand-strong"
+      title={`${name} specialist is acting in this task`}
+    >
+      {name}
+    </span>
+  );
 }
 
 export function formatDuration(ms: number): string {

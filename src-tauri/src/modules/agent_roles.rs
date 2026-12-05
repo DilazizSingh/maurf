@@ -45,6 +45,9 @@ pub const KNOWN_TOOLS: &[&str] = &[
     "suggest_command",
     "open_preview",
     "run_subagent",
+    "find_definition",
+    "find_references",
+    "get_callers",
 ];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

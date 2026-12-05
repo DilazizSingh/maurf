@@ -274,6 +274,7 @@ pub fn run() {
         .manage(lsp::LspState::default())
         .manage(fs::supersede::Supersede::default())
         .manage(fs::index::FileIndexState::default())
+        .manage(modules::code_intel::CodeIntelState::default())
         .manage({
             let registry = workspace::WorkspaceRegistry::default();
             workspace::bootstrap_registry(&registry);
@@ -334,6 +335,10 @@ pub fn run() {
             fs::grep::fs_grep,
             fs::grep::fs_grep_interactive,
             fs::grep::fs_glob,
+            modules::code_intel::code_index_status,
+            modules::code_intel::code_query,
+            modules::code_intel::code_import_report,
+            modules::code_intel::code_preview,
             git::clone::git_clone,
             git::commands::git_resolve_repo,
             git::commands::git_panel_snapshot,

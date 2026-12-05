@@ -40,6 +40,12 @@ const TOOL_LABELS: Record<string, (input: Record<string, unknown>) => string> =
     list_directory: (i) => `Listing ${shortPath(i.path)}`,
     grep: (i) => `Grepping ${ellipsize(String(i.pattern ?? ""), 40)}`,
     glob: (i) => `Globbing ${ellipsize(String(i.pattern ?? ""), 40)}`,
+    find_definition: (i) =>
+      `Finding ${ellipsize(String(i.symbol ?? ""), 40)}`,
+    find_references: (i) =>
+      `Finding uses of ${ellipsize(String(i.symbol ?? ""), 40)}`,
+    get_callers: (i) =>
+      `Finding callers of ${ellipsize(String(i.symbol ?? ""), 40)}`,
     edit: (i) => `Editing ${shortPath(i.path)}`,
     multi_edit: (i) => `Editing ${shortPath(i.path)}`,
     write_file: (i) => `Writing ${shortPath(i.path)}`,
@@ -339,7 +345,7 @@ export function buildConfiguredLanguageModel(
 const MODE_PROMPTS: Record<AgentMode, string | null> = {
   agent: null,
   ask: `## ASK MODE — ACTIVE (read-only)
-Answer the user's questions about their code and environment. You can only read: read_file, list_directory, grep, glob, terminal output. You cannot edit files or run commands in this mode; those tools are not available. If the user wants a change made, explain what you would change and tell them to switch to Agent mode.`,
+Answer the user's questions about their code and environment. You can only read: read_file, list_directory, grep, glob, find_definition, find_references, get_callers, terminal output. You cannot edit files or run commands in this mode; those tools are not available. If the user wants a change made, explain what you would change and tell them to switch to Agent mode.`,
   plan: `## PLAN MODE — ACTIVE (read-only)
 Explore the codebase with read-only tools, then reply with a plan for the user to review. You cannot edit files or run commands in this mode; those tools are not available. Do not write code changes as if they were applied.
 Format the plan in markdown:

@@ -83,6 +83,7 @@ import {
   useRepositoryTargeting,
   useSourceControlContext,
 } from "@/modules/source-control";
+import { ReferencesView, useCodeIntelStore } from "@/modules/codeintel";
 import {
   SpaceSwitcher,
   useSpacePersistence,
@@ -1643,6 +1644,21 @@ export default function App() {
     return () => setLspNavigator(null);
   }, [openContentHit]);
 
+  // The project index follows the open folder; a query asks for its docked view.
+  const indexRoot = hasOpenFolder(explorerRoot, home, recentFolders)
+    ? explorerRoot
+    : null;
+  useEffect(() => {
+    useCodeIntelStore.getState().setRoot(indexRoot);
+  }, [indexRoot]);
+  const referencesReveal = useCodeIntelStore((s) => s.reveal);
+  const handledReveal = useRef(referencesReveal);
+  useEffect(() => {
+    if (referencesReveal === handledReveal.current) return;
+    handledReveal.current = referencesReveal;
+    openSidebarView("references");
+  }, [referencesReveal, openSidebarView]);
+
   const insertHistoryCommand = useMemo(
     () =>
       isTerminalTab && activeLeafId !== null
@@ -1786,6 +1802,8 @@ export default function App() {
                           pathDropTarget={terminalPathDropTarget}
                           visible={!sidebarCollapsed}
                         />
+                      ) : sidebarView === "references" ? (
+                        <ReferencesView onOpenFile={openContentHit} />
                       ) : (
                         <SourceControlPanel
                           open

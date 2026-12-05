@@ -1,6 +1,7 @@
 import type { ToolSet } from "ai";
 import type { AgentMode } from "../store/planStore";
 import { buildManagedAgentTools } from "./agent";
+import { buildCodeTools } from "./code";
 import { buildEditTools } from "./edit";
 import { buildFsTools } from "./fs";
 import { buildSearchTools } from "./search";
@@ -43,6 +44,7 @@ export function buildTools(
     ...buildFsTools(ctx),
     ...buildEditTools(ctx),
     ...buildSearchTools(ctx),
+    ...buildCodeTools(ctx),
     ...buildShellTools(ctx),
     ...buildSubagentTools(ctx),
     ...buildTerminalTools(ctx),
@@ -70,6 +72,9 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "list_directory",
   "grep",
   "glob",
+  "find_definition",
+  "find_references",
+  "get_callers",
   "get_terminal_output",
   "suggest_command", // renders a card; only the user's click inserts it, unexecuted
   "bash_logs",

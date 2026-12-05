@@ -14,6 +14,7 @@ pub mod app_menu;
 pub mod app_menu_items;
 #[cfg(feature = "bench")]
 pub mod bench;
+pub mod code_intel;
 pub mod control;
 pub mod fs;
 pub mod git;

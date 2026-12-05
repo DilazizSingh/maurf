@@ -78,6 +78,13 @@ futures-util = "0.3"
 tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
 tempfile = "3"
 which = "8.0.4"
+# Code intelligence (modules/code_intel): syntax trees for symbol, import and reference indexing.
+tree-sitter = "0.27"
+tree-sitter-rust = "0.24"
+tree-sitter-typescript = "0.23"
+tree-sitter-javascript = "0.25"
+tree-sitter-python = "0.25"
+tree-sitter-go = "0.25"
 
 [dev-dependencies]
 maurf-cli = { path = "crates/maurf-cli" }

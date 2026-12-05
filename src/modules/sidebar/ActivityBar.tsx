@@ -8,6 +8,7 @@ import type { ShortcutId } from "@/modules/shortcuts";
 import { useShortcutLabel } from "@/modules/shortcuts";
 import {
   AiChat02Icon,
+  FlowConnectionIcon,
   FolderTreeIcon,
   GitBranchIcon,
   GitCommitIcon,
@@ -71,6 +72,12 @@ export function ActivityBar({
         active={showing("source-control")}
         onClick={() => onSelectView("source-control")}
         badge={changedCount}
+      />
+      <ActivityButton
+        label="References and imports"
+        icon={FlowConnectionIcon}
+        active={showing("references")}
+        onClick={() => onSelectView("references")}
       />
       <ActivityButton
         label="Git graph"

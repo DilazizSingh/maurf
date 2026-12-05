@@ -62,7 +62,7 @@ describe("specialist roles", () => {
       "read_file", "list_directory", "grep", "glob", "edit", "multi_edit", "write_file",
       "create_directory", "bash_run", "bash_background", "bash_logs", "bash_list", "bash_kill",
       "run_tests", "run_app", "todo_write", "get_terminal_output", "suggest_command",
-      "open_preview", "run_subagent",
+      "open_preview", "run_subagent", "find_definition", "find_references", "get_callers",
     ];
     const names = Object.keys(buildTools(ctx("/w"), "agent"));
     for (const n of known) expect(names).toContain(n);

@@ -19,10 +19,10 @@ import {
   renameSymbol,
 } from "codemirror-languageserver";
 import {
-  type LocationItem,
-  locationsPanel,
-  openLocationsPanel,
-} from "./locationsPanel";
+  indexDefinition,
+  indexReferences,
+} from "@/modules/codeintel/lib/editorNav";
+import { useCodeIntelStore } from "@/modules/codeintel/lib/store";
 import { fileUriToPath } from "./uri";
 
 export {
@@ -241,7 +241,6 @@ const linkHover: Extension = [
 export function lspInteractions(opts: {
   client: MaurfLspClient;
   documentUri: string;
-  rootPath: string;
   onExternal: (uri: string, line: number) => void;
 }): Extension {
   const navigate = (view: EditorView, loc: LspLocation): void => {
@@ -265,13 +264,7 @@ export function lspInteractions(opts: {
     }
   };
 
-  const label = (loc: LspLocation): string => {
-    const path = fileUriToPath(loc.uri) ?? loc.uri;
-    const rel = path.startsWith(`${opts.rootPath}/`)
-      ? path.slice(opts.rootPath.length + 1)
-      : path;
-    return `${rel}:${loc.range.start.line + 1}`;
-  };
+  const documentPath = fileUriToPath(opts.documentUri);
 
   const showResults = (
     view: EditorView,
@@ -283,25 +276,17 @@ export function lspInteractions(opts: {
       navigate(view, locs[0]);
       return;
     }
-    const byLoc = new Map<string, LspLocation>();
-    for (const loc of locs) byLoc.set(label(loc), loc);
-    const items: LocationItem[] = [...byLoc.entries()]
-      .map(([text, loc]) => ({
-        uri: loc.uri,
-        line: loc.range.start.line,
-        character: loc.range.start.character,
-        label: text,
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-    openLocationsPanel(view, {
+    // Several results go to the docked references view, grouped by file.
+    const word = view.state.wordAt(view.state.selection.main.head);
+    void useCodeIntelStore.getState().showLocations(
       title,
-      items,
-      onPick: (item) =>
-        navigate(view, {
-          uri: item.uri,
-          range: { start: { line: item.line, character: item.character } },
-        }),
-    });
+      word ? view.state.sliceDoc(word.from, word.to) : title,
+      locs.map((loc) => ({
+        path: fileUriToPath(loc.uri) ?? loc.uri,
+        line: loc.range.start.line + 1,
+        col: loc.range.start.character,
+      })),
+    );
   };
 
   const positionAt = (view: EditorView, pos: number) => {
@@ -313,23 +298,28 @@ export function lspInteractions(opts: {
     view: EditorView,
     pos: number,
   ): Promise<void> => {
-    let result: DefinitionResult;
+    let result: DefinitionResult = null;
     try {
       result = await opts.client.textDocumentDefinition({
         textDocument: { uri: opts.documentUri },
         position: positionAt(view, pos),
       });
     } catch {
+      // The project index below answers when the server cannot.
+    }
+    const locs = normalizeLocations(result);
+    if (locs.length === 0 && documentPath) {
+      await indexDefinition(view, documentPath, pos);
       return;
     }
-    showResults(view, "Definitions", normalizeLocations(result));
+    showResults(view, "Definitions", locs);
   };
 
   const findReferences = async (
     view: EditorView,
     pos: number,
   ): Promise<void> => {
-    let result: LspLocation[] | null;
+    let result: LspLocation[] | null = null;
     try {
       result = await opts.client.textDocumentReferences({
         textDocument: { uri: opts.documentUri },
@@ -337,13 +327,16 @@ export function lspInteractions(opts: {
         context: { includeDeclaration: true },
       });
     } catch {
+      // Fall through to the project index.
+    }
+    if (!result?.length && documentPath) {
+      await indexReferences(view, documentPath, pos);
       return;
     }
     showResults(view, "References", result ?? []);
   };
 
   return [
-    locationsPanel,
     hoverCodeHighlight,
     linkHover,
     keymap.of([

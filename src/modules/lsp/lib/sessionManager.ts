@@ -143,7 +143,6 @@ export async function acquireDocExtension(
     mod.lspInteractions({
       client: managed.client,
       documentUri: uri,
-      rootPath: managed.root.replace(/\\/g, "/"),
       onExternal: (extUri, line) => {
         const target = fileUriToPath(extUri);
         if (target) getLspNavigator()?.openFile(target, line);

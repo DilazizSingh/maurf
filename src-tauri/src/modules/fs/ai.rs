@@ -22,7 +22,7 @@ fn path_error(error: std::io::Error) -> String {
     }
 }
 
-fn authorized(registry: &WorkspaceRegistry, path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn authorized(registry: &WorkspaceRegistry, path: &Path) -> Result<PathBuf, String> {
     readable(path)?;
     let canonical = std::fs::canonicalize(path).map_err(path_error)?;
     readable(&canonical)?;

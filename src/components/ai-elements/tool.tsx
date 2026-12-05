@@ -15,6 +15,7 @@ import {
   File01Icon,
   FileEditIcon,
   FilePlusIcon,
+  FlowConnectionIcon,
   Folder01Icon,
   FolderAddIcon,
   FolderOpenIcon,
@@ -79,6 +80,9 @@ const TOOL_META: Record<string, { label: string; icon: typeof File01Icon }> = {
   run_tests: { label: "Tests", icon: TestTube01Icon },
   grep: { label: "Search", icon: GlobalSearchIcon },
   glob: { label: "Glob", icon: Folder01Icon },
+  find_definition: { label: "Definition", icon: FlowConnectionIcon },
+  find_references: { label: "References", icon: FlowConnectionIcon },
+  get_callers: { label: "Callers", icon: FlowConnectionIcon },
   suggest_command: { label: "Suggest", icon: SparklesIcon },
   open_preview: { label: "Preview", icon: EyeIcon },
   run_subagent: { label: "Subagent", icon: RobotIcon },
@@ -132,6 +136,10 @@ function deriveSummary(toolName: string, input: unknown): string | null {
       return str("pattern") ?? str("query");
     case "glob":
       return str("pattern");
+    case "find_definition":
+    case "find_references":
+    case "get_callers":
+      return str("symbol");
     case "suggest_command":
       return str("intent") ?? str("description");
     case "open_preview":

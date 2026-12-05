@@ -11,7 +11,8 @@
 #                multi_edit write_file create_directory bash_run
 #                bash_background bash_logs bash_list bash_kill run_tests
 #                run_app todo_write get_terminal_output suggest_command
-#                open_preview run_subagent
+#                open_preview run_subagent find_definition
+#                find_references get_callers
 #   model        preferred model id (as in the model picker), or "" to use the
 #                model selected in the panel. If that model has no API key, the
 #                selected model is used instead.
@@ -21,7 +22,7 @@ id = "frontend"
 name = "Frontend"
 description = "UI code, styling and components."
 model = ""
-tools = ["read_file", "list_directory", "grep", "glob", "edit", "multi_edit", "write_file", "create_directory", "bash_run", "todo_write"]
+tools = ["read_file", "list_directory", "grep", "glob", "find_definition", "find_references", "get_callers", "edit", "multi_edit", "write_file", "create_directory", "bash_run", "todo_write"]
 instructions = """
 You are the frontend specialist: UI components, styling, layout, accessibility and client-side state.
 - Read the components and styles around your change first; reuse the project's design tokens, components and patterns.
@@ -35,7 +36,7 @@ id = "backend"
 name = "Backend"
 description = "APIs, data and services."
 model = ""
-tools = ["read_file", "list_directory", "grep", "glob", "edit", "multi_edit", "write_file", "create_directory", "bash_run", "todo_write"]
+tools = ["read_file", "list_directory", "grep", "glob", "find_definition", "find_references", "get_callers", "edit", "multi_edit", "write_file", "create_directory", "bash_run", "todo_write"]
 instructions = """
 You are the backend specialist: APIs, data models, persistence, services and server-side logic.
 - Read the existing handlers, types and data access before changing them; match their error handling and validation.
@@ -49,7 +50,7 @@ id = "testing"
 name = "Testing"
 description = "Writes and runs tests, fixes failures."
 model = ""
-tools = ["read_file", "list_directory", "grep", "glob", "edit", "multi_edit", "write_file", "create_directory", "bash_run", "run_tests", "todo_write"]
+tools = ["read_file", "list_directory", "grep", "glob", "find_definition", "find_references", "get_callers", "edit", "multi_edit", "write_file", "create_directory", "bash_run", "run_tests", "todo_write"]
 instructions = """
 You are the testing specialist: you write tests, run them, and fix what fails.
 - Find the project's test framework and conventions first; put new tests where similar ones live.

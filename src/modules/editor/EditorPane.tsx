@@ -1,5 +1,6 @@
 import { endpointIdFromCompatModel } from "@/modules/ai/config";
 import { getCustomEndpointKey, getKey } from "@/modules/ai/lib/keyring";
+import { codeNavigation } from "@/modules/codeintel/lib/editorNav";
 import { lspFormatDocument, useLspExtension } from "@/modules/lsp";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { onKeysChanged } from "@/modules/settings/store";
@@ -288,8 +289,8 @@ export const EditorPane = memo(
       [],
     );
 
-    const applyPendingGoto = useCallback(() => {
-      const view = cmRef.current?.view;
+    const applyPendingGoto = useCallback((created?: EditorView) => {
+      const view = created ?? cmRef.current?.view;
       const pending = pendingLineRef.current;
       if (!view || pending == null || statusRef.current !== "ready") return;
       if (pending.path !== path) {
@@ -306,8 +307,8 @@ export const EditorPane = memo(
       pendingLineRef.current = null;
     }, [focusWhenRendered, path]);
 
-    const applyPendingFocus = useCallback(() => {
-      const view = cmRef.current?.view;
+    const applyPendingFocus = useCallback((created?: EditorView) => {
+      const view = created ?? cmRef.current?.view;
       const pendingPath = pendingFocusRef.current;
       if (!view || pendingPath === null || statusRef.current !== "ready")
         return;
@@ -320,6 +321,16 @@ export const EditorPane = memo(
       applyPendingGoto();
       applyPendingFocus();
     }, [doc.status, applyPendingFocus, applyPendingGoto]);
+
+    // The view mounts a render after the doc turns ready, so a goto queued for
+    // a freshly opened tab (search hit, reference) is applied here.
+    const onCreateEditor = useCallback(
+      (view: EditorView) => {
+        applyPendingGoto(view);
+        applyPendingFocus(view);
+      },
+      [applyPendingGoto, applyPendingFocus],
+    );
 
     // A reload lands as a minimal edit so cursor, scroll and folds survive.
     // Runs before CodeMirror's own value sync, which would replace the whole
@@ -352,7 +363,7 @@ export const EditorPane = memo(
         ...buildSharedExtensions(),
         indentCompartment.of(DEFAULT_INDENT),
         languageCompartment.of([]),
-        lspCompartment.of([]),
+        lspCompartment.of(codeNavigation(pathRef.current)),
         diagnosticsReporter(() => pathRef.current),
         // Before inlineCompletion so an open popup wins Tab over the ghost.
         Prec.highest(keymap.of([{ key: "Tab", run: acceptCompletion }])),
@@ -444,9 +455,10 @@ export const EditorPane = memo(
       const view = cmRef.current?.view;
       if (!view) return;
       view.dispatch({
-        effects: lspCompartment.reconfigure(lspExt ?? []),
+        // Without a language server, the project index answers F12 / Shift-F12.
+        effects: lspCompartment.reconfigure(lspExt ?? codeNavigation(path)),
       });
-    }, [lspExt]);
+    }, [lspExt, path]);
 
     useEffect(
       () => () => useDiagnosticsStore.getState().report(pathRef.current, null),
@@ -659,6 +671,7 @@ export const EditorPane = memo(
           ref={cmRef}
           value={doc.content}
           onChange={onChange}
+          onCreateEditor={onCreateEditor}
           theme={themeExt}
           extensions={extensions}
           height="100%"

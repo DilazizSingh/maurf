@@ -197,6 +197,14 @@ function makeChat(sessionId: string): Chat<UIMessage> {
   return chat;
 }
 
+/**
+ * Views re-render on message updates at most this often (~30 fps) instead of
+ * once per stream chunk; fast providers send hundreds a second and each one
+ * re-parses the streaming markdown. Status, callbacks and AgentRunBridge stay
+ * unthrottled.
+ */
+export const CHAT_VIEW_THROTTLE_MS = 33;
+
 export function getOrCreateChat(sessionId: string): Chat<UIMessage> {
   const existing = chats.get(sessionId);
   if (existing) {

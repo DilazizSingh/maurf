@@ -92,6 +92,31 @@ const AI_PROVIDER_CHUNKS: Record<string, string> = {
   "@ai-sdk/xai": "ai-xai",
 };
 
+/**
+ * CodeMirror's runtime, shared by the editor, chat code blocks, the markdown
+ * preview and the block-terminal input. Left in the lazy group, the first lang
+ * pack swallowed it (observed: cm-lang-css held view/state/language/lezer), so
+ * every one of those loaded the CSS language pack too. Its own group, ranked
+ * above the lazy one, claims it first.
+ */
+const CM_CORE_PACKAGES = new Set([
+  "@codemirror/view",
+  "@codemirror/state",
+  "@codemirror/language",
+  "@lezer/common",
+  "@lezer/lr",
+  "@lezer/highlight",
+  "style-mod",
+  "w3c-keyname",
+  "crelt",
+  "@marijn/find-cluster-break",
+]);
+
+function cmCoreChunk(id: string): string | null {
+  const pkg = packageOf(id);
+  return pkg && CM_CORE_PACKAGES.has(pkg) ? "cm-core" : null;
+}
+
 /** Heavy features loaded on demand; each lands in its own named chunk. */
 function lazyChunk(id: string): string | null {
   const pkg = packageOf(id);
@@ -205,6 +230,7 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => ({
         codeSplitting: {
           groups: [
             { name: eagerChunk, priority: 100 },
+            { name: cmCoreChunk, priority: 50 },
             { name: lazyChunk, priority: 0 },
           ],
         },

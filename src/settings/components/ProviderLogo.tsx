@@ -1,15 +1,17 @@
 import { cn } from "@/lib/utils";
 import type { ProviderId } from "@/modules/ai/config";
-import anthropic from "../../../provider_logos/claude.png";
-import cerebras from "../../../provider_logos/cerebras.webp";
-import deepseek from "../../../provider_logos/deepseek.webp";
-import google from "../../../provider_logos/gemini.webp";
-import groq from "../../../provider_logos/groq.png";
-import mistral from "../../../provider_logos/mistral.png";
-import nvidia from "../../../provider_logos/nvidia.png";
-import openrouter from "../../../provider_logos/open_router.png";
-import openai from "../../../provider_logos/openai.webp";
-import xai from "../../../provider_logos/XAI_Logo.svg.webp";
+// 128px derivatives of provider_logos/ (shown at <=22 CSS px). Kept as files:
+// inlined, their base64 would land in the AI panel's JS chunk.
+import anthropic from "@/assets/provider-logos/claude.webp?no-inline";
+import cerebras from "@/assets/provider-logos/cerebras.webp?no-inline";
+import deepseek from "@/assets/provider-logos/deepseek.webp?no-inline";
+import google from "@/assets/provider-logos/gemini.webp?no-inline";
+import groq from "@/assets/provider-logos/groq.webp?no-inline";
+import mistral from "@/assets/provider-logos/mistral.webp?no-inline";
+import nvidia from "@/assets/provider-logos/nvidia.webp?no-inline";
+import openrouter from "@/assets/provider-logos/open_router.webp?no-inline";
+import openai from "@/assets/provider-logos/openai.webp?no-inline";
+import xai from "@/assets/provider-logos/XAI_Logo.webp?no-inline";
 import { ProviderIcon } from "./ProviderIcon";
 
 /** Brand marks from provider_logos/. Local and custom providers have none and

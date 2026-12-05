@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { AgentsSection } from "@/settings/sections/AgentsSection";
 import { ModelsSection } from "@/settings/sections/ModelsSection";
 import { useComposer } from "../lib/composer";
-import { getOrCreateChat } from "../store/chatRuntime";
+import { CHAT_VIEW_THROTTLE_MS, getOrCreateChat } from "../store/chatRuntime";
 import { useChatStore } from "../store/chatStore";
 import { AiComposerInput } from "./AiComposerInput";
 import { Body, ContextIndicator, SessionPicker } from "./AiMiniWindow";
@@ -244,7 +244,10 @@ function DisabledComposer() {
 function ChatWithComposer({ sessionId }: { sessionId: string }) {
   const c = useComposer();
   const chat = useMemo(() => getOrCreateChat(sessionId), [sessionId]);
-  const { messages } = useChat<UIMessage>({ chat });
+  const { messages } = useChat<UIMessage>({
+    chat,
+    experimental_throttle: CHAT_VIEW_THROTTLE_MS,
+  });
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col">

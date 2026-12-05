@@ -1,7 +1,9 @@
 import type { CSSProperties } from "react";
 import { cn } from "@/lib/utils";
-import darkIcon from "../../maurf-logo/MAURF_darkicon.png";
-import lightIcon from "../../maurf-logo/MAURF_lighticon.png";
+// 384px derivatives of maurf-logo/ masters: displayed at <=96 CSS px, so the
+// 1254px master only cost decode time and memory.
+import darkIcon from "@/assets/logo/maurf-icon-dark.png";
+import lightIcon from "@/assets/logo/maurf-icon-light.png";
 
 /**
  * The Maurf icon for the current theme: the light icon in dark mode, the dark

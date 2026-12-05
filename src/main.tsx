@@ -26,11 +26,14 @@ if (__MAURF_BENCH__) {
   await installBenchEarly();
 }
 
-// Reap PTY sessions orphaned by a prior webview load before any tab spawns.
-await invoke("pty_close_all").catch(() => {});
-
-// Seed before first paint so default tab mounts at target cwd (no flicker).
-await initLaunchDir();
+// Both must finish before the first render, but neither depends on the other:
+// one IPC round-trip instead of two on the startup path.
+await Promise.all([
+  // Reap PTY sessions orphaned by a prior webview load before any tab spawns.
+  invoke("pty_close_all").catch(() => {}),
+  // Seed before first paint so default tab mounts at target cwd (no flicker).
+  initLaunchDir(),
+]);
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <App />,

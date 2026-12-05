@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 
 export type CodeQueryMode =
@@ -41,6 +42,8 @@ export type CodeQueryResult = {
   total: number;
   approximate: number;
   truncated: boolean;
+  /** Answered from the previous index while an update was still running. */
+  stale: boolean;
 };
 
 export type ImportIssueKind = "unresolved" | "unused_import" | "unused_export";
@@ -62,9 +65,26 @@ export type ImportReport = {
 };
 
 export type CodeIndexStatus = {
-  state: "building" | "ready";
+  /** Canonical root; events for other roots are ignored. */
+  key: string;
+  /** building: no index yet · indexing: changes being applied · ready */
+  state: "building" | "indexing" | "ready";
   files: number;
   truncated: boolean;
+  /** Changed directories waiting to be applied. */
+  pending: number;
+  /** The watcher covers the project, so changes apply as they happen. */
+  live: boolean;
+  notice: string | null;
+};
+
+export type ContextSnapshot = {
+  path: string;
+  /** Content hash; null when the file cannot be read for the AI. */
+  hash: string | null;
+  text: string | null;
+  /** The text is the editor's unsaved buffer. */
+  buffer: boolean;
 };
 
 export type CodeLocation = { path: string; line: number; col?: number };
@@ -76,6 +96,34 @@ export const codeIntel = {
   status: (root: string) =>
     invoke<CodeIndexStatus>("code_index_status", {
       root,
+      workspace: currentWorkspaceEnv(),
+    }),
+  reindex: (root: string) =>
+    invoke<CodeIndexStatus>("code_reindex", {
+      root,
+      workspace: currentWorkspaceEnv(),
+    }),
+  onStatus: (handler: (status: CodeIndexStatus) => void) =>
+    getCurrentWebviewWindow().listen<CodeIndexStatus>("code-intel:status", (e) =>
+      handler(e.payload),
+    ),
+  /** The editor's unsaved text for `path`; null once saved, reverted or closed. */
+  setBuffer: (path: string, content: string | null) =>
+    invoke<void>("code_buffer_set", {
+      path,
+      content,
+      workspace: currentWorkspaceEnv(),
+    }),
+  /** Unsaved editor changes as a diff against disk, or null. */
+  bufferDiff: (path: string) =>
+    invoke<string | null>("code_buffer_diff", {
+      path,
+      workspace: currentWorkspaceEnv(),
+    }),
+  snapshot: (paths: string[], text: boolean) =>
+    invoke<ContextSnapshot[]>("ai_context_snapshot", {
+      paths,
+      text,
       workspace: currentWorkspaceEnv(),
     }),
   query: (params: {

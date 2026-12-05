@@ -22,6 +22,7 @@ import { AiComposerInput } from "./AiComposerInput";
 import { Body, ContextIndicator, SessionPicker } from "./AiMiniWindow";
 import { ComposerActions, ModelDropdown } from "./AiStatusBarControls";
 import { ChipsRow } from "./ChipsRow";
+import { StaleContextNotice } from "./StaleContextNotice";
 import { HistoryView } from "./HistoryView";
 import { ModelSelector } from "./ModelSelector";
 import { PlanBoard } from "./PlanBoard";
@@ -275,6 +276,7 @@ function ChatWithComposer({ sessionId }: { sessionId: string }) {
       <PlanBoard sessionId={sessionId} />
       <div className="shrink-0 border-t border-border px-3 pt-2 pb-2.5">
         <div className="flex flex-col gap-2">
+          <StaleContextNotice sessionId={sessionId} />
           <ChipsRow
             files={c.files}
             onRemoveFile={c.removeFile}

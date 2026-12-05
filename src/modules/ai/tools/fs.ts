@@ -1,5 +1,6 @@
 import { tool } from "ai";
 import { z } from "zod";
+import { codeIntel } from "@/modules/codeintel/lib/native";
 import { native } from "../lib/native";
 import {
   checkReadableCanonical,
@@ -12,6 +13,14 @@ import { checkpointBeforeWrite, otherTaskChanged } from "../lib/taskRuntime";
 
 const READ_BYTE_CAP = 25 * 1024;
 const READ_LINE_CAP = 2000;
+const UNSAVED_NOTE =
+  "The user has unsaved edits to this file open in the editor (diff: disk -> screen). `content` is the file on disk, which edits apply to.";
+
+/** What the user sees but has not saved, so answers match the screen. */
+async function onScreen(abs: string) {
+  const diff = await codeIntel.bufferDiff(abs).catch(() => null);
+  return diff ? { unsaved_editor_changes: diff, unsaved_note: UNSAVED_NOTE } : {};
+}
 
 /**
  * Overwriting a file whose content this agent has not seen would drop someone
@@ -82,8 +91,9 @@ export function buildFsTools(ctx: ToolContext) {
           const hash = djb2(r.content);
           const isFullRead = offset === undefined && limit === undefined;
           const prior = ctx.readCache.get(abs);
+          const unsaved = await onScreen(abs);
           if (isFullRead && prior && prior.size === r.size && prior.hash === hash) {
-            return { path: abs, unchanged: true, size: r.size };
+            return { path: abs, unchanged: true, size: r.size, ...unsaved };
           }
           ctx.readCache.set(abs, { size: r.size, hash });
 
@@ -104,6 +114,7 @@ export function buildFsTools(ctx: ToolContext) {
               ...(truncated
                 ? { truncated: true, hint: "call read_file with offset to continue" }
                 : {}),
+              ...unsaved,
             };
           }
 
@@ -125,6 +136,7 @@ export function buildFsTools(ctx: ToolContext) {
             start_line: start,
             end_line: end,
             ...(truncated ? { truncated: true } : {}),
+            ...unsaved,
           };
         } catch (e) {
           return { error: String(e), path: abs };

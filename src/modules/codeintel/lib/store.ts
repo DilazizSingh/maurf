@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import {
   type CodeFileGroup,
+  type CodeIndexStatus,
   type CodeLocation,
   type CodeQueryMode,
   type CodeQueryResult,
@@ -28,7 +29,13 @@ type State = {
   reportError: string | null;
   /** Bumped to ask the workbench to show the docked references view. */
   reveal: number;
+  /** Index state for `root` (null until first asked). */
+  status: CodeIndexStatus | null;
+  /** Bumped each time an update lands; a result from an older one may be out of date. */
+  generation: number;
+  resultGeneration: number;
   setRoot: (root: string | null) => void;
+  reindex: () => Promise<void>;
   setTab: (tab: CodeIntelTab) => void;
   revealView: () => void;
   run: (query: {
@@ -51,6 +58,26 @@ const WARM_DELAY_MS = 2500;
 let querySeq = 0;
 let reportSeq = 0;
 let warmTimer: ReturnType<typeof setTimeout> | null = null;
+let listening = false;
+
+/** One listener for the app's lifetime; events for other roots are dropped. */
+function listenStatus() {
+  if (listening) return;
+  listening = true;
+  void codeIntel
+    .onStatus((next) => {
+      const { status, generation } = useCodeIntelStore.getState();
+      if (!status || status.key !== next.key) return;
+      const landed = status.state !== "ready" && next.state === "ready";
+      useCodeIntelStore.setState({
+        status: next,
+        generation: landed ? generation + 1 : generation,
+      });
+    })
+    .catch(() => {
+      listening = false;
+    });
+}
 
 export const useCodeIntelStore = create<State>((set, get) => ({
   root: null,
@@ -66,6 +93,9 @@ export const useCodeIntelStore = create<State>((set, get) => ({
   reportLoading: false,
   reportError: null,
   reveal: 0,
+  status: null,
+  generation: 0,
+  resultGeneration: 0,
 
   setRoot: (root) => {
     if (root === get().root) return;
@@ -80,14 +110,33 @@ export const useCodeIntelStore = create<State>((set, get) => ({
       report: null,
       reportError: null,
       reportLoading: false,
+      status: null,
     });
     if (warmTimer) clearTimeout(warmTimer);
     warmTimer = root
       ? setTimeout(() => {
           warmTimer = null;
-          void codeIntel.status(root).catch(() => {});
+          listenStatus();
+          void codeIntel
+            .status(root)
+            .then((status) => {
+              if (get().root === root) set({ status });
+            })
+            .catch(() => {});
         }, WARM_DELAY_MS)
       : null;
+  },
+
+  reindex: async () => {
+    const root = get().root;
+    if (!root) return;
+    listenStatus();
+    try {
+      const status = await codeIntel.reindex(root);
+      if (get().root === root) set({ status });
+    } catch (e) {
+      console.warn("[codeintel] re-index failed", e);
+    }
   },
 
   setTab: (tab) => set({ tab }),
@@ -117,7 +166,8 @@ export const useCodeIntelStore = create<State>((set, get) => ({
         path: anchor?.path,
         line: anchor?.line,
       });
-      if (id === querySeq) set({ result, loading: false });
+      if (id === querySeq)
+        set((s) => ({ result, loading: false, resultGeneration: s.generation }));
       return result;
     } catch (e) {
       if (id === querySeq) set({ result: null, loading: false, error: String(e) });

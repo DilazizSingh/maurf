@@ -6,7 +6,7 @@ use std::{
 };
 
 use serde::Serialize;
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use tempfile::NamedTempFile;
 
 use super::blocking;
@@ -169,6 +169,7 @@ pub async fn fs_write_file(
     index: tauri::State<'_, FileIndexState>,
 ) -> Result<u64, String> {
     let index = index.inner().clone();
+    let writer = app.clone();
     let (path, mtime) = blocking(move || {
         let workspace = WorkspaceEnv::from_option(workspace);
         let target = resolve_path(&path, &workspace);
@@ -184,6 +185,9 @@ pub async fn fs_write_file(
         if original.is_none() {
             note_changed(&index, &target);
         }
+        writer
+            .state::<crate::modules::code_intel::CodeIntelState>()
+            .note_path(&target);
         let mtime = fs::metadata(&target).map(|m| mtime_millis(&m)).unwrap_or(0);
         Ok((path, mtime))
     })

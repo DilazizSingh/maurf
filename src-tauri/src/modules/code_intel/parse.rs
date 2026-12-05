@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tree_sitter::{Node, Parser};
 
 pub const NONE: u32 = u32::MAX;
@@ -13,7 +13,7 @@ const MAX_DEPTH: usize = 256;
 const MAX_REFS: usize = 40_000;
 const MAX_DEFS: usize = 10_000;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Lang {
     Rust,
@@ -61,7 +61,7 @@ impl Lang {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Function,
@@ -91,7 +91,7 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Def {
     pub name: u32,
     pub kind: Kind,
@@ -103,14 +103,14 @@ pub struct Def {
     pub exported: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum RefKind {
     Call,
     Type,
     Ident,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Ref {
     pub name: u32,
     pub line: u32,
@@ -123,7 +123,7 @@ pub struct Ref {
     pub qual: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Binding {
     /// Imported item; NONE when the module itself is bound (namespace import).
     pub name: u32,
@@ -133,7 +133,7 @@ pub struct Binding {
     pub col: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Import {
     pub module: Box<str>,
     pub line: u32,
@@ -145,7 +145,7 @@ pub struct Import {
     pub decl: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RelKind {
     Implements,
@@ -153,7 +153,7 @@ pub enum RelKind {
     Has,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Rel {
     pub from: u32,
     pub to: u32,
@@ -162,7 +162,7 @@ pub struct Rel {
     pub col: u32,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Facts {
     pub names: Vec<Box<str>>,
     sorted: Vec<u32>,

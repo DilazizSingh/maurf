@@ -1,14 +1,17 @@
 //! The project index: parsed facts for every source file under a root, plus
-//! each import resolved to the files it names. A rebuild re-parses only the
-//! files whose size or mtime changed and reuses the rest.
+//! each import resolved to the files it names. A full build walks the tree; an
+//! update re-lists only the directories that changed. Either way a file is
+//! re-parsed only when its content hash moved, and a moved file keeps its facts.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
 use ignore::WalkBuilder;
+use sha2::{Digest, Sha256};
 use tree_sitter::Parser;
 
 use super::parse::{self, Facts, Import, Lang};
@@ -19,14 +22,23 @@ use crate::modules::fs::to_canon;
 
 /// Bounds memory on huge trees; the index notes when it stopped short.
 pub const MAX_FILES: usize = 20_000;
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
+pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_WORKERS: usize = 4;
+const CONFIGS: [&str; 4] = ["Cargo.toml", "tsconfig.json", "jsconfig.json", "go.mod"];
+
+/// (mtime, size). An unchanged stamp reuses a file without reading it.
+pub type Stamp = (Option<SystemTime>, u64);
+/// Unsaved editor buffers by canonical path (`to_canon`), indexed instead of the disk copy.
+pub type Buffers = HashMap<String, Arc<str>>;
 
 pub struct FileEntry {
     pub rel: String,
     pub lang: Lang,
-    stamp: (Option<SystemTime>, u64),
-    pub facts: Facts,
+    pub stamp: Stamp,
+    pub hash: u64,
+    /// Parsed from an unsaved editor buffer, not the file on disk.
+    pub buffer: bool,
+    pub facts: Arc<Facts>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,6 +79,89 @@ struct Config {
     go_mods: Vec<(String, String)>,
 }
 
+type Ignores = [Option<Stamp>; 2];
+
+/// What a walk saw, kept so an update can patch it instead of walking again.
+#[derive(Clone, Default)]
+pub struct Walk {
+    found: BTreeMap<String, (Lang, Stamp)>,
+    /// Every directory walked (rel; "" is the root).
+    pub dirs: BTreeSet<String>,
+    configs: BTreeMap<String, Stamp>,
+    /// `.gitignore` / `.ignore` stamps of the directories that have one.
+    ignores: HashMap<String, Ignores>,
+    truncated: bool,
+}
+
+fn stamp_of(meta: Option<std::fs::Metadata>) -> Stamp {
+    (meta.as_ref().and_then(|m| m.modified().ok()), meta.map_or(0, |m| m.len()))
+}
+
+fn ignores_in(dir: &Path) -> Ignores {
+    [".gitignore", ".ignore"].map(|name| std::fs::metadata(dir.join(name)).ok().map(|m| stamp_of(Some(m))))
+}
+
+pub fn abs(root: &Path, rel: &str) -> PathBuf {
+    if rel.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(rel)
+    }
+}
+
+impl Walk {
+    /// Records what lies under `start`, `depth` levels down; returns the directories seen.
+    fn add(&mut self, root: &Path, start: &Path, depth: Option<usize>) -> Vec<String> {
+        let mut seen = Vec::new();
+        let walker = WalkBuilder::new(start)
+            .hidden(true)
+            .follow_links(false)
+            .max_depth(depth)
+            .max_filesize(Some(MAX_FILE_BYTES))
+            .filter_entry(|entry| {
+                let name = entry.file_name().to_str().unwrap_or("");
+                !(entry.file_type().is_some_and(|t| t.is_dir()) && PRUNE_DIRS.contains(&name))
+                    && readable(entry.path()).is_ok()
+            })
+            .build();
+        for entry in walker.flatten() {
+            let Ok(rel) = entry.path().strip_prefix(root) else { continue };
+            let rel = to_canon(rel);
+            let Some(kind) = entry.file_type() else { continue };
+            if kind.is_dir() {
+                match ignores_in(entry.path()) {
+                    [None, None] => self.ignores.remove(&rel),
+                    found => self.ignores.insert(rel.clone(), found),
+                };
+                self.dirs.insert(rel.clone());
+                seen.push(rel);
+                continue;
+            }
+            if !kind.is_file() {
+                continue;
+            }
+            let stamp = stamp_of(entry.metadata().ok());
+            if CONFIGS.contains(&rel.rsplit('/').next().unwrap_or("")) {
+                self.configs.insert(rel.clone(), stamp);
+            }
+            let Some(lang) = Lang::from_path(entry.path()) else { continue };
+            if self.found.len() >= MAX_FILES && !self.found.contains_key(&rel) {
+                self.truncated = true;
+                continue;
+            }
+            self.found.insert(rel, (lang, stamp));
+        }
+        seen
+    }
+
+    fn remove_tree(&mut self, dir: &str) {
+        self.found.retain(|rel, _| !under(rel, dir));
+        self.configs.retain(|rel, _| !under(rel, dir));
+        self.dirs.retain(|d| !under(d, dir));
+        self.ignores.retain(|d, _| !under(d, dir));
+    }
+}
+
 pub struct Index {
     pub root: PathBuf,
     pub files: Vec<Arc<FileEntry>>,
@@ -78,6 +173,9 @@ pub struct Index {
     cfg: Config,
     pub truncated: bool,
     pub report: OnceLock<Arc<Report>>,
+    pub walk: Walk,
+    /// Files read and left out (minified, unparsable), skipped until their stamp moves.
+    pub rejected: HashMap<String, Stamp>,
 }
 
 pub fn dir_of(rel: &str) -> &str {
@@ -99,68 +197,118 @@ pub fn join(dir: &str, rest: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
+/// Stable across runs (it is saved with the index), unlike `DefaultHasher`.
+pub fn content_hash(bytes: &[u8]) -> u64 {
+    let digest = Sha256::digest(bytes);
+    u64::from_le_bytes(digest[..8].try_into().expect("a sha256 digest has 8 bytes"))
+}
+
 fn workers() -> usize {
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     (cores / 2).clamp(1, MAX_WORKERS)
 }
 
-struct Found {
-    rel: String,
-    abs: PathBuf,
-    lang: Lang,
-    stamp: (Option<SystemTime>, u64),
+/// Walks `root` and parses what changed since `prev`.
+pub fn build(root: &Path, prev: Option<&Index>, buffers: &Buffers) -> Index {
+    let mut walk = Walk::default();
+    walk.add(root, root, None);
+    assemble(root, walk, prev, buffers)
 }
 
-/// Walks `root` and parses what changed since `prev`. Runs on the calling
-/// thread plus at most `MAX_WORKERS` scoped parser threads.
-pub fn build(root: &Path, prev: Option<&Index>) -> Index {
-    let mut found = Vec::new();
-    let mut configs = Vec::new();
-    let mut truncated = false;
-    let walker = WalkBuilder::new(root)
-        .hidden(true)
-        .follow_links(false)
-        .max_filesize(Some(MAX_FILE_BYTES))
-        .filter_entry(|entry| {
-            let name = entry.file_name().to_str().unwrap_or("");
-            !(entry.file_type().is_some_and(|t| t.is_dir()) && PRUNE_DIRS.contains(&name))
-                && readable(entry.path()).is_ok()
-        })
-        .build();
-    for entry in walker.flatten() {
-        if !entry.file_type().is_some_and(|t| t.is_file()) {
+pub enum Update {
+    /// Nothing the index records moved (a log file, a touch with no edit).
+    Unchanged,
+    Changed(Index),
+    /// An ignore file moved: a whole subtree may list differently, so build instead.
+    Rebuild,
+}
+
+/// Re-lists only the `touched` directories (rel) of `prev`, walking any new
+/// subdirectory whole.
+pub fn update(prev: &Index, touched: &BTreeSet<String>, buffers: &Buffers) -> Update {
+    let root = prev.root.as_path();
+    let mut walk = prev.walk.clone();
+    let base = to_canon(root);
+    let base = base.trim_end_matches('/');
+    let mut buffered = false;
+    for dir in touched {
+        if !walk.dirs.contains(dir) {
             continue;
         }
-        let Ok(rel) = entry.path().strip_prefix(root) else { continue };
-        let rel = to_canon(rel);
-        let name = rel.rsplit('/').next().unwrap_or("");
-        if matches!(name, "Cargo.toml" | "tsconfig.json" | "jsconfig.json" | "go.mod") {
-            configs.push((rel.clone(), entry.path().to_path_buf()));
-        }
-        let Some(lang) = Lang::from_path(entry.path()) else { continue };
-        if found.len() >= MAX_FILES {
-            truncated = true;
+        let path = abs(root, dir);
+        if !path.is_dir() {
+            walk.remove_tree(dir);
             continue;
         }
-        let meta = entry.metadata().ok();
-        found.push(Found {
-            rel,
-            abs: entry.path().to_path_buf(),
-            lang,
-            stamp: (meta.as_ref().and_then(|m| m.modified().ok()), meta.map_or(0, |m| m.len())),
-        });
+        if ignores_in(&path) != walk.ignores.get(dir).copied().unwrap_or_default() {
+            return Update::Rebuild;
+        }
+        // A buffer opened or dropped here changes facts without moving a stamp.
+        buffered |= prev.files.iter().any(|f| f.buffer && dir_of(&f.rel) == dir)
+            || buffers.keys().any(|k| {
+                k.strip_prefix(base).and_then(|r| r.strip_prefix('/')).is_some_and(|rel| dir_of(rel) == dir)
+            });
+        let before: Vec<String> = walk.dirs.iter().filter(|d| *d != dir && dir_of(d) == dir).cloned().collect();
+        walk.found.retain(|rel, _| dir_of(rel) != dir);
+        walk.configs.retain(|rel, _| dir_of(rel) != dir);
+        let seen: BTreeSet<String> = walk.add(root, &path, Some(1)).into_iter().filter(|d| d != dir).collect();
+        for gone in before.iter().filter(|d| !seen.contains(*d)) {
+            walk.remove_tree(gone);
+        }
+        for new in seen.iter().filter(|d| !before.contains(d)) {
+            walk.add(root, &abs(root, new), None);
+        }
+    }
+    let same = !buffered
+        && walk.found == prev.walk.found
+        && walk.dirs == prev.walk.dirs
+        && walk.configs == prev.walk.configs
+        && walk.truncated == prev.walk.truncated;
+    if same {
+        return Update::Unchanged;
+    }
+    Update::Changed(assemble(root, walk, Some(prev), buffers))
+}
+
+enum Parsed {
+    Entry(FileEntry),
+    Rejected,
+}
+
+/// Turns a walk into an index, reusing from `prev` every file whose stamp or
+/// content hash is unchanged (by path, or by content for a moved file).
+fn assemble(root: &Path, walk: Walk, prev: Option<&Index>, buffers: &Buffers) -> Index {
+    let base = to_canon(root);
+    let key = |rel: &str| format!("{}/{rel}", base.trim_end_matches('/'));
+    let old: HashMap<&str, &Arc<FileEntry>> =
+        prev.map(|p| p.files.iter().map(|f| (f.rel.as_str(), f)).collect()).unwrap_or_default();
+    let by_hash: HashMap<(u64, Lang), &Arc<Facts>> =
+        prev.map(|p| p.files.iter().map(|f| ((f.hash, f.lang), &f.facts)).collect()).unwrap_or_default();
+    let found: Vec<(&String, Lang, Stamp, Option<Arc<str>>)> = walk
+        .found
+        .iter()
+        .map(|(rel, &(lang, stamp))| (rel, lang, stamp, buffers.get(&key(rel)).cloned()))
+        .collect();
+
+    let mut slots: Vec<Option<Arc<FileEntry>>> = vec![None; found.len()];
+    let mut rejected = HashMap::new();
+    let mut jobs = Vec::new();
+    for (i, (rel, lang, stamp, buffer)) in found.iter().enumerate() {
+        if buffer.is_none() {
+            if let Some(entry) = old.get(rel.as_str()).filter(|e| !e.buffer && e.stamp == *stamp && e.lang == *lang) {
+                slots[i] = Some(Arc::clone(entry));
+                continue;
+            }
+            if prev.and_then(|p| p.rejected.get(*rel)) == Some(stamp) {
+                rejected.insert((*rel).clone(), *stamp);
+                continue;
+            }
+        }
+        jobs.push(i);
     }
 
-    let reuse: HashMap<&str, &Arc<FileEntry>> = prev
-        .map(|p| p.files.iter().map(|f| (f.rel.as_str(), f)).collect())
-        .unwrap_or_default();
-    let mut slots: Vec<Option<Arc<FileEntry>>> = found
-        .iter()
-        .map(|f| reuse.get(f.rel.as_str()).filter(|e| e.stamp == f.stamp && e.lang == f.lang).map(|e| Arc::clone(e)))
-        .collect();
-    let jobs: Vec<usize> = (0..found.len()).filter(|&i| slots[i].is_none()).collect();
     let next = AtomicUsize::new(0);
-    let parsed: Vec<(usize, FileEntry)> = std::thread::scope(|scope| {
+    let parsed: Vec<(usize, Parsed)> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers().min(jobs.len().max(1)))
             .filter_map(|_| {
                 std::thread::Builder::new()
@@ -173,18 +321,36 @@ pub fn build(root: &Path, prev: Option<&Index>) -> Index {
                         loop {
                             let i = next.fetch_add(1, Ordering::Relaxed);
                             let Some(&job) = jobs.get(i) else { break };
-                            let f = &found[job];
-                            if let Some(facts) = parse_file(&mut parser, &f.abs, f.lang) {
-                                out.push((
-                                    job,
-                                    FileEntry {
-                                        rel: f.rel.clone(),
-                                        lang: f.lang,
-                                        stamp: f.stamp,
+                            let (rel, lang, stamp, buffer) = &found[job];
+                            let text: Cow<str> = match buffer {
+                                Some(text) => Cow::Borrowed(text),
+                                // Gone or unreadable right now: left out, retried on its next change.
+                                None => match std::fs::read_to_string(abs(root, rel)) {
+                                    Ok(text) => Cow::Owned(text),
+                                    Err(_) => continue,
+                                },
+                            };
+                            let hash = content_hash(text.as_bytes());
+                            let facts = old
+                                .get(rel.as_str())
+                                .filter(|e| e.hash == hash && e.lang == *lang)
+                                .map(|e| Arc::clone(&e.facts))
+                                .or_else(|| by_hash.get(&(hash, *lang)).map(|f| Arc::clone(f)))
+                                .or_else(|| parse_source(&mut parser, *lang, &text).map(Arc::new));
+                            out.push((
+                                job,
+                                match facts {
+                                    Some(facts) => Parsed::Entry(FileEntry {
+                                        rel: (*rel).clone(),
+                                        lang: *lang,
+                                        stamp: *stamp,
+                                        hash,
+                                        buffer: buffer.is_some(),
                                         facts,
-                                    },
-                                ));
-                            }
+                                    }),
+                                    None => Parsed::Rejected,
+                                },
+                            ));
                         }
                         out
                     })
@@ -193,15 +359,24 @@ pub fn build(root: &Path, prev: Option<&Index>) -> Index {
             .collect();
         handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
-    for (i, entry) in parsed {
-        slots[i] = Some(Arc::new(entry));
+    for (i, outcome) in parsed {
+        match outcome {
+            Parsed::Entry(entry) => slots[i] = Some(Arc::new(entry)),
+            Parsed::Rejected if found[i].3.is_none() => {
+                rejected.insert(found[i].0.clone(), found[i].2);
+            }
+            Parsed::Rejected => {}
+        }
     }
+    drop(found);
+
     let files: Vec<Arc<FileEntry>> = slots.into_iter().flatten().collect();
     let by_rel: HashMap<String, u32> = files.iter().enumerate().map(|(i, f)| (f.rel.clone(), i as u32)).collect();
     let mut dirs: HashMap<String, Vec<u32>> = HashMap::new();
     for (i, f) in files.iter().enumerate() {
         dirs.entry(dir_of(&f.rel).to_string()).or_default().push(i as u32);
     }
+    let configs: Vec<(String, PathBuf)> = walk.configs.keys().map(|rel| (rel.clone(), abs(root, rel))).collect();
     let mut index = Index {
         root: root.to_path_buf(),
         files,
@@ -209,23 +384,69 @@ pub fn build(root: &Path, prev: Option<&Index>) -> Index {
         resolved: Vec::new(),
         dirs,
         cfg: read_configs(&configs),
-        truncated,
+        truncated: walk.truncated,
         report: OnceLock::new(),
+        walk,
+        rejected,
     };
+    // Resolution depends on the set of source files and the configs. When
+    // neither moved, a file whose facts are unchanged keeps its resolved imports.
+    // shortcut: an import of a non-source file (a stylesheet) that appears or
+    // vanishes is re-resolved only with the next change to that set.
+    let reuse = prev.filter(|p| {
+        p.resolved.len() == p.files.len()
+            && p.walk.configs == index.walk.configs
+            && p.files.len() == index.files.len()
+            && p.files.iter().zip(&index.files).all(|(a, b)| a.rel == b.rel)
+    });
     index.resolved = (0..index.files.len() as u32)
-        .map(|f| index.files[f as usize].facts.imports.iter().map(|imp| index.resolve_import(f, imp)).collect())
+        .map(|f| match reuse {
+            Some(p) if Arc::ptr_eq(&p.files[f as usize].facts, &index.files[f as usize].facts) => {
+                p.resolved[f as usize].clone()
+            }
+            _ => index.files[f as usize].facts.imports.iter().map(|imp| index.resolve_import(f, imp)).collect(),
+        })
         .collect();
     index
 }
 
-fn parse_file(parser: &mut Parser, path: &Path, lang: Lang) -> Option<Facts> {
-    let src = std::fs::read_to_string(path).ok()?;
+pub fn parse_source(parser: &mut Parser, lang: Lang, src: &str) -> Option<Facts> {
     // Minified or generated bundles: huge and useless for navigation.
     if src.len() > 100_000 && src.lines().count() < src.len() / 400 {
         return None;
     }
-    parse::extract(parser, lang, &src)
+    parse::extract(parser, lang, src)
 }
+
+impl Index {
+    /// An index read back from disk: only its files, for `build` to reuse.
+    pub fn restored(root: PathBuf, files: Vec<Arc<FileEntry>>, rejected: HashMap<String, Stamp>) -> Index {
+        Index {
+            root,
+            files,
+            by_rel: HashMap::new(),
+            resolved: Vec::new(),
+            dirs: HashMap::new(),
+            cfg: Config::default(),
+            truncated: false,
+            report: OnceLock::new(),
+            walk: Walk::default(),
+            rejected,
+        }
+    }
+
+    /// Same files with the same stamps and content: nothing worth saving moved.
+    pub fn same_files(&self, other: &Index) -> bool {
+        self.files.len() == other.files.len()
+            && self.rejected == other.rejected
+            && self
+                .files
+                .iter()
+                .zip(&other.files)
+                .all(|(a, b)| a.rel == b.rel && a.stamp == b.stamp && a.hash == b.hash)
+    }
+}
+
 
 fn read_configs(configs: &[(String, PathBuf)]) -> Config {
     let mut cfg = Config::default();

@@ -12,6 +12,7 @@ import { tryRunSlashCommand, type SlashCommandMeta } from "./slashCommands";
 import { useChatStore } from "../store/chatStore";
 import { useSnippetsStore } from "../store/snippetsStore";
 import { currentWorkspaceEnv } from "@/modules/workspace";
+import { refreshSent, snapshot, track } from "./contextFreshness";
 
 export type FileAttachment = {
   id: string;
@@ -23,6 +24,9 @@ export type FileAttachment = {
   size: number;
   /** For kind === "selection": which surface it came from. */
   source?: "terminal" | "editor";
+  /** Attached by path: where the text came from, and its content hash then. */
+  path?: string;
+  hash?: string;
 };
 
 type MessagePart =
@@ -180,6 +184,27 @@ export function AiComposerProvider({ children }: ProviderProps) {
     setPickedCommands((prev) => prev.filter((c) => c.name !== name));
 
   const attachFileByPath = async (path: string) => {
+    // What is on screen (an unsaved buffer) when there is one, hashed so a
+    // later change is flagged and re-sent. Files the AI may not read keep the
+    // plain read below, untracked.
+    const snap = [...(await snapshot([path])).values()][0];
+    if (snap?.hash && snap.text !== null) {
+      const id = `path-${path}`;
+      const att: FileAttachment = {
+        id,
+        name: path.split("/").pop() || path,
+        kind: "text",
+        mediaType: "text/plain",
+        text: snap.text,
+        size: snap.text.length,
+        path,
+        hash: snap.hash,
+      };
+      track([path]);
+      setFiles((prev) => (prev.some((f) => f.id === id) ? prev : [...prev, att]));
+      useChatStore.getState().focusInput();
+      return;
+    }
     try {
       type ReadResult =
         | { kind: "text"; content: string; size: number }
@@ -249,13 +274,7 @@ export function AiComposerProvider({ children }: ProviderProps) {
       }
     }
 
-    const parts: MessagePart[] = [];
-    const fileBlocks = files
-      .filter((f) => f.kind === "text")
-      .map(
-        (f) =>
-          `<file name="${f.name}" mediaType="${f.mediaType}">\n${f.text ?? ""}\n</file>`,
-      );
+    const textFiles = files.filter((f) => f.kind === "text");
     const selectionBlocks = files
       .filter((f) => f.kind === "selection")
       .map(
@@ -281,32 +300,56 @@ export function AiComposerProvider({ children }: ProviderProps) {
       if (m) seenHandles.add(m[1]);
       allSnippetBlocks.push(block);
     }
-    const composed = [
-      commandMarker ?? "",
-      allSnippetBlocks.join("\n\n"),
-      selectionBlocks.join("\n\n"),
-      fileBlocks.join("\n\n"),
-      bodyAfterTokens,
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-    if (composed) parts.push({ type: "text", text: composed });
-
-    for (const f of files) {
-      if (f.kind === "image" && f.url) {
-        parts.push({
-          type: "file",
-          mediaType: f.mediaType,
-          url: f.url,
-          filename: f.name,
-        });
-      }
-    }
-
     if (!sessionId) return;
     const store = useChatStore.getState();
     store.patchAgentMeta({ hitStepCap: false, compactionNotice: null });
     void (async () => {
+      // Attachments go out as they are now; earlier ones that changed since
+      // they were sent go out again.
+      const tracked = textFiles.filter((f) => f.path && f.hash);
+      const now = await snapshot(tracked.map((f) => f.path as string));
+      const current = [...now.values()];
+      const sentNow = tracked.map((f) => {
+        const snap = current.find((s) => s.path === f.path);
+        return snap?.hash && snap.text !== null
+          ? { ...f, text: snap.text, hash: snap.hash }
+          : f;
+      });
+      const refreshed = await refreshSent(
+        sessionId,
+        sentNow.map((f) => ({
+          path: f.path as string,
+          name: f.name,
+          hash: f.hash as string,
+        })),
+      );
+      const fresh = new Map(sentNow.map((f) => [f.id, f.text]));
+      const fileBlocks = textFiles.map(
+        (f) =>
+          `<file name="${f.name}" mediaType="${f.mediaType}">\n${fresh.get(f.id) ?? f.text ?? ""}\n</file>`,
+      );
+      const composed = [
+        commandMarker ?? "",
+        allSnippetBlocks.join("\n\n"),
+        selectionBlocks.join("\n\n"),
+        refreshed.join("\n\n"),
+        fileBlocks.join("\n\n"),
+        bodyAfterTokens,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      const parts: MessagePart[] = [];
+      if (composed) parts.push({ type: "text", text: composed });
+      for (const f of files) {
+        if (f.kind === "image" && f.url) {
+          parts.push({
+            type: "file",
+            mediaType: f.mediaType,
+            url: f.url,
+            filename: f.name,
+          });
+        }
+      }
       const { getOrCreateChat } = await import("../store/chatRuntime");
       const chat = getOrCreateChat(sessionId);
       void chat.sendMessage({ role: "user", parts } as Parameters<

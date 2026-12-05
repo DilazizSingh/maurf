@@ -60,6 +60,12 @@ export function formatResult(result: CodeQueryResult, cap: number) {
           note: "Several definitions share this name; pass `path` and `line` (or `Type::name`) to pick one.",
         }
       : {}),
+    ...(result.stale
+      ? {
+          stale:
+            "The index was still applying recent file changes; run this again if a result looks out of date.",
+        }
+      : {}),
     total: result.total,
     approximate: result.approximate,
     files: result.groups.length,
@@ -96,7 +102,7 @@ async function runQuery(ctx: ToolContext, mode: CodeQueryMode, args: Input) {
 }
 
 const SHARED =
-  "Uses Maurf's local syntax index of the workspace (Rust, TypeScript/JavaScript, Python, Go). Results are `rel:line  kind  source-line`; links marked `~approximate` were matched by name only (dynamic dispatch, unknown receiver, several candidates) — verify them with read_file before editing.";
+  "Uses Maurf's local syntax index of the workspace (Rust, TypeScript/JavaScript, Python, Go). Results are `rel:line  kind  source-line`; links marked `~approximate` were matched by name only (dynamic dispatch, unknown receiver, several candidates) — verify them with read_file before editing. The index follows file changes as they happen and reflects unsaved editor buffers.";
 
 export function buildCodeTools(ctx: ToolContext) {
   return {

@@ -2,6 +2,7 @@ import { CodeIcon, HashtagIcon, TerminalIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ReactNode } from "react";
 import type { FileAttachment } from "../lib/composer";
+import { isStale, useContextFreshness } from "../lib/contextFreshness";
 import type { Snippet } from "../lib/snippets";
 import { Chip } from "./Chip";
 
@@ -27,6 +28,7 @@ export function ChipsRow({
   onRemoveCommand,
   leading,
 }: Props) {
+  const current = useContextFreshness((s) => s.current);
   const hasAttachments =
     files.length > 0 || snippets.length > 0 || commands.length > 0;
   if (!leading && !hasAttachments) return null;
@@ -56,18 +58,23 @@ export function ChipsRow({
           {s.handle}
         </Chip>
       ))}
-      {files.map((f) => (
-        <Chip
-          key={f.id}
-          iconNode={fileIcon(f)}
-          onRemove={() => onRemoveFile(f.id)}
-        >
-          {f.name}
-          {f.kind === "selection" && f.text ? (
-            <span className="ml-1 opacity-60">· {selLineCount(f.text)}L</span>
-          ) : null}
-        </Chip>
-      ))}
+      {files.map((f) => {
+        const stale = !!f.path && !!f.hash && isStale(current, f.path, f.hash);
+        return (
+          <Chip
+            key={f.id}
+            iconNode={fileIcon(f)}
+            title={stale ? "Changed since attached; the current version is sent." : undefined}
+            onRemove={() => onRemoveFile(f.id)}
+          >
+            {f.name}
+            {f.kind === "selection" && f.text ? (
+              <span className="ml-1 opacity-60">· {selLineCount(f.text)}L</span>
+            ) : null}
+            {stale ? <span className="ml-1 text-warning">· changed</span> : null}
+          </Chip>
+        );
+      })}
     </div>
   );
 }

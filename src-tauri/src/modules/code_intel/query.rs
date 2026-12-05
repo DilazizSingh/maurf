@@ -95,6 +95,8 @@ pub struct QueryResult {
     pub total: usize,
     pub approximate: usize,
     pub truncated: bool,
+    /// Answered from the previous index while an update was still running.
+    pub stale: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]

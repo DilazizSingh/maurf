@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use super::index::{build, strip_jsonc, Index};
+use super::index::{build, strip_jsonc, update, Buffers, Index, Update};
 use super::query::{report, run, Mode, RawHit, Resolver};
 
 fn write(root: &Path, rel: &str, text: &str) {
@@ -71,7 +71,7 @@ fn fixture() -> tempfile::TempDir {
 }
 
 fn index(dir: &tempfile::TempDir) -> Index {
-    build(&std::fs::canonicalize(dir.path()).unwrap(), None)
+    build(&std::fs::canonicalize(dir.path()).unwrap(), None, &Buffers::default())
 }
 
 fn query(ix: &Index, mode: Mode, symbol: &str, at: Option<(&str, u32)>) -> Vec<(String, u32, &'static str, bool)> {
@@ -206,12 +206,113 @@ fn rebuild_reparses_only_changed_files() {
     let first = index(&dir);
     std::thread::sleep(std::time::Duration::from_millis(20));
     write(dir.path(), "web/b.ts", "export function b() {}\nexport function fresh() {}\n");
-    let second = build(&first.root, Some(&first));
+    let second = build(&first.root, Some(&first), &Buffers::default());
     let same = |rel: &str| Arc::ptr_eq(&first.files[first.by_rel[rel] as usize], &second.files[second.by_rel[rel] as usize]);
     assert!(same("src/lib.rs"));
     assert!(!same("web/b.ts"));
     let r = Resolver::new(&second);
     assert!(!r.targets("fresh", None).syms.is_empty());
+}
+
+fn dirs(list: &[&str]) -> std::collections::BTreeSet<String> {
+    list.iter().map(|d| d.to_string()).collect()
+}
+
+fn changed(prev: &Index, touched: &[&str], buffers: &Buffers) -> Index {
+    match update(prev, &dirs(touched), buffers) {
+        Update::Changed(next) => next,
+        Update::Unchanged => panic!("expected a change for {touched:?}"),
+        Update::Rebuild => panic!("expected an incremental update for {touched:?}"),
+    }
+}
+
+/// An update must land exactly where a fresh build of the same tree does.
+fn assert_matches_fresh_build(ix: &Index, buffers: &Buffers) {
+    let fresh = build(&ix.root, None, buffers);
+    let shape = |i: &Index| i.files.iter().map(|f| (f.rel.clone(), f.hash, f.buffer)).collect::<Vec<_>>();
+    assert_eq!(shape(ix), shape(&fresh));
+    assert_eq!(ix.resolved, fresh.resolved);
+    assert_eq!(ix.walk.dirs, fresh.walk.dirs);
+}
+
+#[test]
+fn updates_follow_edits_creates_renames_and_deletes() {
+    let dir = fixture();
+    let none = Buffers::default();
+    let first = index(&dir);
+    let same = |a: &Index, b: &Index, rel: &str| {
+        Arc::ptr_eq(&a.files[a.by_rel[rel] as usize].facts, &b.files[b.by_rel[rel] as usize].facts)
+    };
+
+    // Edit in place: only that file is re-parsed.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    write(dir.path(), "src/util.rs", "pub fn helper() {}\npub fn added_later() {}\n");
+    let edited = changed(&first, &["src"], &none);
+    assert!(same(&first, &edited, "src/shapes.rs"));
+    assert!(!same(&first, &edited, "src/util.rs"));
+    assert!(!Resolver::new(&edited).targets("added_later", None).syms.is_empty());
+    assert_matches_fresh_build(&edited, &none);
+
+    // A touch that changes nothing the index records.
+    write(dir.path(), "src/notes.txt", "not source");
+    assert!(matches!(update(&edited, &dirs(&["src"]), &none), Update::Unchanged));
+
+    // Same content, new stamp: the hash keeps the facts.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let shapes = std::fs::read_to_string(dir.path().join("src/shapes.rs")).unwrap();
+    write(dir.path(), "src/shapes.rs", &shapes);
+    let touched = match update(&edited, &dirs(&["src"]), &none) {
+        Update::Changed(next) => next,
+        Update::Unchanged => edited,
+        Update::Rebuild => panic!("no ignore file moved"),
+    };
+
+    // A new directory, and a file moved into it, keeps its facts.
+    std::fs::create_dir_all(dir.path().join("web/moved/deeper")).unwrap();
+    std::fs::rename(dir.path().join("web/d.tsx"), dir.path().join("web/moved/deeper/d.tsx")).unwrap();
+    let moved = changed(&touched, &["web"], &none);
+    assert!(moved.by_rel.contains_key("web/moved/deeper/d.tsx") && !moved.by_rel.contains_key("web/d.tsx"));
+    assert!(Arc::ptr_eq(
+        &touched.files[touched.by_rel["web/d.tsx"] as usize].facts,
+        &moved.files[moved.by_rel["web/moved/deeper/d.tsx"] as usize].facts
+    ));
+    assert!(moved.walk.dirs.contains("web/moved/deeper"));
+    assert_matches_fresh_build(&moved, &none);
+
+    // A deleted directory drops its files and subdirectories.
+    std::fs::remove_dir_all(dir.path().join("py")).unwrap();
+    let deleted = changed(&moved, &["", "py", "py/pkg"], &none);
+    assert!(!deleted.by_rel.keys().any(|rel| rel.starts_with("py/")));
+    assert!(!deleted.walk.dirs.contains("py/pkg"));
+    assert_matches_fresh_build(&deleted, &none);
+
+    // Directories the index never walked are ignored.
+    assert!(matches!(update(&deleted, &dirs(&["node_modules", "elsewhere"]), &none), Update::Unchanged));
+
+    // A new ignore file can hide a whole subtree: a full build is asked for.
+    write(dir.path(), "web/.gitignore", "moved/\n");
+    assert!(matches!(update(&deleted, &dirs(&["web"]), &none), Update::Rebuild));
+}
+
+#[test]
+fn unsaved_buffers_are_indexed_in_place_of_the_disk_copy() {
+    let dir = fixture();
+    let first = index(&dir);
+    let key = crate::modules::fs::to_canon(first.root.join("web/b.ts"));
+    let mut buffers = Buffers::default();
+    buffers.insert(key, Arc::from("export function onScreenOnly() {}\n"));
+    let open = changed(&first, &["web"], &buffers);
+    let entry = &open.files[open.by_rel["web/b.ts"] as usize];
+    assert!(entry.buffer);
+    assert!(!Resolver::new(&open).targets("onScreenOnly", None).syms.is_empty());
+    assert_matches_fresh_build(&open, &buffers);
+
+    // Closing the buffer goes back to the disk copy.
+    let none = Buffers::default();
+    let closed = changed(&open, &["web"], &none);
+    assert!(!closed.files[closed.by_rel["web/b.ts"] as usize].buffer);
+    assert!(Resolver::new(&closed).targets("onScreenOnly", None).syms.is_empty());
+    assert!(!Resolver::new(&closed).targets("lonely", None).syms.is_empty());
 }
 
 #[test]
@@ -238,4 +339,3 @@ fn deep_nesting_is_bounded() {
         .unwrap();
     assert_eq!(facts.defs.len(), 1);
 }
-

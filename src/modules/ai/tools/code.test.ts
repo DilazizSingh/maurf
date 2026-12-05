@@ -28,6 +28,7 @@ const result: CodeQueryResult = {
   total: 3,
   approximate: 1,
   truncated: false,
+  stale: false,
 };
 
 describe("code tools", () => {
@@ -40,6 +41,8 @@ describe("code tools", () => {
       "method Square::area  src/shapes.rs:30",
     ]);
     expect(out.note).toMatch(/path/);
+    expect(out).not.toHaveProperty("stale");
+    expect(formatResult({ ...result, stale: true }, 1).stale).toMatch(/still applying/);
   });
 
   it("query the workspace root and anchor only with a path", async () => {

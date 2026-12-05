@@ -1,3 +1,4 @@
+import { publishBuffer } from "@/modules/codeintel/lib/buffers";
 import { notifyDocumentSaved } from "@/modules/lsp";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { currentWorkspaceEnv } from "@/modules/workspace";
@@ -95,6 +96,12 @@ export function useDocument({ path, onDirtyChange }: Options) {
     await writeToDisk();
     return true;
   }, [path, writeToDisk]);
+
+  // A clean buffer is the disk copy again; closing drops unsaved text from AI context.
+  useEffect(() => {
+    if (!dirty) publishBuffer(path, null);
+  }, [dirty, path]);
+  useEffect(() => () => publishBuffer(path, null), [path]);
 
   // Notify parent of dirty transitions.
   const onDirtyChangeRef = useRef(onDirtyChange);
@@ -232,6 +239,7 @@ export function useDocument({ path, onDirtyChange }: Options) {
       bufferRef.current = next;
       const isDirty = next !== savedRef.current;
       setDirty(isDirty);
+      publishBuffer(path, isDirty ? restoreEol(next, eolRef.current) : null);
 
       clearAutoSaveTimer();
 
@@ -242,7 +250,7 @@ export function useDocument({ path, onDirtyChange }: Options) {
         }, delay);
       }
     },
-    [clearAutoSaveTimer, saveNow],
+    [clearAutoSaveTimer, saveNow, path],
   );
 
   useEffect(() => clearAutoSaveTimer, [path, clearAutoSaveTimer]);

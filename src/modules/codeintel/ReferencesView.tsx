@@ -31,6 +31,7 @@ import type {
   ImportIssueKind,
   ImportReport,
 } from "./lib/native";
+import { useIndexBusy } from "./IndexStatusPill";
 import { useCodeIntelStore } from "./lib/store";
 
 type Props = {
@@ -100,7 +101,62 @@ export function ReferencesView({ onOpenFile }: Props) {
       ) : (
         <ImportsTab root={root} onOpenFile={onOpenFile} />
       )}
+      {root ? <IndexFooter /> : null}
     </aside>
+  );
+}
+
+/** Freshness of the project index, with a manual rebuild when it seems off. */
+function IndexFooter() {
+  const status = useCodeIntelStore((s) => s.status);
+  const reindex = useCodeIntelStore((s) => s.reindex);
+  const settled = useIndexBusy();
+  const busy = !status || status.state === "building" || settled;
+  const label = !status
+    ? "Index starting…"
+    : status.state === "building"
+      ? "Building the index…"
+      : busy
+        ? status.pending > 0
+          ? `Updating ${plural(status.pending, "folder")}…`
+          : "Updating the index…"
+        : `${plural(status.files, "file")} indexed · up to date`;
+  const detail = status
+    ? status.live
+      ? "Changes are picked up as files are saved, edited by the agent, or changed by Git and other tools."
+      : "This folder is too large or remote to watch fully; it is re-checked whenever it is queried."
+    : null;
+  return (
+    <footer className="shrink-0 space-y-1 border-t border-border/40 px-3 py-2 text-[10.5px] leading-snug text-muted-foreground">
+      <div className="flex items-center gap-2">
+        <span
+          aria-hidden
+          className={cn(
+            "size-1.5 shrink-0 rounded-full",
+            busy ? "bg-warning motion-safe:animate-pulse" : "bg-success",
+          )}
+        />
+        <span className="min-w-0 flex-1 truncate" title={detail ?? undefined} role="status">
+          {label}
+          {status?.truncated ? " · capped" : ""}
+          {status && !status.live && !busy ? " · checked on use" : ""}
+        </span>
+        <button
+          type="button"
+          onClick={() => void reindex()}
+          disabled={status?.state === "building"}
+          className="shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 font-medium text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50"
+        >
+          Re-index
+        </button>
+      </div>
+      {status?.notice ? (
+        <div className="flex items-start gap-1 text-warning">
+          <HugeiconsIcon icon={AlertCircleIcon} size={11} strokeWidth={2} className="mt-px shrink-0" />
+          {status.notice}
+        </div>
+      ) : null}
+    </footer>
   );
 }
 
@@ -268,6 +324,46 @@ function Summary({
   if (!result) return null;
   const target = result.targets[0];
   const files = result.groups.length;
+  return (
+    <>
+      <ResultBody result={result} target={target} files={files} />
+      <OutdatedHint stale={result.stale} />
+    </>
+  );
+}
+
+/** The index moved after this result was fetched: say so instead of showing it as current. */
+function OutdatedHint({ stale }: { stale: boolean }) {
+  const outdated = useCodeIntelStore((s) => s.generation > s.resultGeneration);
+  if (!stale && !outdated) return null;
+  const rerun = () => {
+    const s = useCodeIntelStore.getState();
+    if (s.symbol) void s.run({ mode: s.mode, symbol: s.symbol, anchor: s.anchor, reveal: false });
+  };
+  return (
+    <div className="flex items-center gap-1 text-[10.5px] text-warning">
+      <HugeiconsIcon icon={AlertCircleIcon} size={11} strokeWidth={2} className="shrink-0" />
+      <span>{stale ? "Index was still updating." : "Files changed since this search."}</span>
+      <button
+        type="button"
+        onClick={rerun}
+        className="cursor-pointer rounded px-1 font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        Run again
+      </button>
+    </div>
+  );
+}
+
+function ResultBody({
+  result,
+  target,
+  files,
+}: {
+  result: CodeQueryResult;
+  target: CodeQueryResult["targets"][number] | undefined;
+  files: number;
+}) {
   return (
     <div className="space-y-1 text-[10.5px] leading-snug text-muted-foreground">
       {target ? (

@@ -83,7 +83,11 @@ import {
   useRepositoryTargeting,
   useSourceControlContext,
 } from "@/modules/source-control";
-import { ReferencesView, useCodeIntelStore } from "@/modules/codeintel";
+import {
+  IndexStatusPill,
+  ReferencesView,
+  useCodeIntelStore,
+} from "@/modules/codeintel";
 import {
   SpaceSwitcher,
   useSpacePersistence,
@@ -1899,6 +1903,7 @@ export default function App() {
                       docPath ? (
                         <>
                           <LspStatusPill filePath={docPath} />
+                          <IndexStatusPill />
                           <DiagnosticsBadge filePath={docPath} />
                         </>
                       ) : null

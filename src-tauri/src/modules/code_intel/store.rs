@@ -1,8 +1,8 @@
-//! The index on disk, so a restart re-parses only what changed while the app
-//! was closed. One file per root in the user cache directory (which AI reads
-//! refuse). It is written whole to a temporary file, synced and renamed over
-//! the old copy, so a crash leaves the old or the new file; a checksum catches
-//! anything else, and a damaged file is rebuilt from the tree.
+//! The index and the project graph on disk, so a restart re-parses and re-links
+//! only what changed while the app was closed. One file each per root in the user
+//! cache directory (which AI reads refuse). A file is written whole to a temporary
+//! file, synced and renamed over the old copy, so a crash leaves the old or the new
+//! one; a checksum catches anything else, and a damaged file is rebuilt from the tree.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ use crate::modules::fs::to_canon;
 
 const MAGIC: &[u8; 8] = b"MAURFIDX";
 /// Bump when this layout or the parser's facts change shape.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 /// Magic, version, payload length, payload sha256.
 const HEADER: usize = 8 + 4 + 8 + 32;
 
@@ -73,29 +73,30 @@ fn unpack((time, len): SavedStamp) -> Stamp {
     (time.map(|(secs, nanos)| UNIX_EPOCH + Duration::new(secs, nanos)), len)
 }
 
-fn path_for(root: &Path) -> Option<PathBuf> {
+/// Where `root`'s file of this kind (`idx`, `graph`, `summaries.json`) lives.
+pub fn path_for(root: &Path, kind: &str) -> Option<PathBuf> {
     let digest = Sha256::digest(to_canon(root).as_bytes());
     let name: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
-    Some(dirs::cache_dir()?.join("maurf").join("code-index").join(format!("{name}.idx")))
+    Some(dirs::cache_dir()?.join("maurf").join("code-index").join(format!("{name}.{kind}")))
 }
 
 pub fn save(index: &Index) -> Result<(), String> {
-    save_to(&path_for(&index.root).ok_or("no cache directory")?, index)
+    save_to(&path_for(&index.root, "idx").ok_or("no cache directory")?, index)
 }
 
 pub fn load(root: &Path) -> Loaded {
-    path_for(root).map_or(Loaded::Missing, |path| load_from(&path, root))
+    path_for(root, "idx").map_or(Loaded::Missing, |path| load_from(&path, root))
 }
 
 pub fn remove(root: &Path) {
-    if let Some(path) = path_for(root) {
+    if let Some(path) = path_for(root, "idx") {
         let _ = std::fs::remove_file(path);
     }
 }
 
 fn save_to(path: &Path, index: &Index) -> Result<(), String> {
     let root = to_canon(&index.root);
-    let payload = postcard::to_stdvec(&SaveRef {
+    write_sealed(path, &SaveRef {
         root: &root,
         // Entries parsed from unsaved buffers describe text that is not on disk.
         files: index
@@ -106,7 +107,10 @@ fn save_to(path: &Path, index: &Index) -> Result<(), String> {
             .collect(),
         rejected: index.rejected.iter().map(|(rel, stamp)| (rel.as_str(), pack(*stamp))).collect(),
     })
-    .map_err(|e| e.to_string())?;
+}
+
+pub fn write_sealed<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    let payload = postcard::to_stdvec(value).map_err(|e| e.to_string())?;
     let parent = path.parent().ok_or("index path has no parent")?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
@@ -125,21 +129,35 @@ fn save_to(path: &Path, index: &Index) -> Result<(), String> {
     Ok(())
 }
 
-fn load_from(path: &Path, root: &Path) -> Loaded {
-    let Ok(bytes) = std::fs::read(path) else { return Loaded::Missing };
+pub enum Sealed<T> {
+    Missing,
+    Corrupt,
+    Value(T),
+}
+
+pub fn read_sealed<T: serde::de::DeserializeOwned>(path: &Path) -> Sealed<T> {
+    let Ok(bytes) = std::fs::read(path) else { return Sealed::Missing };
     if bytes.len() < HEADER || &bytes[..8] != MAGIC {
-        return Loaded::Corrupt;
+        return Sealed::Corrupt;
     }
     let word = |at: usize, len: usize| bytes[at..at + len].to_vec();
     if word(8, 4) != VERSION.to_le_bytes() {
         // An older layout, not damage: rebuilt without a notice.
-        return Loaded::Missing;
+        return Sealed::Missing;
     }
     let payload = &bytes[HEADER..];
     if word(12, 8) != (payload.len() as u64).to_le_bytes() || bytes[20..HEADER] != Sha256::digest(payload)[..] {
-        return Loaded::Corrupt;
+        return Sealed::Corrupt;
     }
-    let Ok(saved) = postcard::from_bytes::<Saved>(payload) else { return Loaded::Corrupt };
+    postcard::from_bytes(payload).map_or(Sealed::Corrupt, Sealed::Value)
+}
+
+fn load_from(path: &Path, root: &Path) -> Loaded {
+    let saved: Saved = match read_sealed(path) {
+        Sealed::Missing => return Loaded::Missing,
+        Sealed::Corrupt => return Loaded::Corrupt,
+        Sealed::Value(saved) => saved,
+    };
     if saved.root != to_canon(root) {
         return Loaded::Missing;
     }

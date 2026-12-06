@@ -2,13 +2,19 @@
 //! go-to-definition, call/type relationships and import diagnostics. The
 //! shared file watcher keeps it current (`live`), unsaved editor buffers are
 //! indexed in place of the disk copy, and it is saved between runs (`store`).
+//! On top of it sit the detected architecture (`arch`), the project graph
+//! (`graph`, `project`) and architecture summaries (`summary`).
 //! Nothing leaves the machine; files the AI read policy refuses are never indexed.
 
+pub mod arch;
+pub mod graph;
 pub mod index;
 pub mod live;
 pub mod parse;
+pub mod project;
 pub mod query;
 mod store;
+pub mod summary;
 #[cfg(test)]
 mod tests;
 
@@ -20,6 +26,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
+use self::graph::Graph;
 use self::index::{Buffers, Index};
 use self::query::{FileGroup, Hit, Mode, QueryResult, RawHit, Report, Resolver};
 use crate::modules::fs::{ai::authorized, display_path, to_canon};
@@ -68,6 +75,10 @@ struct Slot {
     unsaved: bool,
     changed: Instant,
     saved: Option<Instant>,
+    /// Built on first use; may be behind `index` until it is asked for again or edits pause.
+    graph: Option<Arc<Graph>>,
+    graph_unsaved: bool,
+    graph_saved: Option<Instant>,
 }
 
 impl Slot {
@@ -88,6 +99,9 @@ impl Slot {
             unsaved: false,
             changed: Instant::now(),
             saved: None,
+            graph: None,
+            graph_unsaved: false,
+            graph_saved: None,
         }
     }
 
@@ -119,6 +133,8 @@ pub struct CodeIntelState {
     buffers: Mutex<Buffers>,
     app: OnceLock<tauri::AppHandle>,
     worker: Mutex<Option<mpsc::Sender<live::Msg>>>,
+    graphing: Mutex<()>,
+    summaries: Mutex<()>,
 }
 
 impl CodeIntelState {

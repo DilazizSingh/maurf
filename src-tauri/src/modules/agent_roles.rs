@@ -48,6 +48,8 @@ pub const KNOWN_TOOLS: &[&str] = &[
     "find_definition",
     "find_references",
     "get_callers",
+    "project_architecture",
+    "project_graph",
 ];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

@@ -1,1 +1,1 @@
-export type SidebarViewId = "explorer" | "source-control" | "references";
+export type SidebarViewId = "explorer" | "source-control" | "references" | "project";

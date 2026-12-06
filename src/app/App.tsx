@@ -85,6 +85,7 @@ import {
 } from "@/modules/source-control";
 import {
   IndexStatusPill,
+  ProjectView,
   ReferencesView,
   useCodeIntelStore,
 } from "@/modules/codeintel";
@@ -1808,6 +1809,11 @@ export default function App() {
                         />
                       ) : sidebarView === "references" ? (
                         <ReferencesView onOpenFile={openContentHit} />
+                      ) : sidebarView === "project" ? (
+                        <ProjectView
+                          onOpenFile={openContentHit}
+                          visible={!sidebarCollapsed}
+                        />
                       ) : (
                         <SourceControlPanel
                           open

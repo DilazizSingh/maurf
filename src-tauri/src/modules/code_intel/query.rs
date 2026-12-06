@@ -128,8 +128,40 @@ pub struct Report {
 /// One query's resolver: memoizes the project-wide name scans.
 pub struct Resolver<'a> {
     pub ix: &'a Index,
+    names: Option<&'a Names<'a>>,
     fallback: RefCell<HashMap<(String, bool), Vec<Sym>>>,
     owned: RefCell<HashMap<(String, String, Lang), Vec<Sym>>>,
+}
+
+/// Every definition by name, built once for work that resolves whole files:
+/// a single query scans the files instead.
+pub struct Names<'a> {
+    top: HashMap<&'a str, Vec<Sym>>,
+    members: HashMap<&'a str, Vec<Sym>>,
+    /// By (owning type, name).
+    owned: HashMap<(&'a str, &'a str), Vec<Sym>>,
+}
+
+impl<'a> Names<'a> {
+    pub fn new(ix: &'a Index) -> Self {
+        let mut names = Names { top: HashMap::new(), members: HashMap::new(), owned: HashMap::new() };
+        for (f, file) in ix.files.iter().enumerate() {
+            let facts = &file.facts;
+            for (i, d) in facts.defs.iter().enumerate() {
+                let (sym, name) = (Sym { file: f as u32, def: i as u32 }, facts.name(d.name));
+                let same_name = if d.container == NONE {
+                    names.top.entry(name).or_default()
+                } else {
+                    names.owned.entry((facts.name(d.container), name)).or_default().push(sym);
+                    names.members.entry(name).or_default()
+                };
+                if same_name.len() < MAX_CANDIDATES {
+                    same_name.push(sym);
+                }
+            }
+        }
+        names
+    }
 }
 
 fn container_of<'f>(facts: &'f Facts, def: &Def) -> Option<&'f str> {
@@ -140,20 +172,26 @@ fn same_family(a: Lang, b: Lang) -> bool {
     a.family() == b.family()
 }
 
-fn is_test_file(rel: &str) -> bool {
-    let name = rel.rsplit('/').next().unwrap_or(rel);
-    rel.contains("/tests/")
-        || rel.starts_with("tests/")
+pub fn is_test_file(rel: &str) -> bool {
+    let (dir, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    dir.split('/').any(|d| matches!(d, "tests" | "test" | "__tests__" | "e2e" | "spec"))
         || name.contains(".test.")
         || name.contains(".spec.")
+        || name.contains(".cy.")
         || name.ends_with("_test.go")
+        || name.ends_with("_test.py")
         || name.starts_with("test_")
         || name.ends_with("_tests.rs")
+        || matches!(name, "tests.rs" | "conftest.py")
 }
 
 impl<'a> Resolver<'a> {
     pub fn new(ix: &'a Index) -> Self {
-        Resolver { ix, fallback: RefCell::new(HashMap::new()), owned: RefCell::new(HashMap::new()) }
+        Resolver { ix, names: None, fallback: RefCell::new(HashMap::new()), owned: RefCell::new(HashMap::new()) }
+    }
+
+    pub fn with_names(ix: &'a Index, names: &'a Names<'a>) -> Self {
+        Resolver { names: Some(names), ..Resolver::new(ix) }
     }
 
     fn facts(&self, f: u32) -> &'a Facts {
@@ -165,7 +203,10 @@ impl<'a> Resolver<'a> {
     }
 
     /// Every definition named `name`: top-level ones, or members when `members`.
-    fn by_name(&self, name: &str, members: bool) -> Vec<Sym> {
+    pub fn by_name(&self, name: &str, members: bool) -> Vec<Sym> {
+        if let Some(names) = self.names {
+            return if members { &names.members } else { &names.top }.get(name).cloned().unwrap_or_default();
+        }
         let key = (name.to_string(), members);
         if let Some(hit) = self.fallback.borrow().get(&key) {
             return hit.clone();
@@ -188,6 +229,11 @@ impl<'a> Resolver<'a> {
 
     /// Members named `name` of types named `ty`, in files of `lang`'s family.
     fn members(&self, ty: &str, name: &str, lang: Lang) -> Vec<Sym> {
+        if let Some(names) = self.names {
+            let mut own = names.owned.get(&(ty, name)).cloned().unwrap_or_default();
+            own.retain(|s| same_family(self.ix.file(s.file).lang, lang));
+            return own;
+        }
         let key = (ty.to_string(), name.to_string(), lang.family());
         if let Some(hit) = self.owned.borrow().get(&key) {
             return hit.clone();

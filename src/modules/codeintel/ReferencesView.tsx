@@ -53,7 +53,7 @@ const MODES: { id: CodeQueryMode; label: string; hint: string }[] = [
   { id: "impact", label: "Rename impact", hint: "Everything a rename or signature change touches" },
 ];
 
-const APPROX_HINT =
+export const APPROX_HINT =
   "Approximate: matched by name only (dynamic dispatch, unknown receiver or several candidates). Check before changing.";
 
 /** Docked view for symbol queries and import diagnostics from the project index. */
@@ -65,30 +65,12 @@ export function ReferencesView({ onOpenFile }: Props) {
   return (
     <aside className="flex h-full min-w-0 flex-col [contain:layout_style]">
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 pb-2.5 pt-3">
-        <div
-          role="tablist"
-          aria-label="Code intelligence"
-          className="flex items-center gap-0.5 rounded-lg bg-foreground/5 p-0.5"
-        >
-          {(["symbols", "imports"] as const).map((id) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => setTab(id)}
-              className={cn(
-                "cursor-pointer rounded-md px-2 py-1 text-[11.5px] font-medium leading-none transition-colors duration-[var(--dur-fast)]",
-                "outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                tab === id
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {id === "symbols" ? "References" : "Imports"}
-            </button>
-          ))}
-        </div>
+        <PanelTabs
+          label="Code intelligence"
+          tabs={{ symbols: "References", imports: "Imports" }}
+          value={tab}
+          onChange={setTab}
+        />
         <RefreshButton />
       </header>
       {!root ? (
@@ -106,8 +88,47 @@ export function ReferencesView({ onOpenFile }: Props) {
   );
 }
 
+export function PanelTabs<T extends string>({
+  label,
+  tabs,
+  value,
+  onChange,
+}: {
+  label: string;
+  tabs: Record<T, string>;
+  value: T;
+  onChange: (tab: T) => void;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label={label}
+      className="flex items-center gap-0.5 rounded-lg bg-foreground/5 p-0.5"
+    >
+      {(Object.keys(tabs) as T[]).map((id) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={value === id}
+          onClick={() => onChange(id)}
+          className={cn(
+            "cursor-pointer rounded-md px-2 py-1 text-[11.5px] font-medium leading-none transition-colors duration-[var(--dur-fast)]",
+            "outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            value === id
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {tabs[id]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Freshness of the project index, with a manual rebuild when it seems off. */
-function IndexFooter() {
+export function IndexFooter() {
   const status = useCodeIntelStore((s) => s.status);
   const reindex = useCodeIntelStore((s) => s.reindex);
   const settled = useIndexBusy();
@@ -395,7 +416,7 @@ function ResultBody({
 }
 
 /** Arrow keys move between the rows of a result list. */
-function moveFocus(e: KeyboardEvent<HTMLElement>) {
+export function moveFocus(e: KeyboardEvent<HTMLElement>) {
   if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
   const list = e.currentTarget.closest("[data-rows]");
   if (!list) return;
@@ -658,11 +679,11 @@ function baseName(rel: string): string {
   return rel.slice(rel.lastIndexOf("/") + 1);
 }
 
-function plural(n: number, word: string): string {
+export function plural(n: number, word: string): string {
   return `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 }
 
-function PanelCenter({ title, body }: { title: string; body?: string }) {
+export function PanelCenter({ title, body }: { title: string; body?: string }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-8 text-center">
       <div className="text-sm font-medium">{title}</div>

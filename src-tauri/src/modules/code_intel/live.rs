@@ -198,6 +198,7 @@ impl CodeIntelState {
                 log::debug!("code index: save failed: {e}");
             }
         }
+        self.save_graphs(SAVE_QUIET, SAVE_EVERY);
     }
 }
 
@@ -207,6 +208,7 @@ fn run_worker(app: tauri::AppHandle, rx: mpsc::Receiver<Msg>) {
         let first = match rx.recv_timeout(TICK) {
             Ok(msg) => msg,
             Err(RecvTimeoutError::Timeout) => {
+                state.refresh_graphs();
                 state.save_quiet();
                 continue;
             }

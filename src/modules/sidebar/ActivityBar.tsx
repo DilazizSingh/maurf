@@ -12,6 +12,7 @@ import {
   FolderTreeIcon,
   GitBranchIcon,
   GitCommitIcon,
+  HierarchySquare01Icon,
   Search01Icon,
   Settings01Icon,
 } from "@hugeicons/core-free-icons";
@@ -78,6 +79,12 @@ export function ActivityBar({
         icon={FlowConnectionIcon}
         active={showing("references")}
         onClick={() => onSelectView("references")}
+      />
+      <ActivityButton
+        label="Project architecture"
+        icon={HierarchySquare01Icon}
+        active={showing("project")}
+        onClick={() => onSelectView("project")}
       />
       <ActivityButton
         label="Git graph"

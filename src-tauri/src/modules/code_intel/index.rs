@@ -14,6 +14,7 @@ use ignore::WalkBuilder;
 use sha2::{Digest, Sha256};
 use tree_sitter::Parser;
 
+use super::arch;
 use super::parse::{self, Facts, Import, Lang};
 use super::query::Report;
 use crate::modules::fs::index::PRUNE_DIRS;
@@ -24,6 +25,8 @@ use crate::modules::fs::to_canon;
 pub const MAX_FILES: usize = 20_000;
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_WORKERS: usize = 4;
+/// Manifests and tool configs remembered for architecture detection.
+const MAX_MANIFESTS: usize = 4_000;
 const CONFIGS: [&str; 4] = ["Cargo.toml", "tsconfig.json", "jsconfig.json", "go.mod"];
 
 /// (mtime, size). An unchanged stamp reuses a file without reading it.
@@ -90,6 +93,10 @@ pub struct Walk {
     configs: BTreeMap<String, Stamp>,
     /// `.gitignore` / `.ignore` stamps of the directories that have one.
     ignores: HashMap<String, Ignores>,
+    /// Manifests, workspace files and tool configs (`arch::config_kind`).
+    pub manifests: BTreeMap<String, Stamp>,
+    /// Files per language, per directory, for every language and not only the parsed ones.
+    pub languages: BTreeMap<String, BTreeMap<&'static str, u32>>,
     truncated: bool,
 }
 
@@ -144,6 +151,12 @@ impl Walk {
             if CONFIGS.contains(&rel.rsplit('/').next().unwrap_or("")) {
                 self.configs.insert(rel.clone(), stamp);
             }
+            if arch::config_kind(&rel).is_some() && self.manifests.len() < MAX_MANIFESTS {
+                self.manifests.insert(rel.clone(), stamp);
+            }
+            if let Some(language) = arch::language(&rel) {
+                *self.languages.entry(dir_of(&rel).to_string()).or_default().entry(language).or_default() += 1;
+            }
             let Some(lang) = Lang::from_path(entry.path()) else { continue };
             if self.found.len() >= MAX_FILES && !self.found.contains_key(&rel) {
                 self.truncated = true;
@@ -159,6 +172,8 @@ impl Walk {
         self.configs.retain(|rel, _| !under(rel, dir));
         self.dirs.retain(|d| !under(d, dir));
         self.ignores.retain(|d, _| !under(d, dir));
+        self.manifests.retain(|rel, _| !under(rel, dir));
+        self.languages.retain(|d, _| !under(d, dir));
     }
 }
 
@@ -203,7 +218,7 @@ pub fn content_hash(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(digest[..8].try_into().expect("a sha256 digest has 8 bytes"))
 }
 
-fn workers() -> usize {
+pub fn workers() -> usize {
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     (cores / 2).clamp(1, MAX_WORKERS)
 }
@@ -251,6 +266,8 @@ pub fn update(prev: &Index, touched: &BTreeSet<String>, buffers: &Buffers) -> Up
         let before: Vec<String> = walk.dirs.iter().filter(|d| *d != dir && dir_of(d) == dir).cloned().collect();
         walk.found.retain(|rel, _| dir_of(rel) != dir);
         walk.configs.retain(|rel, _| dir_of(rel) != dir);
+        walk.manifests.retain(|rel, _| dir_of(rel) != dir);
+        walk.languages.remove(dir);
         let seen: BTreeSet<String> = walk.add(root, &path, Some(1)).into_iter().filter(|d| d != dir).collect();
         for gone in before.iter().filter(|d| !seen.contains(*d)) {
             walk.remove_tree(gone);
@@ -263,6 +280,8 @@ pub fn update(prev: &Index, touched: &BTreeSet<String>, buffers: &Buffers) -> Up
         && walk.found == prev.walk.found
         && walk.dirs == prev.walk.dirs
         && walk.configs == prev.walk.configs
+        && walk.manifests == prev.walk.manifests
+        && walk.languages == prev.walk.languages
         && walk.truncated == prev.walk.truncated;
     if same {
         return Update::Unchanged;
@@ -435,6 +454,11 @@ impl Index {
         }
     }
 
+    /// Identifies the configs import resolution reads (crate names, path aliases).
+    pub fn config_key(&self) -> u64 {
+        content_hash(format!("{:?}", self.walk.configs).as_bytes())
+    }
+
     /// Same files with the same stamps and content: nothing worth saving moved.
     pub fn same_files(&self, other: &Index) -> bool {
         self.files.len() == other.files.len()
@@ -551,7 +575,7 @@ pub fn strip_jsonc(text: &str) -> String {
     out
 }
 
-fn under(rel: &str, dir: &str) -> bool {
+pub fn under(rel: &str, dir: &str) -> bool {
     dir.is_empty() || rel == dir || rel.starts_with(&format!("{dir}/"))
 }
 

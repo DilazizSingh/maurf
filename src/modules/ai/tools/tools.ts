@@ -75,6 +75,8 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "find_definition",
   "find_references",
   "get_callers",
+  "project_architecture",
+  "project_graph",
   "get_terminal_output",
   "suggest_command", // renders a card; only the user's click inserts it, unexecuted
   "bash_logs",

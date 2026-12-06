@@ -83,6 +83,8 @@ const TOOL_META: Record<string, { label: string; icon: typeof File01Icon }> = {
   find_definition: { label: "Definition", icon: FlowConnectionIcon },
   find_references: { label: "References", icon: FlowConnectionIcon },
   get_callers: { label: "Callers", icon: FlowConnectionIcon },
+  project_architecture: { label: "Architecture", icon: FlowConnectionIcon },
+  project_graph: { label: "Project graph", icon: FlowConnectionIcon },
   suggest_command: { label: "Suggest", icon: SparklesIcon },
   open_preview: { label: "Preview", icon: EyeIcon },
   run_subagent: { label: "Subagent", icon: RobotIcon },
@@ -122,6 +124,7 @@ function deriveSummary(toolName: string, input: unknown): string | null {
     case "multi_edit":
     case "create_directory":
     case "list_directory":
+    case "project_architecture":
       return str("path");
     case "bash_run":
     case "bash_background":
@@ -140,6 +143,8 @@ function deriveSummary(toolName: string, input: unknown): string | null {
     case "find_references":
     case "get_callers":
       return str("symbol");
+    case "project_graph":
+      return [str("op"), str("node"), str("to")].filter(Boolean).join(" ");
     case "suggest_command":
       return str("intent") ?? str("description");
     case "open_preview":

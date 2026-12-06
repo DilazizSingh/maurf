@@ -101,6 +101,8 @@ pub struct Def {
     /// Owning type (impl/class/interface/receiver), or NONE.
     pub container: u32,
     pub exported: bool,
+    /// A Rust test: `#[test]` and friends, or anything in a `#[cfg(test)]` module.
+    pub test: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -229,6 +231,7 @@ pub fn extract(parser: &mut Parser, lang: Lang, src: &str) -> Option<Facts> {
         f: Facts::default(),
         local_exports: Vec::new(),
         inline_mods: 0,
+        test_mods: 0,
     };
     cx.children(tree.root_node(), Scope::TOP, 0);
     Some(cx.finish())
@@ -264,6 +267,8 @@ struct Cx<'a> {
     local_exports: Vec<u32>,
     /// Depth of inline `mod x { }` blocks around the current node (Rust).
     inline_mods: usize,
+    /// Depth of inline `#[cfg(test)]` modules around the current node (Rust).
+    test_mods: usize,
 }
 
 fn pos(n: Node) -> (u32, u32) {
@@ -315,8 +320,34 @@ impl<'a> Cx<'a> {
             end_line: whole.end_position().row as u32,
             container: s.ty,
             exported,
+            test: self.test_mods > 0 || (kind == Kind::Function && self.test_attribute(whole)),
         });
         (self.f.defs.len() - 1) as u32
+    }
+
+    /// `#[test]`, `#[tokio::test(..)]`, `#[rstest]` or `#[cfg(test)]` right above a Rust item.
+    fn test_attribute(&self, item: Node) -> bool {
+        if self.lang != Lang::Rust {
+            return false;
+        }
+        let mut above = item.prev_named_sibling();
+        while let Some(n) = above {
+            match n.kind() {
+                "attribute_item" => {
+                    let text = self.text(n).trim_start_matches("#[").trim_end_matches(']');
+                    let path = text.split('(').next().unwrap_or(text).trim();
+                    if matches!(path.rsplit("::").next(), Some("test" | "rstest" | "test_case"))
+                        || text.replace(' ', "").starts_with("cfg(test)")
+                    {
+                        return true;
+                    }
+                }
+                "line_comment" | "block_comment" => {}
+                _ => return false,
+            }
+            above = n.prev_named_sibling();
+        }
+        false
     }
 
     fn reference(&mut self, n: Node, kind: RefKind, s: Scope, qual: Option<&str>) {
@@ -511,8 +542,11 @@ impl<'a> Cx<'a> {
                 self.def(name, n, Kind::Module, s, exported);
                 match n.child_by_field_name("body") {
                     Some(body) => {
+                        let test = usize::from(self.test_attribute(n));
                         self.inline_mods += 1;
+                        self.test_mods += test;
                         self.children(body, Scope::TOP, depth);
+                        self.test_mods -= test;
                         self.inline_mods -= 1;
                     }
                     None if s.top() => {

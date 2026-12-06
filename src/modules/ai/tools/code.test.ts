@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CodeQueryResult } from "@/modules/codeintel/lib/native";
 
-const query = vi.hoisted(() => vi.fn());
-vi.mock("@/modules/codeintel/lib/native", () => ({ codeIntel: { query } }));
+const { query, graphText } = vi.hoisted(() => ({ query: vi.fn(), graphText: vi.fn() }));
+vi.mock("@/modules/codeintel/lib/native", async (original) => ({
+  ...(await original<object>()),
+  codeIntel: { query, graphText },
+}));
 
 import { buildCodeTools, formatResult } from "./code";
 import type { ToolContext } from "./context";
@@ -59,6 +62,24 @@ describe("code tools", () => {
     expect(query).toHaveBeenLastCalledWith(
       expect.objectContaining({ mode: "references", path: "/w/src/lib.rs", line: 9, limit: 40 }),
     );
+  });
+
+  it("pass graph questions to Rust and hand back its text or its error", async () => {
+    const ctx = { getWorkspaceRoot: () => "/w", getCwd: () => "/w" } as ToolContext;
+    const tools = buildCodeTools(ctx);
+    const run = (name: keyof typeof tools, args: object) =>
+      (tools[name].execute as (a: object, o: object) => Promise<unknown>)(args, {});
+    graphText.mockResolvedValueOnce("2 test(s) reach it");
+    expect(await run("project_graph", { op: "tests", node: "src/a.ts" })).toEqual({
+      root: "/w",
+      result: "2 test(s) reach it",
+    });
+    expect(graphText).toHaveBeenLastCalledWith("/w", { op: "tests", node: "src/a.ts", limit: 40 });
+    graphText.mockRejectedValueOnce("nothing is called `x`");
+    expect(await run("project_architecture", { path: "x" })).toEqual({
+      root: "/w",
+      error: "nothing is called `x`",
+    });
   });
 
   it("report no workspace instead of guessing a root", async () => {

@@ -89,6 +89,151 @@ export type ContextSnapshot = {
 
 export type CodeLocation = { path: string; line: number; col?: number };
 
+type ArchLayer = "ui" | "core" | "data" | "network" | "tests" | "tooling";
+
+type Tech = { name: string; area: string; source: string };
+
+/** What Rust detected from manifests, folders and imports (`code_intel/arch.rs`). */
+export type ProjectArchitecture = {
+  name: string;
+  description: string | null;
+  languages: { name: string; files: number }[];
+  frameworks: Tech[];
+  buildSystems: Tech[];
+  workspaces: { kind: string; dir: string; members: string[] }[];
+  packages: { name: string; dir: string; ecosystem: string }[];
+  entryPoints: { rel: string; kind: string }[];
+  modules: { name: string; dir: string; layer: ArchLayer; why: string[]; files: number }[];
+  layers: { layer: ArchLayer; label: string; modules: string[]; files: number }[];
+  configs: { rel: string; kind: string }[];
+  tests: {
+    frameworks: string[];
+    locations: { dir: string; files: number; style: string }[];
+    files: number;
+  };
+  nodes: number;
+  edges: number;
+  truncated: boolean;
+};
+
+export const GRAPH_OPS = ["search", "neighbors", "path", "impact", "tests"] as const;
+export type GraphOp = (typeof GRAPH_OPS)[number];
+
+export type GraphNode = {
+  /** Pass back as `node`; stable while the thing keeps its path and name. */
+  id: string;
+  kind:
+    | "project"
+    | "package"
+    | "module"
+    | "folder"
+    | "config"
+    | "dependency"
+    | "file"
+    | "test"
+    | "symbol";
+  name: string;
+  /** Path from the root; empty for the project and third-party dependencies. */
+  rel: string;
+  line: number;
+  symbolKind: string | null;
+  layer: ArchLayer | null;
+  test: boolean;
+  entry: boolean;
+};
+
+export type GraphQuery = {
+  op: GraphOp;
+  node: string;
+  to?: string;
+  depth?: number;
+  limit?: number;
+};
+
+export type GraphAnswer =
+  | { op: "search"; items: GraphNode[] }
+  | {
+      op: "neighbors";
+      node: GraphNode;
+      groups: {
+        kind: string;
+        label: string;
+        incoming: boolean;
+        total: number;
+        items: { node: GraphNode; line: number; files: number; approximate: boolean }[];
+      }[];
+    }
+  | {
+      op: "path";
+      from: GraphNode;
+      to: GraphNode;
+      overlap: boolean;
+      found: boolean;
+      undirected: boolean;
+      steps: {
+        from: GraphNode;
+        to: GraphNode;
+        label: string;
+        line: number;
+        incoming: boolean;
+        approximate: boolean;
+      }[];
+    }
+  | {
+      op: "impact";
+      node: GraphNode;
+      depth: number;
+      direct: number;
+      total: number;
+      files: number;
+      modules: { dir: string; files: number }[];
+      tests: number;
+      items: { node: GraphNode; depth: number; line: number; approximate: boolean }[];
+    }
+  | {
+      op: "tests";
+      node: GraphNode;
+      total: number;
+      direct: number;
+      items: { node: GraphNode; how: "inline" | "direct" | "indirect"; depth: number }[];
+    };
+
+type DirCount = { dir: string; files: number };
+
+/** Architecture summary of a folder ("" is the project). */
+export type ProjectSummary = {
+  scope: string;
+  title: string;
+  level: "project" | "module" | "folder";
+  layer: ArchLayer | null;
+  /** Markdown */
+  text: string;
+  /** The model that wrote `text`; null for the structural summary. */
+  model: string | null;
+  at: number | null;
+  stale: boolean;
+  /** Rough tokens one generation uses, answer included. */
+  tokens: number;
+  /** Project only: summaries missing or out of date. */
+  pending: { scopes: number; tokens: number };
+  keyFiles: { rel: string; users: number; exports: string[] }[];
+  symbols: GraphNode[];
+  uses: DirCount[];
+  usedBy: DirCount[];
+  folders: DirCount[];
+  written: string[];
+};
+
+/** One model request, prepared in Rust with secrets masked. */
+export type SummaryJob = {
+  scope: string;
+  title: string;
+  system: string;
+  prompt: string;
+  hash: string;
+  tokens: number;
+};
+
 /** Languages the Rust index parses (`code_intel/parse.rs`). */
 export const INDEXED_FILE = /\.(rs|tsx?|mts|cts|jsx?|mjs|cjs|py|pyi|go)$/i;
 
@@ -146,6 +291,53 @@ export const codeIntel = {
   importReport: (root: string) =>
     invoke<ImportReport>("code_import_report", {
       root,
+      workspace: currentWorkspaceEnv(),
+    }),
+  architecture: (root: string) =>
+    invoke<ProjectArchitecture>("project_architecture", {
+      root,
+      workspace: currentWorkspaceEnv(),
+    }),
+  graph: (root: string, query: GraphQuery) =>
+    invoke<GraphAnswer>("project_graph", {
+      root,
+      ...query,
+      workspace: currentWorkspaceEnv(),
+    }),
+  /** Compact text for the agent; without `op`, the architecture of `node` or the project. */
+  graphText: (root: string, query: Partial<GraphQuery>) =>
+    invoke<string>("project_graph_text", {
+      root,
+      ...query,
+      workspace: currentWorkspaceEnv(),
+    }),
+  summary: (root: string, scope: string) =>
+    invoke<ProjectSummary>("project_summary", {
+      root,
+      scope,
+      workspace: currentWorkspaceEnv(),
+    }),
+  /** Requests for one scope, or (null) for every summary missing or out of date. */
+  summaryPlan: (root: string, scope: string | null) =>
+    invoke<SummaryJob[]>("project_summary_plan", {
+      root,
+      scope,
+      workspace: currentWorkspaceEnv(),
+    }),
+  storeSummary: (root: string, job: SummaryJob, text: string, model: string) =>
+    invoke<void>("project_summary_store", {
+      root,
+      scope: job.scope,
+      hash: job.hash,
+      text,
+      model,
+      workspace: currentWorkspaceEnv(),
+    }),
+  /** Writes ARCHITECTURE.md; "exists" means a file Maurf did not write was left alone. */
+  exportSummary: (root: string, overwrite: boolean) =>
+    invoke<{ status: "written" | "exists"; path: string }>("project_summary_export", {
+      root,
+      overwrite,
       workspace: currentWorkspaceEnv(),
     }),
   preview: (root: string, locations: CodeLocation[]) =>

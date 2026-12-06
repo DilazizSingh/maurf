@@ -50,7 +50,7 @@ export function ActivityBar({
   return (
     <nav
       aria-label="Activity bar"
-      className="flex w-12 shrink-0 flex-col items-center gap-1 pt-0.5 pb-2"
+      className="flex w-12 shrink-0 flex-col items-center gap-1 pt-1 pb-1"
     >
       <ActivityButton
         label="Files"

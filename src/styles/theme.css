@@ -58,26 +58,27 @@
   --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* Light: paper with a whisper of lime, ink text, ink primary with a lime label.
+/* Light: pale lime paper (OKLCH hue 128, like the mark), green-ink text, and a
+ * dark green primary with a lime label.
  * `.light` lets a subtree opt back into light inside a dark page (ThemeProvider
  * also sets it on <html>). */
 :root,
 .light {
-  --mf-frame: #eef0ec;
-  --mf-pane: #fcfdfb;
-  --mf-raised: #ffffff;
-  --mf-hover: #e8ebe5;
-  --mf-active: #dee1da;
-  --mf-border-subtle: #e1e4df;
-  --mf-border: #d2d5cf;
-  --mf-control: #848880; /* input and checkbox boundaries, 3.5:1 */
-  --mf-fg: #171914;
-  --mf-fg-muted: #50544d;
-  --mf-fg-subtle: #646760;
+  --mf-frame: #eaf5de;
+  --mf-pane: #f5fded;
+  --mf-raised: #fafef6;
+  --mf-hover: #e4f0d7;
+  --mf-active: #d9e7ca;
+  --mf-border-subtle: #e0ead5;
+  --mf-border: #cdd9c1;
+  --mf-control: #7b8471; /* input and checkbox boundaries, >= 3:1 */
+  --mf-fg: #141b0c;
+  --mf-fg-muted: #4b5342;
+  --mf-fg-subtle: #5f6756;
 
-  --mf-primary: #171914;
+  --mf-primary: #214b0f; /* dark green */
   --mf-primary-fg: var(--mf-lime);
-  --mf-brand-strong: #4c7000; /* lime's job on light surfaces: focus, active text, strokes */
+  --mf-brand-strong: #356312; /* lime's job on light surfaces: focus, active text, strokes */
   --mf-selection: color-mix(in oklab, var(--mf-lime) 55%, transparent);
 
   --mf-attention: #b63947; /* "needs you": the antenna tip */

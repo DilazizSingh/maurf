@@ -11,7 +11,7 @@ import { IS_MAC } from "@/lib/platform";
 import { quoteShellArg } from "@/lib/shellQuote";
 import { usePresence } from "@/lib/usePresence";
 import { useZoom } from "@/lib/useZoom";
-import { cn, isMarkdownPath } from "@/lib/utils";
+import { isMarkdownPath } from "@/lib/utils";
 import {
   type AgentLaunchRequest,
   AgentNotificationsBridge,
@@ -1710,7 +1710,7 @@ export default function App() {
         )}
         <div
           inert={themeWelcome}
-          className="relative flex h-screen flex-col overflow-hidden bg-frame text-foreground"
+          className="relative flex h-full flex-col overflow-hidden bg-frame text-foreground"
         >
           {!zenMode && (
             <Header
@@ -1732,7 +1732,7 @@ export default function App() {
             />
           )}
 
-          <main className="zoom-content flex min-h-0 flex-1">
+          <main className="zoom-content flex min-h-0 flex-1 pt-1 pr-1 pb-1">
             <ActivityBar
               activeView={sidebarView}
               sidebarCollapsed={sidebarCollapsed}
@@ -1772,7 +1772,7 @@ export default function App() {
                   persistSidebarCollapsed(size.inPixels <= 0);
                 }}
               >
-                <div className="h-full min-h-0 pr-0.5">
+                <div className="h-full min-h-0 p-1">
                   <div className="maurf-pane flex h-full min-h-0 flex-col">
                     <div
                       key={sidebarView}
@@ -1827,14 +1827,9 @@ export default function App() {
                   </div>
                 </div>
               </ResizablePanel>
-              <ResizableHandle className="w-1 rounded-full bg-transparent transition-colors duration-[var(--dur-fast)] after:w-4 hover:bg-border" />
+              <ResizableHandle className="w-0 after:inset-y-1 after:w-0.5 after:rounded-full after:transition-colors after:duration-[var(--dur-fast)] data-[separator=hover]:after:bg-border data-[separator=active]:after:bg-ring/60" />
               <ResizablePanel id="workspace" defaultSize="78%" minSize="30%">
-                <div
-                  className={cn(
-                    "h-full min-h-0 pl-0.5",
-                    agentDockOpen ? "pr-0.5" : "pr-2",
-                  )}
-                >
+                <div className="h-full min-h-0">
                   <CenterArea
                     tabs={tabs}
                     spaceTabs={spaceTabs}
@@ -1942,7 +1937,7 @@ export default function App() {
               </ResizablePanel>
               <ResizableHandle
                 disabled={!agentDockOpen}
-                className="w-1 rounded-full bg-transparent transition-colors duration-[var(--dur-fast)] after:w-4 hover:bg-border"
+                className="w-0 after:inset-y-1 after:w-0.5 after:rounded-full after:transition-colors after:duration-[var(--dur-fast)] data-[separator=hover]:after:bg-border data-[separator=active]:after:bg-ring/60"
               />
               <ResizablePanel
                 id="agent"
@@ -1953,7 +1948,7 @@ export default function App() {
                 collapsible
                 collapsedSize={0}
               >
-                <aside aria-label="Agent panel" className="h-full min-h-0 pr-2">
+                <aside aria-label="Agent panel" className="h-full min-h-0 p-1">
                   <div className="maurf-pane h-full min-h-0">
                     {agentDockOpen ? <AiAgentDock hasComposer={hasComposer} /> : null}
                   </div>

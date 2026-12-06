@@ -131,7 +131,7 @@ export function CenterArea({
         >
           <section
             aria-label="Editor"
-            className="h-full min-h-0 pb-0.5"
+            className="h-full min-h-0 p-1"
             onPointerDownCapture={focusRegion(docId)}
             onFocusCapture={focusRegion(docId)}
           >
@@ -161,7 +161,7 @@ export function CenterArea({
             </div>
           </section>
         </ResizablePanel>
-        <ResizableHandle className="h-1 rounded-full bg-transparent transition-colors duration-[var(--dur-fast)] after:h-4 hover:bg-border" />
+        <ResizableHandle className="aria-[orientation=horizontal]:h-0 aria-[orientation=horizontal]:after:inset-x-1 aria-[orientation=horizontal]:after:h-0.5 aria-[orientation=horizontal]:after:w-auto after:rounded-full after:transition-colors after:duration-[var(--dur-fast)] data-[separator=hover]:after:bg-border data-[separator=active]:after:bg-ring/60" />
         <ResizablePanel
           id="panel"
           panelRef={panelRef}
@@ -172,7 +172,7 @@ export function CenterArea({
         >
           <section
             aria-label="Terminal panel"
-            className="h-full min-h-0 pt-0.5"
+            className="h-full min-h-0 p-1"
             onPointerDownCapture={focusRegion(termId)}
             onFocusCapture={focusRegion(termId)}
           >

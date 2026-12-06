@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { cn } from "@/lib/utils";
-// 384px derivatives of maurf-logo/ masters: displayed at <=96 CSS px, so the
-// 1254px master only cost decode time and memory.
+// 384px derivatives (displayed at <=96 CSS px): dark from maurf-logo/, light
+// (the green tile shown in dark mode) from logos/light_icon.png.
 import darkIcon from "@/assets/logo/maurf-icon-dark.png";
 import lightIcon from "@/assets/logo/maurf-icon-light.png";
 

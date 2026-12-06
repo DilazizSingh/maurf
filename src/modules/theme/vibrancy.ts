@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 export type Backdrop = "vibrancy" | "mica" | "none";
 
 /** Must stay in sync with the pre-paint script in index.html. */
-export const PREPAINT_BG = { dark: "#131411", light: "#fcfdfb" } as const;
+export const PREPAINT_BG = { dark: "#131411", light: "#f5fded" } as const;
 
 type Rgb = readonly [number, number, number];
 

@@ -9,6 +9,7 @@ const DEFAULT_RESIZE_TARGET_MINIMUM_SIZE = {
 
 function ResizablePanelGroup({
   className,
+  style,
   resizeTargetMinimumSize = DEFAULT_RESIZE_TARGET_MINIMUM_SIZE,
   ...props
 }: ResizablePrimitive.GroupProps) {
@@ -19,6 +20,10 @@ function ResizablePanelGroup({
         "flex h-full w-full aria-[orientation=vertical]:flex-col",
         className
       )}
+      // clip, not the library's hidden: a hidden box can still be scrolled
+      // (focus, scrollIntoView) when a collapsed panel's padding or a handle's
+      // hit area pokes past its edge, which slid a pane's border out of view.
+      style={{ overflow: "clip", ...style }}
       resizeTargetMinimumSize={resizeTargetMinimumSize}
       {...props}
     />

@@ -239,10 +239,11 @@ html:not([data-theme]) {
   --frame: var(--mf-frame);
 }
 
-/* No drop shadow: panes meet the header and the status bar flush, so the only
- * gutter is horizontal and anything cast downward would be clipped anyway
- * (react-resizable-panels clips panel content at the panel box). Separation
- * comes from the border plus the frame/pane tone step. */
+/* Every pane sits in the same 8px gutter on all four sides: each pane's
+ * wrapper pads 4px, <main> adds 4px at the window edges, and the resize
+ * handles are zero-width (the library sizes their hit area). Separation comes
+ * from the border plus the frame/pane tone step; no drop shadow, since
+ * react-resizable-panels clips panel content at the panel box. */
 .maurf-pane {
   border-radius: var(--pane-radius);
   border: 1px solid var(--border);

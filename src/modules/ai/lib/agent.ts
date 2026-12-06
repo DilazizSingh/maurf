@@ -9,12 +9,13 @@ import {
 import {
   DEFAULT_MODEL_ID,
   contextLimitFor,
-  endpointIdFromCompatModel,
+  customEndpointOf,
+  formatProvider,
+  getProvider,
   isCompatModelId,
   LMSTUDIO_DEFAULT_BASE_URL,
-  NVIDIA_BASE_URL,
-  OPENROUTER_BASE_URL,
   MAX_AGENT_STEPS,
+  maxOutputFor,
   MLX_DEFAULT_BASE_URL,
   modelKeepsReasoning,
   OLLAMA_DEFAULT_BASE_URL,
@@ -27,12 +28,10 @@ import {
 import type { AgentMode } from "../store/planStore";
 import { buildTools, type ToolContext } from "../tools/tools";
 import { type ContextFit, fitEveryStep } from "./contextFit";
-import { withFriendlyHttpErrors } from "./errors";
 import type { ProviderKeys, CustomEndpointKeys } from "./keyring";
+import { endpointTarget } from "./modelTarget";
+import { nativeModel } from "./nativeModel";
 import { prepareAgentPrompt } from "./prompt";
-import { createProxyFetch, proxyFetch } from "./proxyFetch";
-
-const localProxyFetch = createProxyFetch({ allowPrivateNetwork: true });
 
 const TOOL_LABELS: Record<string, (input: Record<string, unknown>) => string> =
   {
@@ -93,169 +92,38 @@ function ellipsize(s: string, max: number): string {
 }
 
 export type BuildModelOptions = {
-  modelIdOverride?: string;
   lmstudioBaseURL?: string;
   mlxBaseURL?: string;
   ollamaBaseURL?: string;
   openaiCompatibleBaseURL?: string;
 };
 
-const modelCache = new Map<string, LanguageModel>();
-
-export async function buildLanguageModel(
+export function buildLanguageModel(
   provider: ProviderId,
   keys: ProviderKeys,
-  resolvedModelId: string,
+  model: string,
   options: BuildModelOptions = {},
-  customEndpointKey?: string | null,
-): Promise<LanguageModel> {
-  if (providerNeedsKey(provider) && !keys[provider]) {
+): LanguageModel {
+  const { label } = getProvider(provider);
+  const apiKey = keys[provider] ?? undefined;
+  if (providerNeedsKey(provider) && !apiKey) {
     throw new Error(
-      `No API key configured for ${provider}. Open Settings → AI to add one.`,
+      `No API key configured for ${label}. Open Settings → AI to add one.`,
     );
   }
-  const key = keys[provider] ?? "";
-  const lmstudioURL = options.lmstudioBaseURL ?? LMSTUDIO_DEFAULT_BASE_URL;
-  const mlxURL = options.mlxBaseURL ?? MLX_DEFAULT_BASE_URL;
-  const ollamaURL = options.ollamaBaseURL ?? OLLAMA_DEFAULT_BASE_URL;
-  const compatURL = options.openaiCompatibleBaseURL ?? "";
-  const epKey = customEndpointKey ?? "";
-  const cacheKey = `${provider} ${key} ${epKey} ${resolvedModelId} ${lmstudioURL} ${mlxURL} ${ollamaURL} ${compatURL}`;
-  const hit = modelCache.get(cacheKey);
-  if (hit) return hit;
-
-  let built: LanguageModel;
-  switch (provider) {
-    case "openai": {
-      const { createOpenAI } = await import("@ai-sdk/openai");
-      built = createOpenAI({ apiKey: key })(resolvedModelId);
-      break;
-    }
-    case "anthropic": {
-      const { createAnthropic } = await import("@ai-sdk/anthropic");
-      built = createAnthropic({ apiKey: key })(resolvedModelId);
-      break;
-    }
-    case "google": {
-      const { createGoogleGenerativeAI } = await import("@ai-sdk/google");
-      built = createGoogleGenerativeAI({ apiKey: key })(resolvedModelId);
-      break;
-    }
-    case "xai": {
-      const { createXai } = await import("@ai-sdk/xai");
-      built = createXai({ apiKey: key })(resolvedModelId);
-      break;
-    }
-    case "cerebras": {
-      const { createCerebras } = await import("@ai-sdk/cerebras");
-      built = createCerebras({ apiKey: key })(resolvedModelId);
-      break;
-    }
-    case "deepseek": {
-      const { createOpenAICompatible } =
-        await import("@ai-sdk/openai-compatible");
-      built = createOpenAICompatible({
-        name: "deepseek",
-        baseURL: "https://api.deepseek.com",
-        apiKey: key,
-      })(resolvedModelId);
-      break;
-    }
-    case "mistral": {
-      const { createOpenAICompatible } =
-        await import("@ai-sdk/openai-compatible");
-      built = createOpenAICompatible({
-        name: "mistral",
-        baseURL: "https://api.mistral.ai/v1",
-        apiKey: key,
-      })(resolvedModelId);
-      break;
-    }
-    case "groq": {
-      const { createGroq } = await import("@ai-sdk/groq");
-      built = createGroq({ apiKey: key })(resolvedModelId);
-      break;
-    }
-    case "openrouter": {
-      const { createOpenAICompatible } =
-        await import("@ai-sdk/openai-compatible");
-      built = createOpenAICompatible({
-        name: "openrouter",
-        baseURL: OPENROUTER_BASE_URL,
-        apiKey: key,
-        headers: {
-          "HTTP-Referer": "https://maurf.ai",
-          "X-Title": "Maurf",
-        },
-        fetch: withFriendlyHttpErrors((i, init) => fetch(i, init), "OpenRouter"),
-      })(resolvedModelId);
-      break;
-    }
-    case "nvidia": {
-      const { createOpenAICompatible } =
-        await import("@ai-sdk/openai-compatible");
-      built = createOpenAICompatible({
-        name: "nvidia",
-        baseURL: NVIDIA_BASE_URL,
-        apiKey: key,
-        // NVIDIA sends no CORS headers, so the webview cannot call it directly.
-        fetch: withFriendlyHttpErrors(proxyFetch, "NVIDIA NIM"),
-      })(resolvedModelId);
-      break;
-    }
-    case "openai-compatible": {
-      if (!compatURL) {
-        throw new Error(
-          "OpenAI-compatible provider has no base URL. Set it in Settings → Models.",
-        );
-      }
-      const { createOpenAICompatible } =
-        await import("@ai-sdk/openai-compatible");
-      built = createOpenAICompatible({
-        name: "openai-compatible",
-        baseURL: compatURL,
-        apiKey: epKey || key || undefined,
-        fetch: localProxyFetch,
-      })(resolvedModelId);
-      break;
-    }
-    case "lmstudio": {
-      const { createOpenAICompatible } =
-        await import("@ai-sdk/openai-compatible");
-      built = createOpenAICompatible({
-        name: "lmstudio",
-        baseURL: lmstudioURL,
-        fetch: localProxyFetch,
-      })(resolvedModelId);
-      break;
-    }
-    case "mlx": {
-      const { createOpenAICompatible } =
-        await import("@ai-sdk/openai-compatible");
-      built = createOpenAICompatible({
-        name: "mlx",
-        baseURL: mlxURL,
-        fetch: localProxyFetch,
-      })(resolvedModelId);
-      break;
-    }
-    case "ollama": {
-      const { createOpenAICompatible } =
-        await import("@ai-sdk/openai-compatible");
-      built = createOpenAICompatible({
-        name: "ollama",
-        baseURL: ollamaURL,
-        fetch: localProxyFetch,
-      })(resolvedModelId);
-      break;
-    }
-    default: {
-      const _exhaustive: never = provider;
-      throw new Error(`Unsupported provider: ${_exhaustive as ProviderId}`);
-    }
-  }
-  modelCache.set(cacheKey, built);
-  return built;
+  const baseUrls: Partial<Record<ProviderId, string>> = {
+    lmstudio: options.lmstudioBaseURL ?? LMSTUDIO_DEFAULT_BASE_URL,
+    mlx: options.mlxBaseURL ?? MLX_DEFAULT_BASE_URL,
+    ollama: options.ollamaBaseURL ?? OLLAMA_DEFAULT_BASE_URL,
+    "openai-compatible": options.openaiCompatibleBaseURL,
+  };
+  return nativeModel({
+    provider,
+    model,
+    label,
+    apiKey,
+    baseUrl: baseUrls[provider],
+  });
 }
 
 export type LocalProviderConfig = {
@@ -277,22 +145,23 @@ export function buildConfiguredLanguageModel(
   modelId: string,
   keys: ProviderKeys,
   local: LocalProviderConfig = {},
-): Promise<LanguageModel> {
+): LanguageModel {
   if (isCompatModelId(modelId)) {
-    const eid = endpointIdFromCompatModel(modelId);
-    const ep = local.customEndpoints?.find((e) => e.id === eid);
-    if (!ep) throw new Error(`Custom endpoint not found: ${eid}`);
+    const ep = customEndpointOf(modelId, local.customEndpoints);
+    if (!ep) {
+      throw new Error("This custom model was deleted. Pick another model.");
+    }
     if (!ep.modelId.trim()) {
       throw new Error(
-        `${ep.name}: no model id set. Open Settings → Models.`,
+        `${ep.name || "Custom model"}: no model id set. Open Settings → Models.`,
       );
     }
-    return buildLanguageModel(
-      "openai-compatible",
-      keys,
-      ep.modelId.trim(),
-      { openaiCompatibleBaseURL: ep.baseURL },
-      local.customEndpointKeys?.[eid],
+    return nativeModel(
+      endpointTarget(
+        ep,
+        local.customEndpointKeys ?? {},
+        keys["openai-compatible"],
+      ),
     );
   }
   const m = resolveModel(modelId);
@@ -364,12 +233,11 @@ End there. The user will approve the plan and run it in Agent mode.`,
 };
 
 function buildStableSystem(
-  modelId: string,
+  base: string,
   persona: { name: string; instructions: string } | null,
   customInstructions: string | undefined,
   projectMemory: string | null,
 ): string {
-  const base = selectSystemPrompt(modelId);
   const personaBlock = persona?.instructions.trim()
     ? `\n\n## ACTIVE AGENT — ${persona.name}\n${persona.instructions.trim()}`
     : "";
@@ -415,6 +283,7 @@ export type RunAgentOptions = {
   openaiCompatibleModelId?: string;
   openaiCompatibleContextLimit?: number;
   openrouterModelId?: string;
+  openrouterContextLimit?: number;
   nvidiaModelId?: string;
   customEndpoints?: readonly CustomEndpoint[];
   customEndpointKeys?: CustomEndpointKeys;
@@ -428,7 +297,7 @@ export type RunAgentOptions = {
 
 export async function runAgentStream(opts: RunAgentOptions) {
   const modelId = opts.modelId ?? DEFAULT_MODEL_ID;
-  const model = await buildConfiguredLanguageModel(modelId, opts.keys, {
+  const model = buildConfiguredLanguageModel(modelId, opts.keys, {
     lmstudioBaseURL: opts.lmstudioBaseURL,
     lmstudioModelId: opts.lmstudioModelId,
     mlxBaseURL: opts.mlxBaseURL,
@@ -444,10 +313,11 @@ export async function runAgentStream(opts: RunAgentOptions) {
   });
   const endpoints = opts.customEndpoints ?? [];
   const info = resolveModel(modelId, endpoints);
-  const provider = info.provider;
+  const provider = formatProvider(modelId, endpoints);
+  const custom = customEndpointOf(modelId, endpoints);
 
   const stableSystem = buildStableSystem(
-    modelId,
+    custom?.systemPrompt?.trim() || selectSystemPrompt(modelId),
     opts.agentPersona ?? null,
     opts.customInstructions,
     opts.projectMemory ?? null,
@@ -478,6 +348,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
     tools,
     prepareStep: fitEveryStep({
       window: contextLimitFor(modelId, opts),
+      maxOutput: custom && maxOutputFor(custom),
       provider,
       system: prompt.system.map((m) => m.content).join("\n\n"),
       tools,

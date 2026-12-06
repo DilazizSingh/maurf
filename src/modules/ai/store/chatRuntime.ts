@@ -11,11 +11,11 @@ import {
   isCompatModelId,
   isKnownModelId,
   providerNeedsKey,
-  type ModelId,
 } from "../config";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { BUILTIN_AGENTS, ROLE_PREFIX } from "../lib/agents";
 import type { AgentRole } from "../lib/native";
+import { describeModel, providerOfModel } from "../lib/modelOptions";
 import { contextForRequest } from "../lib/promptContext";
 import { useAgentsStore } from "./agentsStore";
 import { useContextStore } from "./contextStore";
@@ -84,13 +84,24 @@ function roleForNewTask(sessionId: string): string | null {
 }
 
 /** A role's preferred model when it can run (known, with a key), else null. */
-export function roleModel(role: AgentRole | undefined): string | null {
+export function roleModel(
+  role: AgentRole | undefined,
+  apiKeys = useChatStore.getState().apiKeys,
+): string | null {
   const id = role?.model;
   if (!id) return null;
   if (isCompatModelId(id)) return id;
   if (!isKnownModelId(id)) return null;
   const provider = getModel(id).provider;
-  return providerNeedsKey(provider) && !useChatStore.getState().apiKeys[provider] ? null : id;
+  return providerNeedsKey(provider) && !apiKeys[provider] ? null : id;
+}
+
+/** The model a chat's next request uses: its task's specialist may pin one. */
+function modelForChat(sessionId: string): string {
+  return (
+    roleModel(findRole(getTask(sessionId)?.role)) ??
+    useChatStore.getState().selectedModelId
+  );
 }
 
 function makeChat(sessionId: string): Chat<UIMessage> {
@@ -120,9 +131,8 @@ function makeChat(sessionId: string): Chat<UIMessage> {
   const transport = createContextAwareTransport({
     getKeys: () => useChatStore.getState().apiKeys,
     toolContext,
-    getModelId: () =>
-      roleModel(findRole(getTask(sessionId)?.role)) ??
-      useChatStore.getState().selectedModelId,
+    getModelId: () => modelForChat(sessionId),
+    describeModel: (id) => describeModel(id, usePreferencesStore.getState()),
     getCustomInstructions: () =>
       usePreferencesStore.getState().customInstructions,
     getAllowedTools: () => findRole(getTask(sessionId)?.role)?.tools ?? null,
@@ -163,6 +173,8 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       usePreferencesStore.getState().openaiCompatibleContextLimit,
     getOpenrouterModelId: () =>
       usePreferencesStore.getState().openrouterModelId,
+    getOpenrouterContextLimit: () =>
+      usePreferencesStore.getState().openrouterContextLimit,
     getNvidiaModelId: () => usePreferencesStore.getState().nvidiaModelId,
     getCustomEndpoints: () => usePreferencesStore.getState().customEndpoints,
     getCustomEndpointKeys: () => useChatStore.getState().customEndpointKeys,
@@ -186,14 +198,14 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       if (isActive()) useChatStore.getState().patchAgentMeta({ step });
     },
     getContext: async (messages) => {
-      const { live, selectedModelId } = useChatStore.getState();
+      const { live } = useChatStore.getState();
       const root = live.getWorkspaceRoot();
       if (!root) return null;
       return contextForRequest(
         {
           sessionId,
           root,
-          modelId: roleModel(findRole(getTask(sessionId)?.role)) ?? selectedModelId,
+          modelId: modelForChat(sessionId),
           signals: childRoot() ? null : live.getContextSignals(),
         },
         messages,
@@ -249,8 +261,7 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       // formatAiError's prefix for 401 / invalid_api_key: hide that provider
       // until its key is saved again.
       if (message.startsWith("Authentication failed")) {
-        const id = store.selectedModelId;
-        const provider = isKnownModelId(id) ? getModel(id).provider : null;
+        const provider = providerOfModel(modelForChat(sessionId));
         if (provider && providerNeedsKey(provider))
           store.markProviderInvalid(provider);
       }
@@ -377,13 +388,10 @@ export async function resumeRun(sessionId: string, drift: FileDrift[]): Promise<
 }
 
 export async function sendMessage(text: string): Promise<boolean> {
-  const state = useChatStore.getState();
-  const sessionId = state.activeSessionId;
+  const { activeSessionId: sessionId, selectedModelId } = useChatStore.getState();
   if (!sessionId) return false;
-  if (
-    providerNeedsKey(getModel(state.selectedModelId as ModelId).provider) &&
-    !getActiveProviderKey()
-  )
+  const provider = providerOfModel(selectedModelId);
+  if (provider && providerNeedsKey(provider) && !getActiveProviderKey())
     return false;
   const c = getOrCreateChat(sessionId);
   await c.sendMessage({ text });

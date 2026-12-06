@@ -4,6 +4,7 @@ import {
   DEFAULT_AUTOCOMPLETE_MODEL,
   DEFAULT_MODEL_ID,
   DEFAULT_STT_PROVIDER,
+  isCompatModelId,
   isKnownModelId,
   LMSTUDIO_DEFAULT_BASE_URL,
   MLX_DEFAULT_BASE_URL,
@@ -160,6 +161,8 @@ export type Preferences = {
   openaiCompatibleContextLimit: number;
   customEndpoints: CustomEndpoint[];
   openrouterModelId: string;
+  /** That model's context window; 0 when its list did not say. */
+  openrouterContextLimit: number;
   nvidiaModelId: string;
   sttProvider: SttProvider;
   groqSttModel: string;
@@ -266,6 +269,7 @@ const KEY_OPENAI_COMPAT_MODEL_ID = "openaiCompatibleModelId";
 const KEY_OPENAI_COMPAT_CONTEXT_LIMIT = "openaiCompatibleContextLimit";
 const KEY_CUSTOM_ENDPOINTS = "customEndpoints";
 const KEY_OPENROUTER_MODEL_ID = "openrouterModelId";
+const KEY_OPENROUTER_CONTEXT_LIMIT = "openrouterContextLimit";
 const KEY_NVIDIA_MODEL_ID = "nvidiaModelId";
 const KEY_STT_PROVIDER = "sttProvider";
 const KEY_GROQ_STT_MODEL = "groqSttModel";
@@ -369,6 +373,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   openaiCompatibleContextLimit: 128_000,
   customEndpoints: [],
   openrouterModelId: "",
+  openrouterContextLimit: 0,
   nvidiaModelId: "",
   sttProvider: DEFAULT_STT_PROVIDER,
   groqSttModel: "whisper-large-v3-turbo",
@@ -531,6 +536,9 @@ export async function loadPreferences(): Promise<Preferences> {
     openrouterModelId:
       get<string>(KEY_OPENROUTER_MODEL_ID) ??
       DEFAULT_PREFERENCES.openrouterModelId,
+    openrouterContextLimit:
+      get<number>(KEY_OPENROUTER_CONTEXT_LIMIT) ??
+      DEFAULT_PREFERENCES.openrouterContextLimit,
     nvidiaModelId:
       get<string>(KEY_NVIDIA_MODEL_ID) ?? DEFAULT_PREFERENCES.nvidiaModelId,
     sttProvider:
@@ -542,10 +550,10 @@ export async function loadPreferences(): Promise<Preferences> {
       DEFAULT_PREFERENCES.whispercppBaseURL,
     favoriteModelIds: (
       get<string[]>(KEY_FAVORITE_MODELS) ?? DEFAULT_PREFERENCES.favoriteModelIds
-    ).filter(isKnownModelId),
+    ).filter((id) => isCompatModelId(id) || isKnownModelId(id)),
     recentModelIds: (
       get<string[]>(KEY_RECENT_MODELS) ?? DEFAULT_PREFERENCES.recentModelIds
-    ).filter(isKnownModelId),
+    ).filter((id) => isCompatModelId(id) || isKnownModelId(id)),
     vimMode: get<boolean>(KEY_VIM_MODE) ?? DEFAULT_PREFERENCES.vimMode,
     editorWordWrap:
       get<boolean>(KEY_EDITOR_WORD_WRAP) ?? DEFAULT_PREFERENCES.editorWordWrap,
@@ -822,7 +830,11 @@ export async function setCustomEndpoints(
   await writePref(KEY_CUSTOM_ENDPOINTS, value);
 }
 
-export async function setOpenrouterModelId(value: string): Promise<void> {
+export async function setOpenrouterModelId(
+  value: string,
+  contextLimit = 0,
+): Promise<void> {
+  await writePref(KEY_OPENROUTER_CONTEXT_LIMIT, contextLimit);
   await writePref(KEY_OPENROUTER_MODEL_ID, value);
 }
 
@@ -1114,6 +1126,7 @@ export async function onPreferencesChange(
     [KEY_OPENAI_COMPAT_CONTEXT_LIMIT]: "openaiCompatibleContextLimit",
     [KEY_CUSTOM_ENDPOINTS]: "customEndpoints",
     [KEY_OPENROUTER_MODEL_ID]: "openrouterModelId",
+    [KEY_OPENROUTER_CONTEXT_LIMIT]: "openrouterContextLimit",
     [KEY_NVIDIA_MODEL_ID]: "nvidiaModelId",
     [KEY_STT_PROVIDER]: "sttProvider",
     [KEY_GROQ_STT_MODEL]: "groqSttModel",

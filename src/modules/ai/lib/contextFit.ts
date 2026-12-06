@@ -77,6 +77,8 @@ export function applyFit(messages: ModelMessage[], fit: ContextFit): ModelMessag
  */
 export function fitEveryStep(opts: {
   window: number;
+  /** The output limit sent with the request, when there is one. */
+  maxOutput?: number;
   provider: string;
   system: string;
   tools: ToolSet;
@@ -88,6 +90,7 @@ export function fitEveryStep(opts: {
     const fit = await invoke<ContextFit>("ai_context_fit", {
       request: {
         window: opts.window,
+        maxOutput: opts.maxOutput,
         provider: opts.provider,
         system: opts.system,
         tools: await tools,

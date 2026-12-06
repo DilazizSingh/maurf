@@ -5,7 +5,7 @@ import { ArrowDown01Icon, Clock01Icon, File01Icon } from "@hugeicons/core-free-i
 import { HugeiconsIcon } from "@hugeicons/react";
 import { memo, useEffect, useState } from "react";
 import {
-  endpointIdFromCompatModel,
+  getCompatModelInfo,
   getModel,
   isCompatModelId,
   type ModelId,
@@ -368,13 +368,8 @@ export function formatDuration(ms: number): string {
 }
 
 export function modelLabel(id: string): string {
-  if (isCompatModelId(id)) {
-    const eid = endpointIdFromCompatModel(id);
-    return (
-      usePreferencesStore.getState().customEndpoints.find((e) => e.id === eid)
-        ?.name ?? id
-    );
-  }
+  if (isCompatModelId(id))
+    return getCompatModelInfo(id, usePreferencesStore.getState().customEndpoints).label;
   try {
     return getModel(id as ModelId).label;
   } catch {

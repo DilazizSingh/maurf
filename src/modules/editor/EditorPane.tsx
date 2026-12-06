@@ -1,5 +1,9 @@
-import { endpointIdFromCompatModel } from "@/modules/ai/config";
-import { getCustomEndpointKey, getKey } from "@/modules/ai/lib/keyring";
+import { customEndpointOf } from "@/modules/ai/config";
+import {
+  type CustomEndpointKeys,
+  getAllCustomEndpointKeys,
+  getKey,
+} from "@/modules/ai/lib/keyring";
 import { codeNavigation } from "@/modules/codeintel/lib/editorNav";
 import { lspFormatDocument, useLspExtension } from "@/modules/lsp";
 import { usePreferencesStore } from "@/modules/settings/preferences";
@@ -143,6 +147,7 @@ export const EditorPane = memo(
     const languageRef = useRef<string | null>(null);
     const [langId, setLangId] = useState<string | null>(null);
     const apiKeyRef = useRef<string | null>(null);
+    const endpointKeysRef = useRef<CustomEndpointKeys>({});
 
     useEffect(() => {
       let cancelled = false;
@@ -157,11 +162,11 @@ export const EditorPane = memo(
           apiKeyRef.current = null;
           return;
         }
-        // OpenAI-compatible keys live in a per-endpoint keyring slot.
+        // Custom models keep their secrets in per-endpoint keyring slots.
         if (provider === "openai-compatible") {
-          const eid = endpointIdFromCompatModel(s.autocompleteModelId);
-          const k = eid ? await getCustomEndpointKey(eid) : null;
-          if (!cancelled) apiKeyRef.current = k;
+          const ep = customEndpointOf(s.autocompleteModelId, s.customEndpoints);
+          const found = await getAllCustomEndpointKeys(ep ? [ep] : []);
+          if (!cancelled) endpointKeysRef.current = found;
           return;
         }
         const k = await getKey(provider);
@@ -376,10 +381,7 @@ export const EditorPane = memo(
             // autocompleteModelId holds the compat- id of the chosen endpoint.
             const compatEp =
               p === "openai-compatible"
-                ? s.customEndpoints.find(
-                    (e) =>
-                      e.id === endpointIdFromCompatModel(s.autocompleteModelId),
-                  )
+                ? customEndpointOf(s.autocompleteModelId, s.customEndpoints)
                 : undefined;
             const modelId =
               p === "lmstudio"
@@ -402,8 +404,8 @@ export const EditorPane = memo(
               lmstudioBaseURL: s.lmstudioBaseURL,
               mlxBaseURL: s.mlxBaseURL,
               ollamaBaseURL: s.ollamaBaseURL,
-              openaiCompatibleBaseURL:
-                compatEp?.baseURL ?? s.openaiCompatibleBaseURL,
+              endpoint: compatEp,
+              endpointKeys: endpointKeysRef.current,
             };
           },
           getPath: () => pathRef.current,

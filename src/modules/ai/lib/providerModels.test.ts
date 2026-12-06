@@ -32,14 +32,14 @@ describe("parseOpenRouterModels", () => {
   it("marks free models and skips batch variants", () => {
     const out = parseOpenRouterModels([
       { id: "a/paid", name: "Paid", pricing: { prompt: "0.000001", completion: "0.000002" } },
-      { id: "b/x:free", name: "X (free)", pricing: { prompt: "0", completion: "0" } },
+      { id: "b/x:free", name: "X (free)", context_length: 32768, pricing: { prompt: "0", completion: "0" } },
       { id: "c/zero", name: "Zero", pricing: { prompt: "0", completion: "0" } },
       { id: "openrouter/auto", name: "Auto", pricing: { prompt: "-1", completion: "-1" } },
       { id: "a/paid:batch", name: "Paid batch" },
     ]);
     expect(out).toEqual([
       { id: "a/paid", name: "Paid", free: false },
-      { id: "b/x:free", name: "X (free)", free: true },
+      { id: "b/x:free", name: "X (free)", free: true, context: 32768 },
       { id: "c/zero", name: "Zero", free: true },
       { id: "openrouter/auto", name: "Auto", free: false },
     ]);

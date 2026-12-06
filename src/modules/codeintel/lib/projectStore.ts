@@ -58,7 +58,7 @@ async function askModel(job: SummaryJob, abortSignal: AbortSignal): Promise<stri
   ]);
   const { selectedModelId, apiKeys, customEndpointKeys } = useChatStore.getState();
   const { text, finishReason } = await generateText({
-    model: await buildConfiguredLanguageModel(selectedModelId, apiKeys, {
+    model: buildConfiguredLanguageModel(selectedModelId, apiKeys, {
       ...usePreferencesStore.getState(),
       customEndpointKeys,
     }),

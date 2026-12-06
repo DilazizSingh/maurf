@@ -1,7 +1,7 @@
 import type { UIMessage } from "@ai-sdk/react";
 import { type BuiltContext, codeIntel, type ContextSignals } from "@/modules/codeintel/lib/native";
 import { usePreferencesStore } from "@/modules/settings/preferences";
-import { contextLimitFor, resolveModel } from "../config";
+import { contextLimitFor, formatProvider } from "../config";
 import { contextOf, useContextStore } from "../store/contextStore";
 
 /** A prompt is sent without code rather than held up longer than this. */
@@ -37,7 +37,7 @@ export async function pickContext(r: Request): Promise<BuiltContext | null> {
       removed: removed.map((i) => i.id),
       previous: (last?.items ?? []).filter((i) => i.origin !== "attached").map((i) => i.id),
       window,
-      provider: resolveModel(r.modelId, prefs.customEndpoints).provider,
+      provider: formatProvider(r.modelId, prefs.customEndpoints),
       used: usage ? usage.conversation + usage.results : 0,
       preview: r.preview ?? false,
       shareMemory: prefs.memoryInProject,

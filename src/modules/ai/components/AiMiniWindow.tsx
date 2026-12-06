@@ -32,7 +32,9 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { PresenceState } from "@/lib/usePresence";
 import { useEffect, useMemo } from "react";
-import { contextLimitFor, estimateCost, getModel, type ModelId } from "../config";
+import { contextLimitFor, estimateCost } from "../config";
+import { useModelPrefs } from "../hooks/useModelOptions";
+import { modelLabel } from "../lib/modelOptions";
 import type { ResizeDir } from "../lib/miniWindowGeometry";
 import type { SessionMeta } from "../lib/sessions";
 import { useMiniWindowGeometry } from "../lib/useMiniWindowGeometry";
@@ -377,13 +379,7 @@ export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
   const max = usePreferencesStore((s) => contextLimitFor(modelId, s));
   // The last request went to a model with a larger window than the one picked now.
   const tooBig = used > max * 0.8;
-  const modelLabel = useMemo(() => {
-    try {
-      return getModel(modelId as ModelId).label;
-    } catch {
-      return modelId;
-    }
-  }, [modelId]);
+  const label = modelLabel(modelId, useModelPrefs());
   const cost = estimateCost(modelId, tokens);
   const cacheRate =
     tokens.inputTokens > 0
@@ -400,7 +396,7 @@ export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
         <ContextContentBody>
           <div className="flex items-center justify-between text-muted-foreground">
             <span>Model</span>
-            <span className="font-mono text-foreground">{modelLabel}</span>
+            <span className="font-mono text-foreground">{label}</span>
           </div>
           <div className="mt-1 flex items-center justify-between text-muted-foreground">
             <span>{lastInput > 0 ? "Last request" : "Estimated context"}</span>

@@ -11,45 +11,18 @@ overrides:
   '@ai-sdk/gateway@3>@ai-sdk/provider': 3.0.13
   '@ai-sdk/gateway@3>@ai-sdk/provider-utils': 4.0.36
   '@ai-sdk/react@3>@ai-sdk/provider-utils': 4.0.36
-  '@ai-sdk/google@3>@ai-sdk/provider': 3.0.13
-  '@ai-sdk/google@3>@ai-sdk/provider-utils': 4.0.36
-  '@ai-sdk/groq@3>@ai-sdk/provider': 3.0.13
-  '@ai-sdk/groq@3>@ai-sdk/provider-utils': 4.0.36
-  '@ai-sdk/cerebras@2>@ai-sdk/provider': 3.0.13
-  '@ai-sdk/cerebras@2>@ai-sdk/provider-utils': 4.0.36
-  '@ai-sdk/cerebras@2>@ai-sdk/openai-compatible': 2.0.57
-  '@ai-sdk/openai-compatible@2>@ai-sdk/provider': 3.0.13
-  '@ai-sdk/openai-compatible@2>@ai-sdk/provider-utils': 4.0.36
   codemirror-languageserver@1>marked: 17.0.6
 
 importers:
 
   .:
     dependencies:
-      '@ai-sdk/anthropic':
-        specifier: ^3.0.94
-        version: 3.0.94(zod@4.6.7)
-      '@ai-sdk/cerebras':
-        specifier: ^2.0.57
-        version: 2.0.57(zod@4.6.7)
-      '@ai-sdk/google':
-        specifier: ^3.0.83
-        version: 3.0.83(zod@4.6.7)
-      '@ai-sdk/groq':
-        specifier: ^3.0.42
-        version: 3.0.42(zod@4.6.7)
       '@ai-sdk/openai':
         specifier: ^3.0.81
         version: 3.0.81(zod@4.6.7)
-      '@ai-sdk/openai-compatible':
-        specifier: ^2.0.51
-        version: 2.0.57(zod@4.6.7)
       '@ai-sdk/react':
         specifier: ^3.0.209
         version: 3.0.209(react@19.3.0)(zod@4.6.7)
-      '@ai-sdk/xai':
-        specifier: ^3.0.103
-        version: 3.0.103(zod@4.6.7)
       '@codemirror/autocomplete':
         specifier: ^6.20.3
         version: 6.20.3
@@ -335,38 +308,8 @@ importers:
 
 packages:
 
-  '@ai-sdk/anthropic@3.0.94':
-    resolution: {integrity: sha512-sRENM4zDL4Cd/TBifbZ/X88Vv9vK8r7G5f2DDMi69+89QjXOVtASWj7y2d3kYBPGPEGHWHkSKq/nQ+pSYWY14w==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      zod: ^3.25.76 || ^4.1.8
-
-  '@ai-sdk/cerebras@2.0.57':
-    resolution: {integrity: sha512-sf7zWCAKBK0vU3+BuJd3qYNZmEZ5FQHh5swKMaYzJ2pRByjT3xUDa41vxQa4z06SnCdV6k+fTm4swN+kZWdtmQ==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      zod: ^3.25.76 || ^4.1.8
-
   '@ai-sdk/gateway@3.0.133':
     resolution: {integrity: sha512-Ebs+7iS9zUgJu5B0RlxM2JmDWzq79Cpd6YdiqcCzB5qFdpfQJPUDiXutqlQP89F2XGjOdDeidulBTXUdXWzOxw==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      zod: ^3.25.76 || ^4.1.8
-
-  '@ai-sdk/google@3.0.83':
-    resolution: {integrity: sha512-Pz7aCX0dy+5x+r4K/37HbLZNaPtPL4q2NduzJW64VffLv5sI9Nb478wAd7PlH2r2asiypJsz/Jerf9draTciUA==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      zod: ^3.25.76 || ^4.1.8
-
-  '@ai-sdk/groq@3.0.42':
-    resolution: {integrity: sha512-3qJSxYTSxCLIxArQSP5hvaRmo4DkqNrFatDzyosCTSCqzWBGP7Xu3zeYzf+HkGuY0gxI9f6C2aHoUXvUmTqEkA==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      zod: ^3.25.76 || ^4.1.8
-
-  '@ai-sdk/openai-compatible@2.0.57':
-    resolution: {integrity: sha512-Qt4GfVxKT70YxlDHJeHQ72pO4+Dj8lPGB76+4dENHOrTZp7L24eRIo9mljOLXU8WFZf0uv49bF6CfLnefHMPiw==}
     engines: {node: '>=18'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
@@ -392,12 +335,6 @@ packages:
     engines: {node: '>=18'}
     peerDependencies:
       react: ^18 || ~19.0.1 || ~19.1.2 || ^19.2.1
-
-  '@ai-sdk/xai@3.0.103':
-    resolution: {integrity: sha512-QNaDqJXJCMbRZtHn//rmGRZjvkFdu6Ku6iPHIuNFpXEp8zfuj3AMiUkmAWYnWFj5bdY2+cBR+SMdJlozvSl5Qw==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      zod: ^3.25.76 || ^4.1.8
 
   '@astrojs/compiler@4.0.0':
     resolution: {integrity: sha512-eouss7G8ygdZqHuke033VMcVw5HTZUu+PXd/h06DGDUg/jt5btPYPqh66ENWw/mU78rBrf/oeC4oqoBwMtDMNA==}
@@ -5336,42 +5273,11 @@ packages:
 
 snapshots:
 
-  '@ai-sdk/anthropic@3.0.94(zod@4.6.7)':
-    dependencies:
-      '@ai-sdk/provider': 3.0.13
-      '@ai-sdk/provider-utils': 4.0.36(zod@4.6.7)
-      zod: 4.6.7
-
-  '@ai-sdk/cerebras@2.0.57(zod@4.6.7)':
-    dependencies:
-      '@ai-sdk/openai-compatible': 2.0.57(zod@4.6.7)
-      '@ai-sdk/provider': 3.0.13
-      '@ai-sdk/provider-utils': 4.0.36(zod@4.6.7)
-      zod: 4.6.7
-
   '@ai-sdk/gateway@3.0.133(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 3.0.13
       '@ai-sdk/provider-utils': 4.0.36(zod@4.6.7)
       '@vercel/oidc': 3.2.0
-      zod: 4.6.7
-
-  '@ai-sdk/google@3.0.83(zod@4.6.7)':
-    dependencies:
-      '@ai-sdk/provider': 3.0.13
-      '@ai-sdk/provider-utils': 4.0.36(zod@4.6.7)
-      zod: 4.6.7
-
-  '@ai-sdk/groq@3.0.42(zod@4.6.7)':
-    dependencies:
-      '@ai-sdk/provider': 3.0.13
-      '@ai-sdk/provider-utils': 4.0.36(zod@4.6.7)
-      zod: 4.6.7
-
-  '@ai-sdk/openai-compatible@2.0.57(zod@4.6.7)':
-    dependencies:
-      '@ai-sdk/provider': 3.0.13
-      '@ai-sdk/provider-utils': 4.0.36(zod@4.6.7)
       zod: 4.6.7
 
   '@ai-sdk/openai@3.0.81(zod@4.6.7)':
@@ -5400,13 +5306,6 @@ snapshots:
       throttleit: 2.1.0
     transitivePeerDependencies:
       - zod
-
-  '@ai-sdk/xai@3.0.103(zod@4.6.7)':
-    dependencies:
-      '@ai-sdk/openai-compatible': 2.0.57(zod@4.6.7)
-      '@ai-sdk/provider': 3.0.13
-      '@ai-sdk/provider-utils': 4.0.36(zod@4.6.7)
-      zod: 4.6.7
 
   '@astrojs/compiler@4.0.0': {}
 

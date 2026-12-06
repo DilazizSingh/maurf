@@ -1,12 +1,18 @@
 import {
   type AutocompleteProviderId,
+  type CustomEndpoint,
   DEFAULT_AUTOCOMPLETE_MODEL,
   LMSTUDIO_DEFAULT_BASE_URL,
   modelSupportsTemperature,
   modelUsesReasoningTokens,
 } from "@/modules/ai/config";
 import { buildLanguageModel } from "@/modules/ai/lib/agent";
-import { EMPTY_PROVIDER_KEYS } from "@/modules/ai/lib/keyring";
+import {
+  type CustomEndpointKeys,
+  EMPTY_PROVIDER_KEYS,
+} from "@/modules/ai/lib/keyring";
+import { endpointTarget } from "@/modules/ai/lib/modelTarget";
+import { nativeModel } from "@/modules/ai/lib/nativeModel";
 import { generateText } from "ai";
 import {
   buildUserPrompt,
@@ -21,7 +27,9 @@ export type CompletionDeps = {
   lmstudioBaseURL: string;
   mlxBaseURL?: string;
   ollamaBaseURL?: string;
-  openaiCompatibleBaseURL?: string;
+  /** The chosen custom model, with its key and headers. */
+  endpoint?: CustomEndpoint;
+  endpointKeys: CustomEndpointKeys;
 };
 
 const MAX_OUTPUT_TOKENS_DEFAULT = 128;
@@ -41,12 +49,13 @@ export async function requestCompletion(
     throw new Error(`No autocomplete model id set for ${deps.provider}.`);
   }
   const keys = { ...EMPTY_PROVIDER_KEYS, [deps.provider]: deps.apiKey };
-  const model = await buildLanguageModel(deps.provider, keys, modelId, {
-    lmstudioBaseURL: deps.lmstudioBaseURL || LMSTUDIO_DEFAULT_BASE_URL,
-    mlxBaseURL: deps.mlxBaseURL,
-    ollamaBaseURL: deps.ollamaBaseURL,
-    openaiCompatibleBaseURL: deps.openaiCompatibleBaseURL,
-  });
+  const model = deps.endpoint
+    ? nativeModel(endpointTarget(deps.endpoint, deps.endpointKeys))
+    : buildLanguageModel(deps.provider, keys, modelId, {
+        lmstudioBaseURL: deps.lmstudioBaseURL || LMSTUDIO_DEFAULT_BASE_URL,
+        mlxBaseURL: deps.mlxBaseURL,
+        ollamaBaseURL: deps.ollamaBaseURL,
+      });
 
   const isReasoning = modelUsesReasoningTokens(deps.provider, modelId);
   const providerOptions = isReasoning

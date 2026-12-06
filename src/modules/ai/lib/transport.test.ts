@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { UIMessage } from "ai";
 import type { ProviderKeys } from "./keyring";
 import type { ToolContext } from "../tools/tools";
 
@@ -93,4 +94,50 @@ it("keeps the captured workspace when it changes during canonicalization", async
     "/repo-switch/MAURF.md",
     { kind: "local" },
   );
+});
+
+describe("model stamps", () => {
+  const stamp = (id: string) => ({ id, label: id.toUpperCase(), provider: "openai" as const });
+  async function run(messages: UIMessage[], modelId: string) {
+    runAgentStream.mockResolvedValue({
+      toUIMessageStream: ({ messageMetadata }: { messageMetadata: (o: unknown) => unknown }) =>
+        new ReadableStream({
+          start(c) {
+            c.enqueue({ type: "start", messageMetadata: messageMetadata({ part: { type: "start" } }) });
+            c.enqueue({ type: "start-step", messageMetadata: messageMetadata({ part: { type: "start-step" } }) });
+            c.close();
+          },
+        }),
+    });
+    const stream = await createContextAwareTransport({
+      getKeys: () => ({}) as ProviderKeys,
+      toolContext: {} as ToolContext,
+      getModelId: () => modelId,
+      describeModel: stamp,
+      getCustomInstructions: () => "",
+      getAgentPersona: () => null,
+      getLive: () => ({ cwd: null, workspaceRoot: null, terminalPrivate: false, activeFile: null }),
+    }).sendMessages({ messages });
+    const chunks: unknown[] = [];
+    for await (const chunk of stream as unknown as AsyncIterable<unknown>) chunks.push(chunk);
+    return chunks;
+  }
+  const prompt: UIMessage = { id: "1", role: "user", parts: [] };
+  const paused: UIMessage = { id: "2", role: "assistant", metadata: { model: stamp("a") }, parts: [] };
+
+  it("saves the model with a new reply", async () => {
+    expect(await run([prompt], "a")).toEqual([
+      { type: "start", messageMetadata: { model: stamp("a") } },
+      { type: "start-step" },
+    ]);
+  });
+
+  it("marks where another model carries a paused reply on", async () => {
+    expect(await run([prompt, paused], "b")).toEqual([
+      { type: "start" },
+      { type: "data-model", data: stamp("b") },
+      { type: "start-step" },
+    ]);
+    expect(await run([prompt, paused], "a")).toEqual([{ type: "start" }, { type: "start-step" }]);
+  });
 });

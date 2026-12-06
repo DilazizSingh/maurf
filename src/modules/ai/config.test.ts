@@ -43,7 +43,7 @@ describe("resolveModel", () => {
     const info = resolveModel(mid, [endpoint]);
     expect(info.provider).toBe("openai-compatible");
     expect(info.id).toBe(mid);
-    expect(info.label).toBe(endpoint.modelId);
+    expect(info.label).toBe(endpoint.name);
   });
 
   it("falls back to a placeholder when the endpoint is gone", () => {

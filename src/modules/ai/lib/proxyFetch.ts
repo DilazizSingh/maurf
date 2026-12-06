@@ -65,6 +65,26 @@ async function proxyFetchImpl(
   if (request.signal.aborted) throw makeAbortError();
   const body = await readBody(request);
   if (request.signal.aborted) throw makeAbortError();
+  return nativeResponse(
+    "ai_http_stream",
+    {
+      url: request.url,
+      method: request.method,
+      headers: Object.fromEntries(request.headers),
+      allowPrivateNetwork,
+    },
+    body,
+    request.signal,
+  );
+}
+
+/** Runs a streaming native command and exposes its reply as a `Response`. */
+export function nativeResponse(
+  command: "ai_http_stream" | "ai_model_stream",
+  details: { method?: string; [key: string]: unknown },
+  body: Uint8Array,
+  signal?: AbortSignal,
+): Promise<Response> {
   const requestId = Array.from(
     crypto.getRandomValues(new Uint32Array(4)),
     (word) => word.toString(16).padStart(8, "0"),
@@ -84,7 +104,7 @@ async function proxyFetchImpl(
     const cancelNative = () =>
       invoke<void>("ai_http_cancel", { requestId }).catch(() => {});
     const cleanup = () => {
-      request.signal.removeEventListener("abort", onAbort);
+      signal?.removeEventListener("abort", onAbort);
       channel.onmessage = () => {};
     };
     const fail = (error: Error, cancel = true) => {
@@ -152,7 +172,7 @@ async function proxyFetchImpl(
               headers: Record<string, string>;
             };
             const empty =
-              request.method === "HEAD" ||
+              details.method === "HEAD" ||
               [204, 205, 304].includes(metadata.status);
             const response = new Response(empty ? null : stream, {
               status: metadata.status,
@@ -207,17 +227,14 @@ async function proxyFetchImpl(
         fail(asError(error));
       }
     };
-    request.signal.addEventListener("abort", onAbort, { once: true });
-    if (request.signal.aborted) {
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) {
       onAbort();
       return;
     }
     const metadata = JSON.stringify({
+      ...details,
       requestId,
-      url: request.url,
-      method: request.method,
-      headers: Object.fromEntries(request.headers),
-      allowPrivateNetwork,
       onEvent: channel,
     }).replace(
       /[^\x20-\x7e]/g,
@@ -228,7 +245,7 @@ async function proxyFetchImpl(
       fail(new Error("AI request metadata exceeds 64 KiB"));
       return;
     }
-    void invoke("ai_http_stream", body, {
+    void invoke(command, body, {
       headers: { "x-maurf-ai-request": metadata },
     }).then(
       () => {

@@ -1,8 +1,14 @@
 import { generateText, stepCountIs, type ToolSet } from "ai";
-import { getModel, getModelContextLimit, type ModelId } from "../config";
-import { buildLanguageModel } from "../lib/agent";
+import { usePreferencesStore } from "@/modules/settings/preferences";
+import {
+  contextLimitFor,
+  customEndpointOf,
+  formatProvider,
+  maxOutputFor,
+} from "../config";
+import { buildConfiguredLanguageModel } from "../lib/agent";
 import { fitEveryStep } from "../lib/contextFit";
-import type { ProviderKeys } from "../lib/keyring";
+import type { CustomEndpointKeys, ProviderKeys } from "../lib/keyring";
 import type { ToolContext } from "../tools/context";
 import { buildFsTools } from "../tools/fs";
 import { buildSearchTools } from "../tools/search";
@@ -14,9 +20,9 @@ type Args = {
   type: SubagentType;
   prompt: string;
   keys: ProviderKeys;
+  customEndpointKeys: CustomEndpointKeys;
   modelId: string;
   toolContext: ToolContext;
-  lmstudioBaseURL?: string;
   onStep?: (label: string) => void;
 };
 
@@ -30,9 +36,9 @@ export async function runSubagent({
   type,
   prompt,
   keys,
+  customEndpointKeys,
   modelId,
   toolContext,
-  lmstudioBaseURL,
   onStep,
 }: Args): Promise<RunResult> {
   const def = SUBAGENTS[type];
@@ -47,12 +53,12 @@ export async function runSubagent({
     if (t in readOnly) tools[t] = readOnly[t];
   }
 
-  const model = await buildLanguageModel(
-    getModel(modelId as ModelId).provider,
-    keys,
-    getModel(modelId as ModelId).id,
-    { lmstudioBaseURL },
-  );
+  const prefs = usePreferencesStore.getState();
+  const model = buildConfiguredLanguageModel(modelId, keys, {
+    ...prefs,
+    customEndpointKeys,
+  });
+  const custom = customEndpointOf(modelId, prefs.customEndpoints);
 
   const start = Date.now();
   const result = await generateText({
@@ -62,8 +68,9 @@ export async function runSubagent({
     tools: tools as Parameters<typeof generateText>[0]["tools"],
     stopWhen: stepCountIs(SUBAGENT_MAX_STEPS),
     prepareStep: fitEveryStep({
-      window: getModelContextLimit(modelId),
-      provider: getModel(modelId as ModelId).provider,
+      window: contextLimitFor(modelId, prefs),
+      maxOutput: custom && maxOutputFor(custom),
+      provider: formatProvider(modelId, prefs.customEndpoints),
       system: def.systemPrompt,
       tools: tools as ToolSet,
     }),

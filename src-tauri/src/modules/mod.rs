@@ -9,6 +9,7 @@ pub mod agent_workspace;
 pub mod agent_tasks;
 pub mod agent_json;
 pub mod ai_budget;
+pub mod ai_providers;
 pub mod ai_sessions;
 #[cfg(target_os = "macos")]
 pub mod app_menu;

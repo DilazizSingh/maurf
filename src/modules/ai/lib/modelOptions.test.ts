@@ -3,6 +3,7 @@ import { compatModelIdForEndpoint } from "../config";
 import { EMPTY_PROVIDER_KEYS } from "./keyring";
 import {
   buildModelGroups,
+  describeModel,
   type ModelPrefs,
   modelLabel,
   selectedOptionKey,
@@ -18,6 +19,7 @@ const prefs: ModelPrefs = {
   openaiCompatibleBaseURL: "",
   openaiCompatibleModelId: "",
   openrouterModelId: "anthropic/claude-sonnet-5",
+  openrouterContextLimit: 0,
   nvidiaModelId: "",
   customEndpoints: [],
 };
@@ -87,4 +89,13 @@ it("includes configured local models and custom endpoints", () => {
     "ollama-local",
     compatModelIdForEndpoint("ep1"),
   ]);
+  // Custom models go by the name the user gave them.
+  expect(groups[1]).toMatchObject({ label: "Custom models", options: [{ label: "Box" }] });
+});
+
+it("tells apart two models behind the same entry", () => {
+  const stamp = (id: string, p: Partial<ModelPrefs>) => describeModel(id, { ...prefs, ...p }).id;
+  expect(stamp("openrouter-custom", {})).not.toBe(stamp("openrouter-custom", { openrouterModelId: "x/y" }));
+  expect(stamp("ollama-local", { ollamaModelId: "a" })).not.toBe(stamp("ollama-local", { ollamaModelId: "b" }));
+  expect(describeModel("claude-sonnet-5", prefs)).toMatchObject({ id: "claude-sonnet-5", provider: "anthropic" });
 });

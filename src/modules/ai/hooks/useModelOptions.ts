@@ -6,8 +6,8 @@ import {
 import { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
-import { PROVIDERS } from "../config";
-import { canCheckKey, checkProviderKey } from "../lib/keyCheck";
+import { PROVIDERS, providerNeedsKey } from "../config";
+import { checkProviderKey } from "../lib/keyCheck";
 import {
   buildModelGroups,
   type ModelGroup,
@@ -32,6 +32,7 @@ const pickPrefs = (s: ModelPrefs): ModelPrefs => ({
   openaiCompatibleBaseURL: s.openaiCompatibleBaseURL,
   openaiCompatibleModelId: s.openaiCompatibleModelId,
   openrouterModelId: s.openrouterModelId,
+  openrouterContextLimit: s.openrouterContextLimit,
   nvidiaModelId: s.nvidiaModelId,
   customEndpoints: s.customEndpoints,
 });
@@ -56,13 +57,18 @@ export function useModelGroups(remote: RemoteLists = NO_LISTS): ModelGroup[] {
 /** The one way a model gets picked: the chat selection, plus a gateway's model. */
 export function pickModel(o: ModelOption): void {
   if (o.remoteId) {
-    const pref =
-      o.provider === "openrouter" ? "openrouterModelId" : "nvidiaModelId";
-    const save =
-      o.provider === "openrouter" ? setOpenrouterModelId : setNvidiaModelId;
+    const openrouter = o.provider === "openrouter";
+    const save = openrouter ? setOpenrouterModelId : setNvidiaModelId;
     // Shown and used at once; the saved value comes back through the prefs event.
-    usePreferencesStore.setState({ [pref]: o.remoteId });
-    save(o.remoteId).catch((e) =>
+    usePreferencesStore.setState(
+      openrouter
+        ? {
+            openrouterModelId: o.remoteId,
+            openrouterContextLimit: o.context ?? 0,
+          }
+        : { nvidiaModelId: o.remoteId },
+    );
+    save(o.remoteId, o.context).catch((e) =>
       toast.error("Could not save the model", { description: String(e) }),
     );
   }
@@ -100,7 +106,7 @@ export function useModelGuard(keysLoaded: boolean): void {
     const { apiKeys } = useChatStore.getState();
     for (const p of PROVIDERS) {
       const key = apiKeys[p.id];
-      if (!key || !canCheckKey(p.id)) continue;
+      if (!key || !providerNeedsKey(p.id)) continue;
       void checkProviderKey(p.id, key).then((r) => {
         const s = useChatStore.getState();
         if (r.status === "invalid" && s.apiKeys[p.id] === key)

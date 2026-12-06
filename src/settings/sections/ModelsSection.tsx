@@ -47,9 +47,12 @@ import {
   clearKey,
   getAllCustomEndpointKeys,
   getAllKeys,
+  headersSlot,
+  parseHeaders,
   setCustomEndpointKey,
   setKey,
 } from "@/modules/ai/lib/keyring";
+import { checkModel, endpointTarget } from "@/modules/ai/lib/modelTarget";
 import {
   listProviderModels,
   type RemoteModel,
@@ -99,6 +102,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { CustomModelCard } from "../components/CustomModelCard";
 import { ProviderIcon } from "../components/ProviderIcon";
 import { ProviderKeyCard } from "../components/ProviderKeyCard";
 import { ProviderLogo } from "../components/ProviderLogo";
@@ -192,6 +196,7 @@ export function ModelsSection({
   const openrouterModelId = usePreferencesStore((s) => s.openrouterModelId);
   const nvidiaModelId = usePreferencesStore((s) => s.nvidiaModelId);
   const customEndpoints = usePreferencesStore((s) => s.customEndpoints);
+  const invalidProviders = useChatStore((s) => s.invalidProviders);
 
   const remoteModel = (id: RemoteProvider) =>
     id === "openrouter"
@@ -218,16 +223,23 @@ export function ModelsSection({
     await emitKeysChanged().catch(reportPartialRemovalError);
   };
 
-  const onSaveEndpointKey = async (endpointId: string, value: string) => {
-    await setCustomEndpointKey(endpointId, value);
-    setEpKeys((prev) => ({ ...prev, [endpointId]: value }));
-    await emitKeysChanged();
+  // `slot`: an endpoint's id for its key, `headersSlot(id)` for its headers.
+  const saveEndpointSecret = async (slot: string, value: string | null) => {
+    if (value) await setCustomEndpointKey(slot, value);
+    else await clearCustomEndpointKey(slot);
+    setEpKeys((prev) => ({ ...prev, [slot]: value }));
+    const told = emitKeysChanged();
+    await (value ? told : told.catch(reportPartialRemovalError));
   };
 
-  const onClearEndpointKey = async (endpointId: string) => {
-    await clearCustomEndpointKey(endpointId);
-    setEpKeys((prev) => ({ ...prev, [endpointId]: null }));
-    await emitKeysChanged().catch(reportPartialRemovalError);
+  // Applied at once, so a click right after an edit already sees the edit; the
+  // saved value comes back through the prefs event.
+  const saveEndpoints = (
+    change: (all: CustomEndpoint[]) => CustomEndpoint[],
+  ) => {
+    const next = change(usePreferencesStore.getState().customEndpoints);
+    usePreferencesStore.setState({ customEndpoints: next });
+    return setCustomEndpoints(next);
   };
 
   const addCustomEndpoint = async () => {
@@ -238,24 +250,40 @@ export function ModelsSection({
       modelId: "",
       contextLimit: 128_000,
     };
-    await setCustomEndpoints([...customEndpoints, ep]);
+    await saveEndpoints((all) => [...all, ep]);
     setOpen(`ep:${ep.id}`);
   };
 
-  const updateCustomEndpoint = async (
-    id: string,
-    patch: Partial<CustomEndpoint>,
-  ) => {
-    await setCustomEndpoints(
-      customEndpoints.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+  const updateCustomEndpoint = (id: string, patch: Partial<CustomEndpoint>) =>
+    saveEndpoints((all) =>
+      all.map((e) => (e.id === id ? { ...e, ...patch } : e)),
     );
+
+  const duplicateCustomEndpoint = async (ep: CustomEndpoint) => {
+    const copy: CustomEndpoint = {
+      ...ep,
+      id: crypto.randomUUID().slice(0, 8),
+      name: `${ep.name || ep.modelId || "Custom model"} copy`,
+    };
+    // Secrets first: the copy must not show up before its key does.
+    for (const slot of [(id: string) => id, headersSlot]) {
+      const secret = epKeys[slot(ep.id)];
+      if (secret) await saveEndpointSecret(slot(copy.id), secret);
+    }
+    await saveEndpoints((all) =>
+      all.flatMap((e) => (e.id === ep.id ? [e, copy] : [e])),
+    );
+    await emitKeysChanged();
+    setOpen(`ep:${copy.id}`);
   };
 
   const removeCustomEndpoint = async (id: string) => {
     await clearCustomEndpointKey(id);
+    await clearCustomEndpointKey(headersSlot(id));
     setEpKeys((prev) => {
       const next = { ...prev };
       delete next[id];
+      delete next[headersSlot(id)];
       return next;
     });
 
@@ -395,7 +423,9 @@ export function ModelsSection({
     setOpen((cur) => (cur === rowId ? null : rowId));
 
   const rowStatus = (id: ProviderId): RowStatus =>
-    configuredIds.has(id)
+    keys[id] && invalidProviders.includes(id)
+      ? "invalid"
+      : configuredIds.has(id)
       ? "ready"
       : isRemoteProvider(id) && keys[id]
         ? "partial"
@@ -485,7 +515,7 @@ export function ModelsSection({
             className="h-7 gap-1.5 px-2.5 text-[11px]"
           >
             <HugeiconsIcon icon={Add01Icon} size={12} strokeWidth={2} />
-            Add endpoint
+            Add custom model
           </Button>
         </div>
         <div className="flex flex-col gap-1.5">
@@ -493,7 +523,7 @@ export function ModelsSection({
           {customEndpoints.map((ep) => (
             <ProviderRow
               key={ep.id}
-              title={ep.name || "OpenAI Compatible"}
+              title={ep.name || "Custom model"}
               subtitle={ep.modelId}
               logo={<ProviderLogo provider="openai-compatible" />}
               status={
@@ -502,14 +532,29 @@ export function ModelsSection({
               open={open === `ep:${ep.id}`}
               onToggle={() => toggle(`ep:${ep.id}`)}
             >
-              <CustomEndpointCard
+              <CustomModelCard
                 endpoint={ep}
                 endpointKey={epKeys[ep.id] ?? null}
-                onSaveKey={(v) => onSaveEndpointKey(ep.id, v)}
+                headers={parseHeaders(epKeys[headersSlot(ep.id)])}
+                onSaveKey={(v) => saveEndpointSecret(ep.id, v)}
                 onClearKey={() =>
-                  onClearEndpointKey(ep.id).catch(reportCredentialRemovalError)
+                  saveEndpointSecret(ep.id, null).catch(
+                    reportCredentialRemovalError,
+                  )
+                }
+                onSaveHeaders={(h) =>
+                  saveEndpointSecret(
+                    headersSlot(ep.id),
+                    Object.keys(h).length > 0 ? JSON.stringify(h) : null,
+                  )
                 }
                 onUpdate={(patch) => updateCustomEndpoint(ep.id, patch)}
+                onTest={() =>
+                  checkModel(
+                    endpointTarget(ep, epKeys, keys["openai-compatible"]),
+                  )
+                }
+                onDuplicate={() => duplicateCustomEndpoint(ep)}
                 onRemove={() =>
                   removeCustomEndpoint(ep.id).catch(
                     reportCredentialRemovalError,
@@ -582,11 +627,12 @@ type LocalConfig = {
   setContextLimit?: (v: number) => Promise<void>;
 };
 
-type RowStatus = "ready" | "partial" | "none";
+type RowStatus = "ready" | "partial" | "invalid" | "none";
 
 const ROW_STATUS: Record<RowStatus, { text: string; dot: string }> = {
   ready: { text: "Configured", dot: "bg-success" },
   partial: { text: "Key saved: pick a model", dot: "bg-warning" },
+  invalid: { text: "Invalid key", dot: "bg-destructive" },
   none: { text: "Not configured", dot: "border border-muted-foreground/60" },
 };
 
@@ -680,7 +726,7 @@ function RemoteModelPicker({
   /** Fetch only once the row is first opened, not on every settings visit. */
   active: boolean;
   value: string;
-  onChange: (id: string) => Promise<void>;
+  onChange: (id: string, context?: number) => Promise<void>;
 }) {
   const searchId = useId();
   const [list, setList] = useState<{
@@ -716,8 +762,8 @@ function RemoteModelPicker({
   const custom = query.trim();
   const canUseCustom = !!custom && !all.some((m) => m.id === custom);
 
-  const pick = (id: string) => {
-    void onChange(id).catch((e) =>
+  const pick = (id: string, context?: number) => {
+    void onChange(id, context).catch((e) =>
       toast.error("Could not save the model", { description: String(e) }),
     );
   };
@@ -815,7 +861,7 @@ function RemoteModelPicker({
                 <button
                   type="button"
                   aria-pressed={selected}
-                  onClick={() => pick(m.id)}
+                  onClick={() => pick(m.id, m.context)}
                   className={cn(
                     "flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
                     selected && "bg-accent",
@@ -1302,206 +1348,6 @@ function LocalProviderCard({
           </p>
         ) : null}
       </div>
-    </div>
-  );
-}
-
-function CustomEndpointCard({
-  endpoint,
-  endpointKey,
-  onSaveKey,
-  onClearKey,
-  onUpdate,
-  onRemove,
-}: {
-  endpoint: CustomEndpoint;
-  endpointKey: string | null;
-  onSaveKey: (v: string) => Promise<void>;
-  onClearKey: () => Promise<void>;
-  onUpdate: (patch: Partial<CustomEndpoint>) => Promise<void>;
-  onRemove: () => void;
-}) {
-  const [nameDraft, setNameDraft] = useState(endpoint.name);
-  const [urlDraft, setUrlDraft] = useState(endpoint.baseURL);
-  const [modelDraft, setModelDraft] = useState(endpoint.modelId);
-  const [contextDraft, setContextDraft] = useState(
-    String(endpoint.contextLimit ?? ""),
-  );
-  const [keyDraft, setKeyDraft] = useState("");
-  const [testStatus, setTestStatus] = useState<
-    "idle" | "testing" | "ok" | "fail"
-  >("idle");
-
-  useEffect(() => setNameDraft(endpoint.name), [endpoint.name]);
-  useEffect(() => setUrlDraft(endpoint.baseURL), [endpoint.baseURL]);
-  useEffect(() => setModelDraft(endpoint.modelId), [endpoint.modelId]);
-  useEffect(
-    () => setContextDraft(String(endpoint.contextLimit ?? "")),
-    [endpoint.contextLimit],
-  );
-
-  const configured = !!endpoint.baseURL.trim() && !!endpoint.modelId.trim();
-
-  const test = async () => {
-    setTestStatus("testing");
-    try {
-      const status = await invoke<number>("lm_ping", { baseUrl: urlDraft });
-      setTestStatus(status > 0 ? "ok" : "fail");
-    } catch {
-      setTestStatus("fail");
-    }
-  };
-
-  return (
-    <div className="flex flex-col gap-2.5">
-      <div className="flex items-center gap-2">
-        {configured ? (
-          <Badge
-            variant="outline"
-            className="h-4 gap-1 border-border/60 bg-muted/40 px-1.5 text-[10px] font-normal text-muted-foreground"
-          >
-            <HugeiconsIcon
-              icon={CheckmarkCircle02Icon}
-              size={9}
-              strokeWidth={2}
-            />
-            Connected
-          </Badge>
-        ) : null}
-        <Button
-          size="icon"
-          variant="ghost"
-          onClick={onRemove}
-          title="Remove endpoint"
-          aria-label={`Remove ${endpoint.name || "endpoint"}`}
-          className="ml-auto size-7 text-muted-foreground hover:text-destructive"
-        >
-          <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.75} />
-        </Button>
-      </div>
-
-      <FieldRow label="Name">
-        <Input
-          value={nameDraft}
-          onChange={(e) => setNameDraft(e.target.value)}
-          onBlur={() => {
-            const v = nameDraft.trim();
-            if (v !== endpoint.name) void onUpdate({ name: v });
-          }}
-          placeholder="My endpoint"
-          spellCheck={false}
-          className="h-8 flex-1 text-[11.5px]"
-        />
-      </FieldRow>
-
-      <FieldRow label="Base URL">
-        <div className="flex flex-1 gap-1.5">
-          <Input
-            value={urlDraft}
-            onChange={(e) => setUrlDraft(e.target.value)}
-            onBlur={() => {
-              const v = urlDraft.trim();
-              if (v !== endpoint.baseURL) void onUpdate({ baseURL: v });
-            }}
-            placeholder="https://api.example.com/v1"
-            spellCheck={false}
-            className="h-8 flex-1 font-mono text-[11.5px]"
-          />
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void test()}
-            disabled={!urlDraft.trim()}
-            className="h-8 px-3 text-[11px]"
-          >
-            Test
-          </Button>
-        </div>
-      </FieldRow>
-
-      <FieldRow label="Model ID">
-        <Input
-          value={modelDraft}
-          onChange={(e) => setModelDraft(e.target.value)}
-          onBlur={() => {
-            const v = modelDraft.trim();
-            if (v !== endpoint.modelId) void onUpdate({ modelId: v });
-          }}
-          placeholder="gpt-4o, qwen3-max, glm-4.6, …"
-          spellCheck={false}
-          className="h-8 font-mono text-[11.5px]"
-        />
-      </FieldRow>
-
-      <FieldRow label="Context">
-        <div className="flex flex-1 items-center gap-1.5">
-          <Input
-            value={contextDraft}
-            onChange={(e) => setContextDraft(e.target.value)}
-            onBlur={() => {
-              const v = parseInt(contextDraft);
-              if (Number.isFinite(v) && v >= 1000)
-                void onUpdate({ contextLimit: v });
-              else setContextDraft(String(endpoint.contextLimit ?? ""));
-            }}
-            placeholder="128000"
-            spellCheck={false}
-            className="h-8 w-28 font-mono text-[11.5px]"
-          />
-          <span className="text-[10.5px] text-muted-foreground">
-            tokens
-          </span>
-        </div>
-      </FieldRow>
-
-      <FieldRow label="API key">
-        {endpointKey ? (
-          <div className="flex flex-1 items-center gap-1.5">
-            <code className="flex-1 truncate rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground">
-              {`${endpointKey.slice(0, 4)}${"•".repeat(8)}${endpointKey.slice(-4)}`}
-            </code>
-            <Button
-              size="icon"
-              variant="ghost"
-              onClick={() => void onClearKey()}
-              title="Remove key"
-              className="size-7 text-muted-foreground hover:text-destructive"
-            >
-              <HugeiconsIcon
-                icon={Cancel01Icon}
-                size={12}
-                strokeWidth={1.75}
-              />
-            </Button>
-          </div>
-        ) : (
-          <div className="flex flex-1 gap-1.5">
-            <Input
-              type="password"
-              value={keyDraft}
-              onChange={(e) => setKeyDraft(e.target.value)}
-              placeholder="Optional — leave empty for unauthenticated endpoints"
-              spellCheck={false}
-              className="h-8 flex-1 font-mono text-[11.5px]"
-            />
-            <Button
-              size="sm"
-              onClick={async () => {
-                const v = keyDraft.trim();
-                if (!v) return;
-                await onSaveKey(v);
-                setKeyDraft("");
-              }}
-              disabled={!keyDraft.trim()}
-              className="h-8 px-3 text-[11px]"
-            >
-              Save
-            </Button>
-          </div>
-        )}
-      </FieldRow>
-
-      <StatusLine status={testStatus} />
     </div>
   );
 }

@@ -85,15 +85,21 @@ pub fn count(text: &str) -> usize {
     n
 }
 
-fn reply(window: f32) -> f32 {
-    (window * REPLY_SHARE).clamp(REPLY_TOKENS.0, REPLY_TOKENS.1).min(window / 2.0)
+/// `max_output` is the limit sent with the request, when the user set one:
+/// servers refuse input that does not leave room for all of it.
+fn reply(window: f32, max_output: Option<u32>) -> f32 {
+    let wanted = max_output.map_or_else(
+        || (window * REPLY_SHARE).clamp(REPLY_TOKENS.0, REPLY_TOKENS.1),
+        |tokens| (tokens as f32).max(REPLY_TOKENS.0),
+    );
+    wanted.min(window / 2.0)
 }
 
 /// Tokens (as counted here) to spend on code for a prompt, when the
 /// conversation already takes `used`.
 pub fn code_budget(window: u32, provider: &str, used: u32) -> usize {
     let window = window.max(2_000) as f32;
-    let free = window * (1.0 - RESULTS_SHARE) - reply(window) - FIXED_TOKENS - used as f32;
+    let free = window * (1.0 - RESULTS_SHARE) - reply(window, None) - FIXED_TOKENS - used as f32;
     let most = (window * CODE_SHARE.1).min(CODE_TOKENS);
     let least = (window * CODE_SHARE.0).min(most);
     (free.clamp(least, most) / scale(provider)) as usize
@@ -105,6 +111,8 @@ pub fn code_budget(window: u32, provider: &str, used: u32) -> usize {
 #[serde(rename_all = "camelCase")]
 pub struct Request {
     window: u32,
+    #[serde(default)]
+    max_output: Option<u32>,
     provider: String,
     system: String,
     /// Tool names, descriptions and schemas.
@@ -620,9 +628,10 @@ impl Cuts {
 
 pub fn fit(req: &Request) -> Result<Fit, String> {
     let window = req.window.max(1) as f32;
+    let reply = reply(window, req.max_output);
     let scale = scale(&req.provider);
     let (system, tools) = (count(&req.system), count(&req.tools));
-    let input = ((window - reply(window)) / scale) as usize;
+    let input = ((window - reply) / scale) as usize;
     let room = input.saturating_sub(system + tools);
     let real = |tokens: usize| (tokens as f32 * scale).ceil() as u32;
     let too_small = || {
@@ -654,7 +663,7 @@ pub fn fit(req: &Request) -> Result<Fit, String> {
     Ok(Fit {
         usage: Usage {
             window: req.window,
-            reply: reply(window) as u32,
+            reply: reply as u32,
             system: real(system),
             tools: real(tools),
             code: real(code),
@@ -722,8 +731,16 @@ mod tests {
         out
     }
 
+    #[test]
+    fn a_set_output_limit_is_kept_free_up_to_half_the_window() {
+        assert_eq!(reply(100_000.0, None), 20_000.0);
+        assert_eq!(reply(100_000.0, Some(40_000)), 40_000.0);
+        assert_eq!(reply(100_000.0, Some(90_000)), 50_000.0);
+        assert_eq!(reply(100_000.0, Some(10)), 1_000.0);
+    }
+
     fn run(window: u32, messages: &[Value]) -> (Fit, Vec<Value>) {
-        let req = Request { window, provider: "openai".into(), system: "sys".into(), tools: String::new(), messages: messages.to_vec() };
+        let req = Request { window, max_output: None, provider: "openai".into(), system: "sys".into(), tools: String::new(), messages: messages.to_vec() };
         let fit = fit(&req).unwrap();
         let out = apply(messages, &fit);
         let again = Work::new(&out, 1).total;
@@ -831,7 +848,7 @@ mod tests {
         let (_, out) = run(4_000, &[user(&format!("start {} end", text(20_000)))]);
         let left = out[0]["content"][0]["text"].as_str().unwrap();
         assert!(left.starts_with("start") && left.ends_with("end") && left.contains("trimmed to fit"));
-        let req = Request { window: 1_000, provider: "ollama".into(), system: text(2_000), tools: String::new(), messages: vec![user("hi")] };
+        let req = Request { window: 1_000, max_output: None, provider: "ollama".into(), system: text(2_000), tools: String::new(), messages: vec![user("hi")] };
         assert!(fit(&req).unwrap_err().contains("too small"));
     }
 

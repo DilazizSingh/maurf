@@ -3,11 +3,8 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { ProviderId, ProviderInfo } from "@/modules/ai/config";
-import {
-  canCheckKey,
-  checkProviderKey,
-  type KeyCheckResult,
-} from "@/modules/ai/lib/keyCheck";
+import { checkProviderKey } from "@/modules/ai/lib/keyCheck";
+import { useChatStore } from "@/modules/ai/store/chatStore";
 import {
   Alert02Icon,
   ArrowUpRight01Icon,
@@ -40,18 +37,15 @@ type Status =
   | "connected"
   | "invalid"
   | "network"
-  | "unavailable";
+  | "unavailable"
+  | "failed";
 
 /** Last check per provider for this session, so reopening settings is free. */
 const checked = new Map<ProviderId, Status>();
 
-function maskKey(key: string): string {
+export function maskKey(key: string): string {
   if (key.length <= 8) return "•".repeat(key.length);
   return `${key.slice(0, 4)}${"•".repeat(8)}${key.slice(-4)}`;
-}
-
-function toStatus(r: KeyCheckResult): Status {
-  return r.status === "unsupported" ? "saved" : r.status;
 }
 
 export function ProviderKeyCard({
@@ -82,15 +76,18 @@ export function ProviderKeyCard({
   const record = (s: Status) => {
     checked.set(provider.id, s);
     setStatus(s);
+    // The chat's model selector hides providers whose saved key is refused.
+    if (s === "invalid" || s === "connected")
+      useChatStore.getState().markProviderInvalid(provider.id, s === "invalid");
   };
 
   // Check a saved key once per session, quietly.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `record` changes every render
   useEffect(() => {
-    if (!currentKey || checked.has(provider.id) || !canCheckKey(provider.id)) return;
+    if (!currentKey || checked.has(provider.id)) return;
     let alive = true;
     void checkProviderKey(provider.id, currentKey).then((r) => {
-      checked.set(provider.id, toStatus(r));
-      if (alive) setStatus(toStatus(r));
+      if (alive) record(r.status);
     });
     return () => {
       alive = false;
@@ -133,17 +130,13 @@ export function ProviderKeyCard({
     setBusy(true);
     setError(null);
     try {
-      if (!canCheckKey(provider.id)) {
-        await store(key, false);
-        return;
-      }
       setStatus("checking");
       const r = await checkProviderKey(provider.id, key);
       if (r.status === "connected") await store(key, true);
       else {
-        setStatus(toStatus(r));
+        setStatus(r.status);
         setPending(key);
-        explain(toStatus(r), "httpStatus" in r ? r.httpStatus : undefined);
+        explain(r.status, "httpStatus" in r ? r.httpStatus : undefined);
       }
     } catch (e) {
       setError(`Couldn't save the key: ${String(e)}`);
@@ -158,8 +151,8 @@ export function ProviderKeyCard({
     setBusy(true);
     setStatus("checking");
     const r = await checkProviderKey(provider.id, currentKey);
-    record(toStatus(r));
-    explain(toStatus(r), "httpStatus" in r ? r.httpStatus : undefined);
+    record(r.status);
+    explain(r.status, "httpStatus" in r ? r.httpStatus : undefined);
     if (r.status === "connected") toast.success(`${label} is connected`);
     setBusy(false);
   };
@@ -239,12 +232,10 @@ export function ProviderKeyCard({
           <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-[11.5px] text-muted-foreground">
             {maskKey(currentKey ?? "")}
           </code>
-          {canCheckKey(provider.id) ? (
-            <Button size="sm" variant="outline" onClick={() => void testSaved()} disabled={busy} className="h-7 px-2.5 text-[11.5px]">
-              {status === "checking" ? <Spinner className="size-3" /> : null}
-              Test connection
-            </Button>
-          ) : null}
+          <Button size="sm" variant="outline" onClick={() => void testSaved()} disabled={busy} className="h-7 px-2.5 text-[11.5px]">
+            {status === "checking" ? <Spinner className="size-3" /> : null}
+            Test connection
+          </Button>
           <Button size="icon" variant="ghost" onClick={() => setEditing(true)} aria-label={`Replace ${label} key`} title="Replace key" className="size-7">
             <HugeiconsIcon icon={Edit02Icon} size={12} strokeWidth={1.75} />
           </Button>
@@ -291,9 +282,10 @@ const BADGE: Record<Status, { text: string; className: string; icon?: Parameters
   invalid: { text: "Invalid key", className: "text-destructive bg-destructive/12", icon: Alert02Icon },
   network: { text: "Can't reach", className: "text-warning bg-warning/12", icon: WifiDisconnected02Icon },
   unavailable: { text: "Not checked", className: "text-warning bg-warning/12", icon: Alert02Icon },
+  failed: { text: "Not working", className: "text-destructive bg-destructive/12", icon: Alert02Icon },
 };
 
-function StatusBadge({ status }: { status: Status }) {
+export function StatusBadge({ status }: { status: Status }) {
   const b = BADGE[status];
   return (
     <span className={cn("inline-flex h-5 items-center gap-1 rounded-full px-2 text-[11px] font-medium", b.className)}>

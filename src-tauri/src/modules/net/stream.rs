@@ -23,7 +23,8 @@ pub const MAX_UNACKED_PACKETS: usize = 256;
 /// A consumer that grants no credit for this long while the response is
 /// waiting on it is abandoned and the request is cancelled.
 pub const CONSUMER_IDLE: Duration = Duration::from_secs(120);
-const MAX_REQUESTS: usize = 16;
+/// Every chat, sub-agent and completion in flight holds one.
+const MAX_REQUESTS: usize = 64;
 type Key = (String, String);
 
 #[derive(Clone, Default)]

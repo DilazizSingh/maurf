@@ -1,8 +1,11 @@
 import type { UIMessage } from "@ai-sdk/react";
+import type { UIMessageChunk } from "ai";
 import type { CustomEndpoint } from "../config";
 import { runAgentStream, type AgentUsageDelta, type RunAgentOptions } from "./agent";
 import type { ProviderKeys, CustomEndpointKeys } from "./keyring";
 import { formatAiError } from "./errors";
+import type { ModelStamp } from "./modelOptions";
+import { lastModelOf } from "./modelSwitch";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 import { native } from "./native";
 import { checkReadable } from "./security";
@@ -35,6 +38,8 @@ type Deps = {
   getKeys: () => ProviderKeys;
   toolContext: ToolContext;
   getModelId: () => string;
+  /** Saved with each reply, to show which model wrote it. */
+  describeModel?: (modelId: string) => ModelStamp;
   getCustomInstructions: () => string;
   getAgentPersona: () => { name: string; instructions: string } | null;
   getLive: () => LiveSnapshot;
@@ -48,6 +53,7 @@ type Deps = {
   getOpenaiCompatibleModelId?: () => string | undefined;
   getOpenaiCompatibleContextLimit?: () => number | undefined;
   getOpenrouterModelId?: () => string | undefined;
+  getOpenrouterContextLimit?: () => number | undefined;
   getNvidiaModelId?: () => string | undefined;
   getCustomEndpoints?: () => readonly CustomEndpoint[];
   getCustomEndpointKeys?: () => CustomEndpointKeys;
@@ -84,9 +90,11 @@ export function createContextAwareTransport(deps: Deps) {
     const messagesForRun = blocks
       ? injectIntoLastUser(options.messages, blocks)
       : options.messages;
+    const modelId = deps.getModelId();
+    const model = deps.describeModel?.(modelId);
     const result = await runAgentStream({
       keys: deps.getKeys(),
-      modelId: deps.getModelId(),
+      modelId,
       customInstructions: deps.getCustomInstructions(),
       agentPersona: deps.getAgentPersona(),
       toolContext: deps.toolContext,
@@ -104,6 +112,7 @@ export function createContextAwareTransport(deps: Deps) {
       openaiCompatibleModelId: deps.getOpenaiCompatibleModelId?.(),
       openaiCompatibleContextLimit: deps.getOpenaiCompatibleContextLimit?.(),
       openrouterModelId: deps.getOpenrouterModelId?.(),
+      openrouterContextLimit: deps.getOpenrouterContextLimit?.(),
       nvidiaModelId: deps.getNvidiaModelId?.(),
       customEndpoints: deps.getCustomEndpoints?.(),
       customEndpointKeys: deps.getCustomEndpointKeys?.(),
@@ -113,10 +122,17 @@ export function createContextAwareTransport(deps: Deps) {
       uiMessages: messagesForRun,
       abortSignal: options.abortSignal,
     });
-    return result.toUIMessageStream({
+    const last = options.messages[options.messages.length - 1];
+    const before = last?.role === "assistant" ? lastModelOf(last) : null;
+    const stream = result.toUIMessageStream({
       originalMessages: options.messages,
       onError: formatAiError,
+      messageMetadata: ({ part }) =>
+        part.type === "start" && model && !before ? { model } : undefined,
     });
+    return model && before && before.id !== model.id
+      ? stream.pipeThrough(markSwitch(model))
+      : stream;
   };
 
   return {
@@ -125,6 +141,17 @@ export function createContextAwareTransport(deps: Deps) {
       return null;
     },
   };
+}
+
+/** Notes inside a reply that another model carries it on from here. */
+function markSwitch(model: ModelStamp) {
+  return new TransformStream<UIMessageChunk, UIMessageChunk>({
+    transform(chunk, controller) {
+      controller.enqueue(chunk);
+      if (chunk.type === "start")
+        controller.enqueue({ type: "data-model", data: model });
+    },
+  });
 }
 
 /** Adds `block` to the request only; the saved message stays as typed. */

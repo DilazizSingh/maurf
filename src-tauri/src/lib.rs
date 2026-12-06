@@ -441,6 +441,8 @@ pub fn run() {
             net::ai_http_stream,
             net::ai_http_cancel,
             net::ai_http_ack,
+            modules::ai_providers::ai_model_stream,
+            modules::ai_providers::ai_provider_check,
             modules::ai_sessions::ai_session_load,
             modules::ai_sessions::ai_session_save,
             modules::ai_sessions::ai_session_delete,

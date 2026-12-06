@@ -89,8 +89,24 @@ export function hasAnyKey(keys: ProviderKeys): boolean {
   return PROVIDERS.some((p) => providerSupportsKey(p.id) && !!keys[p.id]);
 }
 
-function compatKeyringAccount(endpointId: string): string {
-  return `compat-${endpointId}-api-key`;
+/** Secrets of a custom model by slot: its API key under the endpoint's id, its
+ *  extra headers (a JSON object; they often hold tokens) under `headersSlot`. */
+export const headersSlot = (endpointId: string) => `${endpointId}:headers`;
+
+function compatKeyringAccount(slot: string): string {
+  const [id, kind] = slot.split(":");
+  return `compat-${id}-${kind ?? "api-key"}`;
+}
+
+export function parseHeaders(json: string | null | undefined): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(json || "{}");
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, string>)
+      : {};
+  } catch {
+    return {};
+  }
 }
 
 export async function getCustomEndpointKey(
@@ -126,25 +142,23 @@ export async function clearCustomEndpointKey(
   await deleteKey(compatKeyringAccount(endpointId));
 }
 
+/** Keys and extra headers of every custom model, by slot. */
 export async function getAllCustomEndpointKeys(
   endpoints: readonly CustomEndpoint[],
 ): Promise<CustomEndpointKeys> {
   if (endpoints.length === 0) return {};
   const out: CustomEndpointKeys = {};
+  const slots = endpoints.flatMap((e) => [e.id, headersSlot(e.id)]);
   try {
-    const accounts = endpoints.map((e) => compatKeyringAccount(e.id));
     const results = await invoke<(string | null)[]>("secrets_get_all", {
       service: KEYRING_SERVICE,
-      accounts,
+      accounts: slots.map(compatKeyringAccount),
     });
-    endpoints.forEach((e, i) => {
-      const v = results[i];
-      out[e.id] = v && v.length > 0 ? v : null;
+    slots.forEach((slot, i) => {
+      out[slot] = results[i] || null;
     });
   } catch {
-    for (const e of endpoints) {
-      out[e.id] = await getCustomEndpointKey(e.id);
-    }
+    for (const slot of slots) out[slot] = await getCustomEndpointKey(slot);
   }
   return out;
 }

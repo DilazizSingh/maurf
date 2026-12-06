@@ -128,7 +128,7 @@ type StoreState = {
   setApiKey: (provider: ProviderId, key: string | null) => void;
   /** Providers whose saved key was rejected; an entry clears when that key changes. */
   invalidProviders: readonly ProviderId[];
-  markProviderInvalid: (provider: ProviderId) => void;
+  markProviderInvalid: (provider: ProviderId, invalid?: boolean) => void;
 
   customEndpointKeys: CustomEndpointKeys;
   setCustomEndpointKeys: (keys: CustomEndpointKeys) => void;
@@ -313,9 +313,13 @@ export const useChatStore = create<StoreState>((set, get) => ({
     }));
   },
   invalidProviders: [],
-  markProviderInvalid: (provider) => {
-    if (!get().invalidProviders.includes(provider))
-      set((s) => ({ invalidProviders: [...s.invalidProviders, provider] }));
+  markProviderInvalid: (provider, invalid = true) => {
+    if (get().invalidProviders.includes(provider) === invalid) return;
+    set((s) => ({
+      invalidProviders: invalid
+        ? [...s.invalidProviders, provider]
+        : s.invalidProviders.filter((p) => p !== provider),
+    }));
   },
 
   customEndpointKeys: {},

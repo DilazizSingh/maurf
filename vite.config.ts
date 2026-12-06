@@ -82,16 +82,6 @@ function eagerChunk(id: string): string | null {
   return null;
 }
 
-const AI_PROVIDER_CHUNKS: Record<string, string> = {
-  "@ai-sdk/anthropic": "ai-anthropic",
-  "@ai-sdk/google": "ai-google",
-  "@ai-sdk/openai-compatible": "ai-openai-compat",
-  "@ai-sdk/openai": "ai-openai",
-  "@ai-sdk/cerebras": "ai-cerebras",
-  "@ai-sdk/groq": "ai-groq",
-  "@ai-sdk/xai": "ai-xai",
-};
-
 /**
  * CodeMirror's runtime, shared by the editor, chat code blocks, the markdown
  * preview and the block-terminal input. Left in the lazy group, the first lang
@@ -122,10 +112,8 @@ function lazyChunk(id: string): string | null {
   const pkg = packageOf(id);
   if (!pkg) return null;
 
-  // Each AI provider SDK in its own chunk so unused providers
-  // don't bloat the initial load (lazy-imported in agent.ts).
-  const provider = AI_PROVIDER_CHUNKS[pkg];
-  if (provider) return provider;
+  // Only speech-to-text uses it (lazy-imported in stt.ts).
+  if (pkg === "@ai-sdk/openai") return "ai-openai";
   if (pkg.startsWith("@ai-sdk/")) return "ai-sdk-shared";
 
   // Lang packs and legacy modes are dynamically imported by

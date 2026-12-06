@@ -5,6 +5,7 @@ import {
   getModel,
   isCompatModelId,
   isKnownModelId,
+  MODEL_PRICING,
   MODELS,
   type ModelId,
   PROVIDERS,
@@ -22,6 +23,8 @@ export type ModelOption = {
   modelId: string;
   /** OpenRouter / NVIDIA model id, saved as that gateway's model when picked. */
   remoteId?: string;
+  /** Context window, where a gateway's list says. */
+  context?: number;
   provider: ProviderId;
   label: string;
   /** Full name or endpoint: searched, and shown as the tooltip. */
@@ -48,6 +51,7 @@ export type ModelPrefs = Pick<
   | "openaiCompatibleBaseURL"
   | "openaiCompatibleModelId"
   | "openrouterModelId"
+  | "openrouterContextLimit"
   | "nvidiaModelId"
   | "customEndpoints"
 >;
@@ -88,6 +92,7 @@ function remoteOption(provider: RemoteProvider, m: RemoteModel): ModelOption {
     key: `${provider}:${m.id}`,
     modelId: REMOTE[provider].modelId,
     remoteId: m.id,
+    context: m.context,
     provider,
     label: tail(m.id),
     detail: m.name === m.id ? m.id : `${m.name} · ${m.id}`,
@@ -142,7 +147,14 @@ export function buildModelGroups({
       const models =
         current && !list.some((m) => m.id === current)
           ? [
-              { id: current, name: current, free: current.endsWith(":free") },
+              {
+                id: current,
+                name: current,
+                free: current.endsWith(":free"),
+                context:
+                  (p.id === "openrouter" && prefs.openrouterContextLimit) ||
+                  undefined,
+              },
               ...list,
             ]
           : list;
@@ -163,7 +175,7 @@ export function buildModelGroups({
         provider: p.id,
         label: m.label,
         detail: m.description,
-        free: false,
+        free: MODEL_PRICING[m.id]?.input === 0 && MODEL_PRICING[m.id].output === 0,
       })),
     });
   }
@@ -174,21 +186,19 @@ export function buildModelGroups({
   if (endpoints.length > 0) {
     let compat = groups.find((g) => g.provider === "openai-compatible");
     if (!compat) {
-      compat = {
-        provider: "openai-compatible",
-        label: "OpenAI Compatible",
-        options: [],
-      };
+      compat = { provider: "openai-compatible", label: "", options: [] };
       groups.push(compat);
     }
+    compat.label = "Custom models";
     for (const e of endpoints) {
       const modelId = compatModelIdForEndpoint(e.id);
+      const info = getCompatModelInfo(modelId, endpoints);
       compat.options.push({
         key: modelId,
         modelId,
         provider: "openai-compatible",
-        label: e.modelId.trim(),
-        detail: `${e.name || "Custom endpoint"} · ${e.baseURL}`,
+        label: info.label,
+        detail: info.description,
         free: false,
       });
     }
@@ -219,6 +229,19 @@ export function modelLabel(modelId: string, prefs: ModelPrefs): string {
     return tail(str(prefs, REMOTE[m.provider].pref)) || m.label;
   const local = LOCAL[m.provider];
   return (local && str(prefs, local[2])) || m.label;
+}
+
+/** The model behind a reply, saved with it: its name stays right after the
+ *  model is renamed, replaced or deleted. */
+export type ModelStamp = { id: string; label: string; provider: ProviderId };
+
+export function describeModel(modelId: string, prefs: ModelPrefs): ModelStamp {
+  const provider = providerOfModel(modelId) ?? "openai-compatible";
+  const label = modelLabel(modelId, prefs);
+  const key = selectedOptionKey(modelId, prefs);
+  // A local server has one entry, whichever model it is set to.
+  const oneEntry = LOCAL[provider] && !isCompatModelId(modelId);
+  return { id: oneEntry ? `${key}:${label}` : key, label, provider };
 }
 
 const RECENT_KEY = "maurf.ai.recentModelKeys";

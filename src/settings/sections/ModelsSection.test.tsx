@@ -28,9 +28,12 @@ vi.mock("sonner", () => ({ toast: { error: state.error } }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: state.invoke }));
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
 vi.mock("@/modules/ai/store/chatStore", () => ({
-  useChatStore: {
-    getState: () => ({ selectedModelId: "other", setSelectedModelId: vi.fn() }),
-  },
+  useChatStore: Object.assign(
+    (selector: (s: unknown) => unknown) => selector({ invalidProviders: [] }),
+    {
+      getState: () => ({ selectedModelId: "other", setSelectedModelId: vi.fn() }),
+    },
+  ),
 }));
 vi.mock("@/modules/settings/store", async (original) => ({
   ...(await original<typeof import("@/modules/settings/store")>()),

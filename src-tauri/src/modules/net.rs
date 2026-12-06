@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, ToSocketAddrs};
 
 use bytes::Bytes;
-use futures_util::{future::Abortable, FutureExt, StreamExt};
+use futures_util::{future::Abortable, stream::BoxStream, FutureExt, StreamExt};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -169,21 +169,47 @@ pub async fn lm_ping(base_url: String) -> Result<u16, String> {
 // AI HTTP proxy — bypasses webview CORS / Mixed-Content / PNA so local-network
 // model servers (LM Studio, Ollama, vLLM) work in the production bundle.
 
-fn build_request(
-    client: &reqwest::Client,
+/// Where a request may go.
+#[derive(Clone, Copy)]
+pub(crate) enum Reach {
+    /// A provider address that ships with Maurf. The system proxy may be the
+    /// only one able to resolve it, so nothing is looked up here.
+    Fixed,
+    /// Any public host.
+    Public,
+    /// Also this machine and the local network.
+    Private,
+}
+
+/// The failure never contains the URL: its query may hold a key.
+pub(crate) async fn send(
     method: &str,
     url: reqwest::Url,
-    headers: Option<HashMap<String, String>>,
+    headers: HashMap<String, String>,
     body: Option<Bytes>,
-) -> Result<reqwest::RequestBuilder, String> {
+    reach: Reach,
+) -> Result<reqwest::Response, String> {
+    let url = validate_url(url.as_str(), matches!(reach, Reach::Private))?;
+    let host = url.host_str().ok_or("missing host")?.to_string();
+    let allow_private = matches!(reach, Reach::Private);
+    let ips = match reach {
+        Reach::Fixed => Vec::new(),
+        _ => classify_and_collect_safe_ips(&host, allow_private).await?,
+    };
+    let client = client_for(Profile::Stream, &host, &ips, allow_private)?;
     let method = Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
-    let mut req = client.request(method, url);
-    let map = sanitize_headers(headers)?;
-    req = req.headers(map);
-    if let Some(b) = body {
-        req = req.body(b);
+    let mut request = client.request(method, url).headers(sanitize_headers(Some(headers))?);
+    if let Some(body) = body {
+        request = request.body(body);
     }
-    Ok(req)
+    request.send().await.map_err(|e| {
+        let e = e.without_url();
+        let mut cause: &dyn std::error::Error = &e;
+        while let Some(deeper) = cause.source() {
+            cause = deeper;
+        }
+        cause.to_string()
+    })
 }
 
 fn header_map_to_strings(headers: &HeaderMap) -> HashMap<String, String> {
@@ -216,7 +242,7 @@ const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 /// returns, while the request task outlives the command, so exactly one copy
 /// is needed to hand the body over. The platform fallback that delivers JSON
 /// instead of raw bytes is handled by `ipc_body`.
-fn request_body(body: &InvokeBody) -> Result<Option<Bytes>, String> {
+pub(crate) fn request_body(body: &InvokeBody) -> Result<Option<Bytes>, String> {
     let bytes = ipc_body::bytes_of(body, MAX_REQUEST_BYTES, ipc_body::JSON_FALLBACK_MAX_BYTES)?;
     Ok(match bytes {
         _ if bytes.is_empty() => None,
@@ -236,47 +262,44 @@ struct StreamRequest {
     on_event: JavaScriptChannelId,
 }
 
-#[tauri::command]
-pub async fn ai_http_stream(
-    window: WebviewWindow,
-    state: State<'_, AiStreamState>,
-    request: Request<'_>,
-) -> Result<(), String> {
+/// The small part of a streamed request; its body travels as raw bytes.
+pub(crate) fn metadata<T: serde::de::DeserializeOwned>(request: &Request<'_>) -> Result<T, String> {
     let metadata = request
         .headers()
         .get("x-maurf-ai-request")
         .and_then(|value| value.to_str().ok())
         .filter(|value| value.len() <= 64 * 1024)
         .ok_or("missing or oversized AI request metadata")?;
-    let StreamRequest {
-        request_id,
-        url,
-        method,
-        headers,
-        allow_private_network,
-        on_event,
-    } = serde_json::from_str(metadata).map_err(|e| e.to_string())?;
+    serde_json::from_str(metadata).map_err(|e| e.to_string())
+}
+
+pub(crate) type ReplyBody = BoxStream<'static, Result<Bytes, String>>;
+
+pub(crate) struct Reply {
+    pub status: u16,
+    pub headers: HashMap<String, String>,
+    pub body: ReplyBody,
+}
+
+/// Runs `open` in the background and streams its reply to the webview until it
+/// ends or is cancelled.
+pub(crate) fn deliver(
+    window: &WebviewWindow,
+    state: &AiStreamState,
+    request_id: &str,
+    on_event: JavaScriptChannelId,
+    open: impl std::future::Future<Output = Result<Reply, String>> + Send + 'static,
+) -> Result<(), String> {
     let on_event = on_event.channel_on::<_, Response>(window.as_ref().clone());
-    let body = request_body(request.body())?;
-    let (lease, registration) = state.start(window.label(), &request_id)?;
+    let (lease, registration) = state.start(window.label(), request_id)?;
     tauri::async_runtime::spawn(async move {
         let run = async {
-            let allow_private = allow_private_network.unwrap_or(false);
-            let parsed = validate_url(&url, allow_private)?;
-            let host = parsed.host_str().ok_or("missing host")?.to_string();
-            let safe_ips = classify_and_collect_safe_ips(&host, allow_private).await?;
-            let client = client_for(Profile::Stream, &host, &safe_ips, allow_private)?;
-            let request = build_request(&client, &method, parsed, headers, body)?;
-            let response = request.send().await.map_err(|e| e.to_string())?;
-            let metadata = serde_json::to_vec(&StreamHeaders {
-                status: response.status().as_u16(),
-                headers: header_map_to_strings(response.headers()),
-            })
-            .map_err(|e| e.to_string())?;
+            let Reply { status, headers, body } = open.await?;
+            let metadata = serde_json::to_vec(&StreamHeaders { status, headers }).map_err(|e| e.to_string())?;
             on_event
                 .send(stream_packet(0, &metadata))
                 .map_err(|e| e.to_string())?;
-            pump(response.bytes_stream(), &lease.control, |packet| {
+            pump(body, &lease.control, |packet| {
                 on_event
                     .send(Response::new(packet))
                     .map_err(|e| e.to_string())
@@ -293,6 +316,33 @@ pub async fn ai_http_stream(
         drop(lease);
     });
     Ok(())
+}
+
+#[tauri::command]
+pub async fn ai_http_stream(
+    window: WebviewWindow,
+    state: State<'_, AiStreamState>,
+    request: Request<'_>,
+) -> Result<(), String> {
+    let StreamRequest {
+        request_id,
+        url,
+        method,
+        headers,
+        allow_private_network,
+        on_event,
+    } = metadata(&request)?;
+    let body = request_body(request.body())?;
+    deliver(&window, &state, &request_id, on_event, async move {
+        let reach = if allow_private_network.unwrap_or(false) { Reach::Private } else { Reach::Public };
+        let url = reqwest::Url::parse(&url).map_err(|e| format!("invalid url: {e}"))?;
+        let response = send(&method, url, headers.unwrap_or_default(), body, reach).await?;
+        Ok(Reply {
+            status: response.status().as_u16(),
+            headers: header_map_to_strings(response.headers()),
+            body: response.bytes_stream().map(|chunk| chunk.map_err(|e| e.without_url().to_string())).boxed(),
+        })
+    })
 }
 
 /// Moves a response body to the webview under byte-window flow control.

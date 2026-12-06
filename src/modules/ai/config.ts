@@ -43,7 +43,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
   },
   {
     id: "google",
-    label: "Google",
+    label: "Google Gemini",
     keyringAccount: "google-api-key",
     keyPrefix: null,
     consoleUrl: "https://aistudio.google.com/apikey",
@@ -129,12 +129,23 @@ export const PROVIDERS: readonly ProviderInfo[] = [
   },
 ] as const;
 
+export type ApiFormat = "openai" | "anthropic" | "gemini";
+
+/** A model the user configured. Its API key and extra headers are in the
+ *  system keychain (lib/keyring), never in here: this is saved as plain text. */
 export type CustomEndpoint = {
   id: string;
   name: string;
   baseURL: string;
   modelId: string;
   contextLimit: number;
+  /** Unset means "openai", the only format older versions had. */
+  format?: ApiFormat;
+  maxOutputTokens?: number;
+  temperature?: number;
+  topP?: number;
+  /** Replaces Maurf's own instructions. */
+  systemPrompt?: string;
 };
 
 const COMPAT_MODEL_PREFIX = "compat-";
@@ -760,10 +771,10 @@ export function getCompatModelInfo(
   return {
     id: modelId,
     provider: "openai-compatible",
-    label: ep?.modelId || name,
-    hint: name,
+    label: ep?.name.trim() || ep?.modelId || name,
+    hint: "Custom",
     description: ep
-      ? `${name} — ${ep.baseURL}`
+      ? `${ep.modelId} — ${ep.baseURL}`
       : "Custom OpenAI-compatible endpoint",
     capabilities: { intelligence: 3, speed: 3, cost: 3 },
   };
@@ -777,6 +788,26 @@ export function resolveModel(
   const m = MODELS.find((x) => x.id === modelId);
   if (!m) throw new Error(`Unknown model: ${modelId}`);
   return m;
+}
+
+/** The provider whose request format the model uses, for what depends on the
+ *  format rather than on who serves it (prompt caching, token estimates). */
+export function formatProvider(
+  modelId: string,
+  endpoints: readonly CustomEndpoint[] = [],
+): ProviderId {
+  const format = customEndpointOf(modelId, endpoints)?.format;
+  if (format === "anthropic") return "anthropic";
+  if (format === "gemini") return "google";
+  return resolveModel(modelId, endpoints).provider;
+}
+
+export function customEndpointOf(
+  modelId: string,
+  endpoints: readonly CustomEndpoint[] = [],
+): CustomEndpoint | undefined {
+  const id = endpointIdFromCompatModel(modelId);
+  return id ? endpoints.find((e) => e.id === id) : undefined;
 }
 
 export function getModel(id: ModelId): ModelInfo {
@@ -908,14 +939,28 @@ export function getModelContextLimit(
 /** The context window of the model as configured, a custom endpoint's own limit included. */
 export function contextLimitFor(
   modelId: string,
-  local: { customEndpoints?: readonly CustomEndpoint[]; openaiCompatibleContextLimit?: number },
+  local: {
+    customEndpoints?: readonly CustomEndpoint[];
+    openaiCompatibleContextLimit?: number;
+    openrouterContextLimit?: number;
+  },
 ): number {
+  if (modelId === "openrouter-custom" && local.openrouterContextLimit)
+    return local.openrouterContextLimit;
   return getModelContextLimit(
     modelId,
     isCompatModelId(modelId)
-      ? local.customEndpoints?.find((e) => e.id === endpointIdFromCompatModel(modelId))?.contextLimit
+      ? customEndpointOf(modelId, local.customEndpoints)?.contextLimit
       : local.openaiCompatibleContextLimit,
   );
+}
+
+/** A custom model's output limit. At most half its window, so that the
+ *  conversation always has room too. */
+export function maxOutputFor(e: CustomEndpoint): number | undefined {
+  return e.maxOutputTokens
+    ? Math.min(e.maxOutputTokens, Math.floor(e.contextLimit / 2))
+    : undefined;
 }
 
 export type ModelPricing = {

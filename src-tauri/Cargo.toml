@@ -101,6 +101,11 @@ wasmparser = { version = "=0.263.0", default-features = false, features = ["std"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# reqwest reads the OS-level proxy setting only with this feature. Model calls
+# go through it, so without it a machine behind a proxy could not reach them.
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["system-proxy"] }
+
 # inotify (Linux) and ReadDirectoryChangesW (Windows). macOS drives FSEvents
 # directly (see fs/watch/macos.rs), which keeps notify out of that build.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
@@ -122,9 +127,6 @@ keyring = { version = "3.6", default-features = false, features = [
 	"windows-native",
 ] }
 window-vibrancy = "0.8"
-# The OS-level proxy setting (registry) is read by reqwest only with this
-# feature, and the previous reqwest honoured it unconditionally on Windows.
-reqwest = { version = "0.13", default-features = false, features = ["system-proxy"] }
 windows-sys = { version = "0.61", features = [
 	"Wdk_Foundation",
 	"Wdk_Storage_FileSystem",

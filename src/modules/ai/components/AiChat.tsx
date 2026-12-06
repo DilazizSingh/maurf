@@ -37,8 +37,14 @@ import {
 } from "@hugeicons/core-free-icons";
 import { SLASH_COMMANDS, MAURF_CMD_RE } from "../lib/slashCommands";
 import { Spinner } from "@/components/ui/spinner";
+import { ProviderLogo } from "@/settings/components/ProviderLogo";
+import { useModelPrefs } from "../hooks/useModelOptions";
+import { describeModel, type ModelStamp } from "../lib/modelOptions";
+import { modelOf, modelSwitches } from "../lib/modelSwitch";
+import { useAgentsStore } from "../store/agentsStore";
 import { useChatStore } from "../store/chatStore";
-import { sendMessage } from "../store/chatRuntime";
+import { roleModel, sendMessage } from "../store/chatRuntime";
+import { useTaskStore } from "../store/taskStore";
 import { usePlanStore } from "../store/planStore";
 import type {
   ChatStatus,
@@ -47,7 +53,7 @@ import type {
   UIMessage,
   UIMessagePart,
 } from "ai";
-import { memo, useCallback, useMemo } from "react";
+import { Fragment, memo, useCallback, useMemo } from "react";
 import { isMemorySuggestion } from "../lib/memory";
 import { AiToolApproval } from "./AiToolApproval";
 import { MemoryCard } from "./MemoryCard";
@@ -233,6 +239,9 @@ export function AiChatView({
     }
   }
 
+  const nextModel = useNextModel();
+  const switches = modelSwitches(messages, nextModel);
+
   const onApproval = useCallback(
     (id: string, approved: boolean) =>
       addToolApprovalResponse({
@@ -261,17 +270,21 @@ export function AiChatView({
     <Conversation>
       <ConversationContent className="gap-5 p-3">
         {messages.map((m, i) => (
-          <RenderedMessage
-            key={m.id}
-            message={m}
-            onApproval={onApproval}
-            streaming={m.id === streamingMessageId}
-            deferOffscreen={i < messages.length - LIVE_TAIL_MESSAGES}
-            busy={isBusy}
-            editing={m.id === editingId}
-            lastPrompt={m.id === lastPromptId}
-          />
+          <Fragment key={m.id}>
+            <ModelSwitch model={switches.before.get(m.id)} />
+            <RenderedMessage
+              message={m}
+              onApproval={onApproval}
+              streaming={m.id === streamingMessageId}
+              deferOffscreen={i < messages.length - LIVE_TAIL_MESSAGES}
+              busy={isBusy}
+              editing={m.id === editingId}
+              lastPrompt={m.id === lastPromptId}
+            />
+          </Fragment>
         ))}
+        {/* A running reply finishes on the model it started with. */}
+        {!isBusy && <ModelSwitch model={switches.end} />}
         {compactionNotice && (
           <CompactionNotice
             text={compactionNotice}
@@ -320,6 +333,30 @@ export function AiChatView({
       </ConversationContent>
       <ConversationScrollButton />
     </Conversation>
+  );
+}
+
+/** `modelForChat` of the visible chat, as a hook. */
+function useNextModel(): ModelStamp {
+  const sessionId = useChatStore((s) => s.activeSessionId) ?? "";
+  const selected = useChatStore((s) => s.selectedModelId);
+  const apiKeys = useChatStore((s) => s.apiKeys);
+  const roleId = useTaskStore((s) => s.bySession[sessionId]?.role);
+  const role = useAgentsStore((s) => s.roles.find((r) => r.id === roleId));
+  return describeModel(roleModel(role, apiKeys) ?? selected, useModelPrefs());
+}
+
+function ModelSwitch({ model }: { model?: ModelStamp | null }) {
+  if (!model) return null;
+  return (
+    <div className="flex items-center gap-2.5 text-[11px] text-muted-foreground">
+      <span aria-hidden className="h-px flex-1 bg-border/70" />
+      <span className="flex min-w-0 items-center gap-1.5">
+        <ProviderLogo provider={model.provider} size={14} className="rounded-[4px]" />
+        <span className="truncate">Switched to {model.label}</span>
+      </span>
+      <span aria-hidden className="h-px flex-1 bg-border/70" />
+    </div>
   );
 }
 
@@ -487,8 +524,15 @@ const RenderedMessage = memo(function RenderedMessage({
     );
   }
 
+  const model = modelOf(message);
   return (
     <Message from={message.role} className={frameClass} style={frameStyle}>
+      {model ? (
+        <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+          <ProviderLogo provider={model.provider} size={14} className="rounded-[4px]" />
+          <span className="truncate">{model.label}</span>
+        </div>
+      ) : null}
       <MessageContent>
         <div className="flex flex-col gap-3">
           {groups.map((g) => {
@@ -738,6 +782,10 @@ const RenderedPart = memo(function RenderedPart({
         {(part as unknown as { text: string }).text}
       </AiMessageResponse>
     );
+  }
+
+  if (part.type === "data-model") {
+    return <ModelSwitch model={(part as unknown as { data: ModelStamp }).data} />;
   }
 
   if (part.type === "reasoning") {

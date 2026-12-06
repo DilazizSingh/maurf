@@ -4,7 +4,13 @@ import { proxyFetch } from "./proxyFetch";
 /** Hosted gateways whose model list is fetched live instead of hard-coded. */
 export type RemoteProvider = "openrouter" | "nvidia";
 
-export type RemoteModel = { id: string; name: string; free: boolean };
+export type RemoteModel = {
+  id: string;
+  name: string;
+  free: boolean;
+  /** Context window in tokens, where the list says. */
+  context?: number;
+};
 
 const ids = (provider: RemoteProvider, list: string[]): RemoteModel[] =>
   list.map((id) => ({
@@ -57,6 +63,7 @@ export function parseOpenRouterModels(data: readonly unknown[]): RemoteModel[] {
     const m = raw as {
       id?: unknown;
       name?: unknown;
+      context_length?: unknown;
       pricing?: { prompt?: unknown; completion?: unknown };
     } | null;
     // :batch variants are for offline batch jobs, not interactive chat.
@@ -64,7 +71,15 @@ export function parseOpenRouterModels(data: readonly unknown[]): RemoteModel[] {
     const free =
       m.id.endsWith(":free") ||
       (m.pricing?.prompt === "0" && m.pricing?.completion === "0");
-    return [{ id: m.id, name: typeof m.name === "string" ? m.name : m.id, free }];
+    return [
+      {
+        id: m.id,
+        name: typeof m.name === "string" ? m.name : m.id,
+        free,
+        context:
+          typeof m.context_length === "number" ? m.context_length : undefined,
+      },
+    ];
   });
 }
 

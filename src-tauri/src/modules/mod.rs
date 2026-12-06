@@ -8,6 +8,7 @@ pub mod agent_roles;
 pub mod agent_workspace;
 pub mod agent_tasks;
 pub mod agent_json;
+pub mod ai_budget;
 pub mod ai_sessions;
 #[cfg(target_os = "macos")]
 pub mod app_menu;
@@ -22,6 +23,7 @@ pub mod history;
 pub mod ipc_body;
 pub mod line_diff;
 pub mod lsp;
+pub mod memory;
 pub mod net;
 pub mod proc;
 pub mod pty;

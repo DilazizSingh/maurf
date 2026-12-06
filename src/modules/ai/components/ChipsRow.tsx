@@ -83,10 +83,10 @@ function fileIcon(f: FileAttachment): ReactNode {
   if (f.kind === "image" && f.url) {
     return <img src={f.url} alt="" className="size-4 shrink-0 rounded object-cover" />;
   }
-  if (f.kind === "selection") {
+  if (f.kind === "selection" || f.symbol) {
     return (
       <HugeiconsIcon
-        icon={f.source === "editor" ? CodeIcon : TerminalIcon}
+        icon={f.source === "editor" || f.symbol ? CodeIcon : TerminalIcon}
         size={11}
         strokeWidth={1.75}
         className="shrink-0 opacity-80"

@@ -4,6 +4,7 @@ import {
   ArrowDown01Icon,
   ArrowLeft01Icon,
   ArrowUpRight01Icon,
+  BrainIcon,
   Cancel01Icon,
   Settings01Icon,
   WorkHistoryIcon,
@@ -22,8 +23,10 @@ import { AiComposerInput } from "./AiComposerInput";
 import { Body, ContextIndicator, SessionPicker } from "./AiMiniWindow";
 import { ComposerActions, ModelDropdown } from "./AiStatusBarControls";
 import { ChipsRow } from "./ChipsRow";
+import { ContextUsed } from "./ContextUsed";
 import { StaleContextNotice } from "./StaleContextNotice";
 import { HistoryView } from "./HistoryView";
+import { MemoryView } from "./MemoryView";
 import { ModelSelector } from "./ModelSelector";
 import { PlanBoard } from "./PlanBoard";
 import { PlanDiffReview } from "./PlanDiffReview";
@@ -46,22 +49,24 @@ export function AiAgentPanel({ hasComposer }: Props) {
   const openMini = useChatStore((s) => s.openMini);
   const settings = view === "settings";
   const history = view === "history";
+  const memory = view === "memory";
+  const chat = view === "chat";
 
   return (
     <div className="no-scrollbar-deep relative flex h-full min-h-0 flex-col text-[12.5px]">
       <header className="@container flex h-11 shrink-0 items-center gap-1 border-b border-border px-2">
-        {settings || history ? (
+        {!chat ? (
           <button
             type="button"
             onClick={() => setView("chat")}
             className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[12.5px] font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           >
             <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.75} />
-            {settings ? "AI settings" : "Agent history"}
+            {settings ? "AI settings" : memory ? "Project memory" : "Agent history"}
           </button>
         ) : (
           // The composer carries the agent switcher; the header carries the model.
-          <div className="flex min-w-0 flex-1 items-center overflow-hidden">
+          <div className="flex min-w-12 flex-1 items-center overflow-hidden">
             {hasComposer ? (
               <ModelDropdown />
             ) : (
@@ -75,10 +80,10 @@ export function AiAgentPanel({ hasComposer }: Props) {
             )}
           </div>
         )}
-        {settings || history ? <span className="flex-1" /> : null}
-        {!settings && !history && hasComposer ? <TaskIndicator /> : null}
-        {!settings && !history && hasComposer ? (
-          <div className="shrink-0">
+        {!chat ? <span className="flex-1" /> : null}
+        {chat && hasComposer ? <TaskIndicator /> : null}
+        {chat && hasComposer ? (
+          <div className="flex min-w-0">
             <SessionPicker />
           </div>
         ) : null}
@@ -89,7 +94,14 @@ export function AiAgentPanel({ hasComposer }: Props) {
         >
           <HugeiconsIcon icon={WorkHistoryIcon} size={14} strokeWidth={1.75} />
         </HeaderButton>
-        {!settings && !history ? (
+        <HeaderButton
+          label={memory ? "Back to chat" : "Project memory: what the agent remembers here"}
+          pressed={memory}
+          onClick={() => setView(memory ? "chat" : "memory")}
+        >
+          <HugeiconsIcon icon={BrainIcon} size={14} strokeWidth={1.75} />
+        </HeaderButton>
+        {chat ? (
           <HeaderButton
             label="Add models: API keys and providers"
             emphasized={!hasComposer}
@@ -125,6 +137,8 @@ export function AiAgentPanel({ hasComposer }: Props) {
 
       {history ? (
         <HistoryView />
+      ) : memory ? (
+        <MemoryView />
       ) : settings ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
           <div className="flex flex-col gap-10">
@@ -142,7 +156,7 @@ export function AiAgentPanel({ hasComposer }: Props) {
         </div>
       )}
 
-      {!settings && !history && !hasComposer ? <DisabledComposer /> : null}
+      {chat && !hasComposer ? <DisabledComposer /> : null}
       <PlanDiffReview />
     </div>
   );
@@ -277,6 +291,7 @@ function ChatWithComposer({ sessionId }: { sessionId: string }) {
       <div className="shrink-0 border-t border-border px-3 pt-2 pb-2.5">
         <div className="flex flex-col gap-2">
           <StaleContextNotice sessionId={sessionId} />
+          <ContextUsed sessionId={sessionId} />
           <ChipsRow
             files={c.files}
             onRemoveFile={c.removeFile}

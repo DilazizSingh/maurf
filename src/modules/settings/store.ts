@@ -192,6 +192,10 @@ export type Preferences = {
   approvalStrictness: ApprovalStrictness;
   /** Agent tasks that may run at once in one project; more wait in a queue. */
   maxActiveAgents: number;
+  /** Project memory the agent proposes is saved without asking. */
+  memoryAutoSave: boolean;
+  /** Project memory is also kept in the project, at .maurf/memory.md. */
+  memoryInProject: boolean;
   agentLaunchCommands: AgentLaunchCommands;
   defaultWorkspaceEnv: string;
   shortcuts: Record<ShortcutId, KeyBinding[]>;
@@ -293,6 +297,8 @@ const KEY_AGENT_NOTIFICATIONS = "agentNotifications";
 const KEY_AGENT_NOTIFICATION_SOUND = "agentNotificationSound";
 const KEY_APPROVAL_STRICTNESS = "approvalStrictness";
 const KEY_MAX_ACTIVE_AGENTS = "maxActiveAgents";
+const KEY_MEMORY_AUTO_SAVE = "memoryAutoSave";
+const KEY_MEMORY_IN_PROJECT = "memoryInProject";
 const KEY_AGENT_LAUNCH_COMMANDS = "agentLaunchCommands";
 const KEY_DEFAULT_WORKSPACE_ENV = "defaultWorkspaceEnv";
 const KEY_SHORTCUTS = "shortcuts";
@@ -393,6 +399,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   agentNotificationSound: true,
   approvalStrictness: "risky_only",
   maxActiveAgents: 1,
+  memoryAutoSave: false,
+  memoryInProject: false,
   agentLaunchCommands: DEFAULT_AGENT_LAUNCH_COMMANDS,
   defaultWorkspaceEnv: "local",
   shortcuts: {} as Record<ShortcutId, KeyBinding[]>,
@@ -602,6 +610,8 @@ export async function loadPreferences(): Promise<Preferences> {
       get<unknown>(KEY_APPROVAL_STRICTNESS),
     ),
     maxActiveAgents: clampMaxActiveAgents(get<unknown>(KEY_MAX_ACTIVE_AGENTS)),
+    memoryAutoSave: get<boolean>(KEY_MEMORY_AUTO_SAVE) ?? DEFAULT_PREFERENCES.memoryAutoSave,
+    memoryInProject: get<boolean>(KEY_MEMORY_IN_PROJECT) ?? DEFAULT_PREFERENCES.memoryInProject,
     agentLaunchCommands: normalizeAgentLaunchCommands(
       get<unknown>(KEY_AGENT_LAUNCH_COMMANDS),
     ),
@@ -1042,6 +1052,14 @@ export async function setMaxActiveAgents(value: number): Promise<void> {
   await writePref(KEY_MAX_ACTIVE_AGENTS, clampMaxActiveAgents(value));
 }
 
+export async function setMemoryAutoSave(value: boolean): Promise<void> {
+  await writePref(KEY_MEMORY_AUTO_SAVE, value);
+}
+
+export async function setMemoryInProject(value: boolean): Promise<void> {
+  await writePref(KEY_MEMORY_IN_PROJECT, value);
+}
+
 export async function setAgentLaunchCommands(
   value: AgentLaunchCommands,
 ): Promise<void> {
@@ -1126,6 +1144,8 @@ export async function onPreferencesChange(
     [KEY_AGENT_NOTIFICATION_SOUND]: "agentNotificationSound",
     [KEY_APPROVAL_STRICTNESS]: "approvalStrictness",
     [KEY_MAX_ACTIVE_AGENTS]: "maxActiveAgents",
+    [KEY_MEMORY_AUTO_SAVE]: "memoryAutoSave",
+    [KEY_MEMORY_IN_PROJECT]: "memoryInProject",
     [KEY_AGENT_LAUNCH_COMMANDS]: "agentLaunchCommands",
     [KEY_DEFAULT_WORKSPACE_ENV]: "defaultWorkspaceEnv",
     [KEY_SHORTCUTS]: "shortcuts",

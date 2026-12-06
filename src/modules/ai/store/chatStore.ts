@@ -10,6 +10,7 @@ import {
   type ModelId,
   type ProviderId,
 } from "../config";
+import type { ContextSignals } from "@/modules/codeintel/lib/native";
 import { useTodosStore } from "./todoStore";
 import { getTask, isTaskActive, useTaskStore } from "./taskStore";
 import { native } from "../lib/native";
@@ -36,6 +37,8 @@ export type Live = {
   injectIntoActivePty: (text: string) => boolean;
   getWorkspaceRoot: () => string | null;
   getActiveFile: () => string | null;
+  /** Open files, selection and recent terminal output, for picking context. */
+  getContextSignals: () => ContextSignals;
   openPreview: (url: string) => boolean;
   spawnManagedAgent: (
     prompt: string,
@@ -64,7 +67,8 @@ export type AgentMeta = {
   lastInputTokens: number;
   lastCachedTokens: number;
   hitStepCap: boolean;
-  compactionNotice: { droppedCount: number; at: number } | null;
+  /** What was shortened to fit the model's context window. */
+  compactionNotice: string | null;
   /** How the last run ended, for the composer's run status; null before any run. */
   lastOutcome: "done" | "stopped" | null;
 };
@@ -104,7 +108,7 @@ type ApprovalResponder = (
 ) => void;
 
 /** The AI panel's view: the conversation, past tasks, or AI settings. */
-export type AiView = "chat" | "history" | "settings";
+export type AiView = "chat" | "history" | "memory" | "settings";
 
 type StoreState = {
   live: Live;
@@ -143,6 +147,7 @@ type StoreState = {
   setAiView: (view: AiView) => void;
   /** Opens the docked AI panel on Models & API Keys. */
   openAiSettings: () => void;
+  openMemory: () => void;
   openPanel: () => void;
   closePanel: () => void;
   togglePanel: () => void;
@@ -186,6 +191,7 @@ const NOOP_LIVE: Live = {
   injectIntoActivePty: () => false,
   getWorkspaceRoot: () => null,
   getActiveFile: () => null,
+  getContextSignals: () => ({ active: null, open: [], selection: null, terminal: null, cwd: null }),
   openPreview: () => false,
   spawnManagedAgent: () => null,
   readLeafBuffer: () => null,
@@ -336,6 +342,8 @@ export const useChatStore = create<StoreState>((set, get) => ({
   setAiView: (aiView) => set({ aiView }),
   openAiSettings: () =>
     set({ panelOpen: true, aiView: "settings", mini: { open: false } }),
+  openMemory: () =>
+    set({ panelOpen: true, aiView: "memory", mini: { open: false } }),
   openPanel: () => set({ panelOpen: true }),
   closePanel: () => set({ panelOpen: false }),
   togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),

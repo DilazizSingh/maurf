@@ -7,6 +7,7 @@ import {
   whenSessionReady,
   writeToSession,
 } from "@/modules/terminal";
+import type { EditorPaneHandle } from "@/modules/editor";
 import type { Tab } from "@/modules/tabs";
 import type { Live } from "../store/chatStore";
 import { redactSensitive } from "./redact";
@@ -41,6 +42,7 @@ type Params = {
     title: string,
   ) => { tabId: number; leafId: number };
   terminalRefs: RefObject<Map<number, TerminalPaneHandle>>;
+  editorRefs: RefObject<Map<number, EditorPaneHandle>>;
 };
 
 /**
@@ -53,7 +55,7 @@ type Params = {
  * arrive from terminal OSC on shell output and would otherwise churn constantly.
  */
 export function useAiLiveBridge(params: Params) {
-  const { setLive, terminalRefs } = params;
+  const { setLive, terminalRefs, editorRefs } = params;
   const ref = useRef(params);
   ref.current = params;
 
@@ -110,6 +112,27 @@ export function useAiLiveBridge(params: Params) {
         const { activeId, tabs } = ref.current;
         const t = tabs.find((x) => x.id === activeId);
         return t?.kind === "editor" ? t.path : null;
+      },
+      getContextSignals: () => {
+        const { activeId, tabs } = ref.current;
+        const files = tabs.filter((t) => t.kind === "editor" || t.kind === "markdown");
+        const active = files.find((t) => t.id === activeId)?.path ?? null;
+        const lines = active ? editorRefs.current.get(activeId)?.getSelectedLines() : null;
+        // The active terminal, else the last one; private ones are never read.
+        const terminal =
+          tabs.find((t) => t.id === activeId && t.kind === "terminal") ??
+          tabs.filter((t) => t.kind === "terminal" && !t.private).pop();
+        const buffer =
+          terminal?.kind === "terminal" && !terminal.private
+            ? terminalRefs.current.get(terminal.activeLeafId)?.getBuffer(300)
+            : null;
+        return {
+          active,
+          open: files.map((t) => t.path).slice(-20),
+          selection: active && lines ? { path: active, ...lines } : null,
+          terminal: buffer ? redactSensitive(buffer) : null,
+          cwd: findCwd(),
+        };
       },
       openPreview: (url: string) => {
         ref.current.openPreviewTab(url);
@@ -177,5 +200,5 @@ export function useAiLiveBridge(params: Params) {
         return true;
       },
     });
-  }, [setLive, terminalRefs]);
+  }, [setLive, terminalRefs, editorRefs]);
 }

@@ -1,6 +1,7 @@
-import { generateText, stepCountIs } from "ai";
-import { getModel, type ModelId } from "../config";
+import { generateText, stepCountIs, type ToolSet } from "ai";
+import { getModel, getModelContextLimit, type ModelId } from "../config";
 import { buildLanguageModel } from "../lib/agent";
+import { fitEveryStep } from "../lib/contextFit";
 import type { ProviderKeys } from "../lib/keyring";
 import type { ToolContext } from "../tools/context";
 import { buildFsTools } from "../tools/fs";
@@ -60,6 +61,12 @@ export async function runSubagent({
     prompt,
     tools: tools as Parameters<typeof generateText>[0]["tools"],
     stopWhen: stepCountIs(SUBAGENT_MAX_STEPS),
+    prepareStep: fitEveryStep({
+      window: getModelContextLimit(modelId),
+      provider: getModel(modelId as ModelId).provider,
+      system: def.systemPrompt,
+      tools: tools as ToolSet,
+    }),
     onStepFinish: (step) => {
       if (!onStep) return;
       const last = step.toolCalls?.[step.toolCalls.length - 1];

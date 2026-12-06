@@ -38,29 +38,92 @@ static ENV_ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
     .expect("env-assign pattern")
 });
 
+static PRIVATE_KEY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?s)(-----BEGIN [A-Z ]*PRIVATE KEY-----).*?(-----END [A-Z ]*PRIVATE KEY-----|\z)").expect("private-key pattern")
+});
+
+/// A quoted value given to a secret-looking name. Unlike `ENV_ASSIGN` it needs
+/// the quotes, so types and expressions (`apiKey: string`, `password = read()`) stay.
+static CODE_ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?i)(\b\w*(?:API[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE[_-]?KEY|CREDENTIALS?)\w*["']?\s*(?::\s*&?(?:'static )?\w+\s*)?[:=]>?\s*)(["'`])[^\s"'`$<>{}]{8,}["'`]"#,
+    )
+    .expect("code-assign pattern")
+});
+
+/// Prose and settings: `the password is x`, `token: x`, `API_KEY=x`.
+static STATED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?i)(pass(?:word|wd|phrase|code)?|pwd|secret|token|credentials?|(?:api|access|private|signing|encryption)[ _-]?key|\bpin)\w*["'`]?\s*(?:[:=]|\bis\b|\bare\b)\s*["'`]?([^\s"'`,;]{4,})"#,
+    )
+    .expect("stated pattern")
+});
+static URL_LOGIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w+://[^\s/:@]+:([^\s/@]+)@").expect("url-login pattern"));
+static LONG_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9_+=-]{32,}").expect("long-word pattern"));
+
+/// A reference to a secret (`$TOKEN`, `<token>`, `process.env.X`), not the secret.
+fn is_placeholder(value: &str) -> bool {
+    value.starts_with(['$', '<', '{', '%', '*']) || value.contains("env.") || value.contains("env[") || value.contains("...")
+}
+
+/// What kind of secret `text` seems to hold. Stricter than `redact`: it decides
+/// what may be kept on disk, where a false alarm only asks for other words.
+pub fn secret_kind(text: &str) -> Option<&'static str> {
+    if let Some((kind, _)) = PATTERNS.iter().find(|(_, re)| re.is_match(text)) {
+        return Some(kind);
+    }
+    if PRIVATE_KEY.is_match(text) {
+        return Some("private key");
+    }
+    if URL_LOGIN.captures_iter(text).any(|c| !is_placeholder(&c[1])) {
+        return Some("password in a URL");
+    }
+    let stated = STATED.captures_iter(text).any(|c| {
+        let value = &c[2];
+        // "the token is stored in ..." is fine; a value has digits or odd characters.
+        let odd = value.chars().any(|c| c.is_ascii_digit() || "!@#$%^&*+=~".contains(c));
+        let assigned = c[1].to_lowercase().starts_with("pass") && c[0].contains(['=', ':']) && value.len() >= 6;
+        !is_placeholder(value) && (odd || assigned)
+    });
+    if stated {
+        return Some("password or key");
+    }
+    let random = LONG_WORD.find_iter(text).any(|m| {
+        let w = m.as_str();
+        w.bytes().filter(u8::is_ascii_digit).count() >= 3
+            && w.bytes().any(|b| b.is_ascii_uppercase())
+            && w.bytes().any(|b| b.is_ascii_lowercase())
+    });
+    random.then_some("random token")
+}
+
+// Owned only when something matched, so clean output is never copied.
+fn replace<'t>(text: Cow<'t, str>, re: &Regex, with: &str) -> Cow<'t, str> {
+    match re.replace_all(&text, with) {
+        Cow::Owned(s) => Cow::Owned(s),
+        Cow::Borrowed(_) => text,
+    }
+}
+
+fn tokens(text: &str) -> Cow<'_, str> {
+    PATTERNS
+        .iter()
+        .fold(Cow::Borrowed(text), |out, (kind, re)| replace(out, re, &format!("<REDACTED:{kind}>")))
+}
+
 pub fn redact(text: &str) -> Cow<'_, str> {
-    // Owned only when something matched, so clean output is never copied.
-    fn owned(c: Cow<'_, str>) -> Option<String> {
-        match c {
-            Cow::Owned(s) => Some(s),
-            Cow::Borrowed(_) => None,
-        }
-    }
-    let mut out = Cow::Borrowed(text);
-    for (kind, re) in PATTERNS.iter() {
-        if let Some(s) = owned(re.replace_all(&out, format!("<REDACTED:{kind}>").as_str())) {
-            out = Cow::Owned(s);
-        }
-    }
-    if let Some(s) = owned(ENV_ASSIGN.replace_all(&out, "${1}=${2}<REDACTED>${2}")) {
-        out = Cow::Owned(s);
-    }
-    out
+    replace(tokens(text), &ENV_ASSIGN, "${1}=${2}<REDACTED>${2}")
+}
+
+/// `redact` for source code sent to a model: literal secrets go, code stays readable.
+pub fn redact_code(text: &str) -> Cow<'_, str> {
+    let out = replace(tokens(text), &PRIVATE_KEY, "${1}<REDACTED>${2}");
+    replace(out, &CODE_ASSIGN, "${1}${2}<REDACTED>${2}")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::redact;
+    use super::{redact, redact_code, secret_kind};
 
     #[test]
     fn masks_known_token_shapes_and_assignments() {
@@ -73,6 +136,57 @@ mod tests {
         assert!(out.contains("<REDACTED:github-token>"));
         assert!(out.contains("OPENAI_API_KEY=\"<REDACTED>\""));
         assert!(!out.contains("swordfish"));
+    }
+
+    #[test]
+    fn code_loses_literal_secrets_but_keeps_types_and_expressions() {
+        let code = "interface A { apiKey: string; token?: string }
+let password = read_password(path);
+const label = \"Enter your API key\";
+const TOKEN_LABEL = \"Paste the token\";
+if (token === \"\") {}
+url: `${base}?token=${token}`";
+        assert!(matches!(redact_code(code), std::borrow::Cow::Borrowed(_)), "{}", redact_code(code));
+        for secret in [
+            "const API_KEY = \"hunter2hunter2\";",
+            "const DB_PASSWORD: &str = \"hunter2hunter2\";",
+            "{ \"client_secret\": \"hunter2hunter2\" }",
+            "password='hunter2hunter2'",
+            "-----BEGIN RSA PRIVATE KEY-----
+hunter2hunter2
+-----END RSA PRIVATE KEY-----",
+            "key = \"ghp_abcdefghijklmnopqrstuvwxyz0123hunter2\"",
+        ] {
+            let out = redact_code(secret);
+            assert!(out.contains("<REDACTED") && !out.contains("hunter2"), "{out}");
+        }
+    }
+
+    #[test]
+    fn stored_text_is_scanned_for_stated_secrets() {
+        for secret in [
+            "The staging password is hunter2!",
+            "password: swordfish",
+            "DB_TOKEN=abc123",
+            "api key: 9f8e7d6c",
+            "postgres://admin:s3cret@db/app",
+            "Use Zm9vYmFyMTIzNDU2Nzg5MEFCQ0RFRkdISUpLTE1O for staging",
+            "deploy with ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+        ] {
+            assert!(secret_kind(secret).is_some(), "{secret}");
+        }
+        for fine in [
+            "The token is stored in the OS keyring.",
+            "API keys are read from process.env.OPENAI_KEY",
+            "Set password: $DB_PASSWORD in the shell",
+            "Passwords are hashed with argon2id",
+            "postgres://$USER:$PASS@db/app",
+            "Fixed in 27794d88aabbccddeeff00112233445566778899",
+            "Use useGhosttyTerminalSessionControllerFactory for panes",
+            "The secret scan is in redact.rs",
+        ] {
+            assert_eq!(secret_kind(fine), None, "{fine}");
+        }
     }
 
     #[test]

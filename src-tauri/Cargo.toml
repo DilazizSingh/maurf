@@ -88,6 +88,8 @@ tree-sitter-go = "0.25"
 # Persisted code index (compact binary) and content hashes for change detection.
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 sha2 = "0.10"
+# Token counts for the context budget (modules/ai_budget).
+bpe-openai = "0.3"
 
 [dev-dependencies]
 maurf-cli = { path = "crates/maurf-cli" }

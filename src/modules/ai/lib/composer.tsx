@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { toast } from "sonner";
 import {
   createContext,
   useContext,
@@ -11,7 +12,9 @@ import { expandSnippetTokens, type Snippet } from "../lib/snippets";
 import { tryRunSlashCommand, type SlashCommandMeta } from "./slashCommands";
 import { useChatStore } from "../store/chatStore";
 import { useSnippetsStore } from "../store/snippetsStore";
+import { codeIntel, type SymbolHit } from "@/modules/codeintel/lib/native";
 import { currentWorkspaceEnv } from "@/modules/workspace";
+import { checkReadable } from "./security";
 import { refreshSent, snapshot, track } from "./contextFreshness";
 
 export type FileAttachment = {
@@ -27,6 +30,9 @@ export type FileAttachment = {
   /** Attached by path: where the text came from, and its content hash then. */
   path?: string;
   hash?: string;
+  /** One symbol of the file at `path`: its id in the index and its lines. */
+  symbol?: string;
+  lines?: string;
 };
 
 type MessagePart =
@@ -35,7 +41,32 @@ type MessagePart =
 
 const MAX_TEXT_INLINE = 200_000;
 export const ACCEPTED_FILES =
-  "image/*,.txt,.md,.json,.yaml,.yml,.toml,.sh,.zsh,.bash,.py,.js,.jsx,.ts,.tsx,.rs,.go,.java,.c,.cpp,.h,.hpp,.html,.css,.csv,.log,.env,.config,.conf,.ini,Dockerfile,.dockerfile";
+  "image/*,.txt,.md,.json,.yaml,.yml,.toml,.sh,.zsh,.bash,.py,.js,.jsx,.ts,.tsx,.rs,.go,.java,.c,.cpp,.h,.hpp,.html,.css,.csv,.log,.config,.conf,.ini,Dockerfile,.dockerfile";
+
+function fileBlock(f: FileAttachment): string {
+  const base = f.path?.split("/").pop();
+  const name = f.symbol ? `${base}#${f.name}` : f.name;
+  const at = f.path ? ` path="${f.path}"` : "";
+  const lines = f.symbol ? ` lines="${f.lines}" symbol="${f.name}"` : "";
+  return `<file name="${name}"${at}${lines} mediaType="${f.mediaType}">\n${f.text ?? ""}\n</file>`;
+}
+
+const selectionBlock = (f: FileAttachment) =>
+  `<selection source="${f.source ?? "terminal"}">\n${f.text ?? ""}\n</selection>`;
+
+/** The prompt as it would be sent now, for previewing the code that goes with it. */
+export function draftPrompt(value: string, files: FileAttachment[]): string {
+  const blocks = files.flatMap((f) =>
+    f.kind === "text" ? [fileBlock(f)] : f.kind === "selection" ? [selectionBlock(f)] : [],
+  );
+  return [...blocks, value.trim()].join("\n\n").trim();
+}
+
+function refuseSecret(name: string) {
+  toast.error(`${name} was not attached`, {
+    description: "It looks like a file that holds secrets, and those are never sent to a model.",
+  });
+}
 
 type Voice = ReturnType<typeof useWhisperRecording>;
 
@@ -47,6 +78,7 @@ type ComposerCtx = {
   addFiles: (list: FileList | null) => Promise<void>;
   /** Attach a file by absolute path — used by the file explorer's "Attach to Agent". */
   attachFileByPath: (path: string) => Promise<void>;
+  attachSymbol: (root: string, symbol: SymbolHit) => Promise<void>;
   removeFile: (id: string) => void;
   pickedSnippets: Snippet[];
   addSnippet: (s: Snippet) => void;
@@ -160,6 +192,10 @@ export function AiComposerProvider({ children }: ProviderProps) {
     if (!list) return;
     const next: FileAttachment[] = [];
     for (const f of Array.from(list)) {
+      if (!f.type.startsWith("image/") && !checkReadable(f.name).ok) {
+        refuseSecret(f.name);
+        continue;
+      }
       const att = await readAttachment(f);
       if (att) next.push(att);
     }
@@ -184,8 +220,12 @@ export function AiComposerProvider({ children }: ProviderProps) {
     setPickedCommands((prev) => prev.filter((c) => c.name !== name));
 
   const attachFileByPath = async (path: string) => {
+    if (!checkReadable(path).ok) {
+      refuseSecret(path.split("/").pop() || path);
+      return;
+    }
     // What is on screen (an unsaved buffer) when there is one, hashed so a
-    // later change is flagged and re-sent. Files the AI may not read keep the
+    // later change is flagged and re-sent. Files outside the workspace keep the
     // plain read below, untracked.
     const snap = [...(await snapshot([path])).values()][0];
     if (snap?.hash && snap.text !== null) {
@@ -221,6 +261,7 @@ export function AiComposerProvider({ children }: ProviderProps) {
       }
       const name = path.split("/").pop() || path;
       const id = `path-${path}`;
+      const text = await codeIntel.redact(result.content);
       setFiles((prev) => {
         if (prev.some((f) => f.id === id)) return prev;
         const att: FileAttachment = {
@@ -228,7 +269,7 @@ export function AiComposerProvider({ children }: ProviderProps) {
           name,
           kind: "text",
           mediaType: "text/plain",
-          text: result.content,
+          text,
           size: result.size,
         };
         return [...prev, att];
@@ -237,6 +278,27 @@ export function AiComposerProvider({ children }: ProviderProps) {
       useChatStore.getState().focusInput();
     } catch (e) {
       console.error("attachFileByPath failed:", e);
+    }
+  };
+
+  const attachSymbol = async (root: string, symbol: SymbolHit) => {
+    try {
+      const code = await codeIntel.readSymbol(root, symbol.id);
+      const id = `symbol-${symbol.id}`;
+      const att: FileAttachment = {
+        id,
+        name: symbol.name,
+        kind: "text",
+        mediaType: "text/plain",
+        text: code.text,
+        size: code.text.length,
+        path: code.path,
+        symbol: symbol.id,
+        lines: `${code.start}-${code.end}`,
+      };
+      setFiles((prev) => (prev.some((f) => f.id === id) ? prev : [...prev, att]));
+    } catch (e) {
+      toast.error(`${symbol.name} could not be attached`, { description: String(e) });
     }
   };
 
@@ -274,13 +336,10 @@ export function AiComposerProvider({ children }: ProviderProps) {
       }
     }
 
+    const store = useChatStore.getState();
     const textFiles = files.filter((f) => f.kind === "text");
-    const selectionBlocks = files
-      .filter((f) => f.kind === "selection")
-      .map(
-        (f) =>
-          `<selection source="${f.source ?? "terminal"}">\n${f.text ?? ""}\n</selection>`,
-      );
+    const selections = files.filter((f) => f.kind === "selection");
+    const root = store.live.getWorkspaceRoot();
     const { body: bodyAfterTokens, blocks: snippetBlocks } = expandSnippetTokens(
       effectiveText,
       useSnippetsStore.getState().snippets,
@@ -301,7 +360,6 @@ export function AiComposerProvider({ children }: ProviderProps) {
       allSnippetBlocks.push(block);
     }
     if (!sessionId) return;
-    const store = useChatStore.getState();
     store.patchAgentMeta({ hitStepCap: false, compactionNotice: null });
     void (async () => {
       // Attachments go out as they are now; earlier ones that changed since
@@ -323,10 +381,18 @@ export function AiComposerProvider({ children }: ProviderProps) {
           hash: f.hash as string,
         })),
       );
-      const fresh = new Map(sentNow.map((f) => [f.id, f.text]));
-      const fileBlocks = textFiles.map(
-        (f) =>
-          `<file name="${f.name}" mediaType="${f.mediaType}">\n${fresh.get(f.id) ?? f.text ?? ""}\n</file>`,
+      const fresh = new Map(sentNow.map((f) => [f.id, f]));
+      const fileBlocks = await Promise.all(
+        textFiles.map(async (f) => {
+          if (!f.symbol || !root) return fileBlock(fresh.get(f.id) ?? f);
+          const now = await codeIntel.readSymbol(root, f.symbol).catch(() => null);
+          return fileBlock(now ? { ...f, text: now.text, lines: `${now.start}-${now.end}` } : f);
+        }),
+      );
+      const selectionBlocks = await Promise.all(
+        selections.map(async (f) =>
+          selectionBlock({ ...f, text: await codeIntel.redact(f.text ?? "") }),
+        ),
       );
       const composed = [
         commandMarker ?? "",
@@ -384,6 +450,7 @@ export function AiComposerProvider({ children }: ProviderProps) {
     files,
     addFiles,
     attachFileByPath,
+    attachSymbol,
     removeFile,
     pickedSnippets,
     addSnippet,
@@ -415,7 +482,7 @@ async function readAttachment(file: File): Promise<FileAttachment | null> {
     };
   }
   if (file.size > MAX_TEXT_INLINE) return null;
-  const text = await file.text();
+  const text = await codeIntel.redact(await file.text());
   return {
     id,
     name: file.name,

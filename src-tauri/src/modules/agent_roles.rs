@@ -50,6 +50,10 @@ pub const KNOWN_TOOLS: &[&str] = &[
     "get_callers",
     "project_architecture",
     "project_graph",
+    "memory_read",
+    "memory_add",
+    "memory_update",
+    "memory_delete",
 ];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

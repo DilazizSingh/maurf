@@ -19,6 +19,7 @@ use crate::modules::fs::file::ReadResult;
 use crate::modules::fs::watch::FsWatchState;
 use crate::modules::fs::{ai, blocking, to_canon};
 use crate::modules::line_diff;
+use crate::modules::shell::redact::redact_code;
 use crate::modules::workspace::{resolve_path, WorkspaceEnv, WorkspaceRegistry};
 
 pub const STATUS_EVENT: &str = "code-intel:status";
@@ -308,7 +309,8 @@ pub struct ContextSnapshot {
 }
 
 /// What each file holds right now (the unsaved buffer when there is one),
-/// hashed so the chat can tell when an attached file has changed.
+/// hashed so the chat can tell when an attached file has changed. Literal
+/// secrets are masked in the text.
 #[tauri::command]
 pub async fn ai_context_snapshot(
     app: tauri::AppHandle,
@@ -338,7 +340,7 @@ pub async fn ai_context_snapshot(
                     path,
                     hash: current.as_ref().map(|(t, _)| format!("{:016x}", content_hash(t.as_bytes()))),
                     buffer: current.as_ref().is_some_and(|(_, b)| *b),
-                    text: current.filter(|_| text).map(|(t, _)| t),
+                    text: current.filter(|_| text).map(|(t, _)| redact_code(&t).into_owned()),
                 }
             })
             .collect())

@@ -19,7 +19,7 @@ use crate::modules::agent_checkpoints::original_before;
 use crate::modules::fs::file::write_atomic;
 use crate::modules::fs::read_policy::readable;
 use crate::modules::line_diff::unified;
-use crate::modules::shell::redact::redact;
+use crate::modules::shell::redact::{redact, secret_kind};
 use crate::modules::workspace::{resolve_path, WorkspaceEnv};
 
 const DIR: &str = "agent-history";
@@ -220,7 +220,9 @@ fn save(data: &Path, mut e: Entry, resolve: &dyn Fn(&str) -> PathBuf) -> Result<
     e.events.drain(..skip);
     for v in &mut e.events {
         v.text = clean(&v.text, MAX_TEXT);
-        v.args = clean(&v.args, MAX_ARGS);
+        // What project memory refused to keep is not kept here either.
+        let refused = v.name.starts_with("memory_") && secret_kind(&v.args).is_some();
+        v.args = if refused { "<REDACTED>".into() } else { clean(&v.args, MAX_ARGS) };
         v.result = clean(&v.result, MAX_ARGS);
     }
     e.files = file_changes(data, &e, resolve);
@@ -357,6 +359,16 @@ mod tests {
 
     fn id(p: &str) -> PathBuf {
         PathBuf::from(p)
+    }
+
+    #[test]
+    fn a_secret_project_memory_refused_is_not_recorded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut e = entry("a", now_ms());
+        e.events[0].name = "memory_add".into();
+        e.events[0].args = r#"{"text":"The password is hunter2hunter2"}"#.into();
+        save(tmp.path(), e, &id).unwrap();
+        assert!(!fs::read_to_string(tmp.path().join(DIR).join("a.json")).unwrap().contains("hunter2"));
     }
 
     #[test]

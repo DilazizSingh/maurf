@@ -18,7 +18,7 @@ use crate::modules::fs::to_canon;
 
 const MAGIC: &[u8; 8] = b"MAURFIDX";
 /// Bump when this layout or the parser's facts change shape.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 /// Magic, version, payload length, payload sha256.
 const HEADER: usize = 8 + 4 + 8 + 32;
 

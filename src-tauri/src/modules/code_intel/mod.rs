@@ -3,16 +3,20 @@
 //! shared file watcher keeps it current (`live`), unsaved editor buffers are
 //! indexed in place of the disk copy, and it is saved between runs (`store`).
 //! On top of it sit the detected architecture (`arch`), the project graph
-//! (`graph`, `project`) and architecture summaries (`summary`).
+//! (`graph`, `project`), architecture summaries (`summary`) and the code picked
+//! for each prompt (`chunk`, `rank`, `context`).
 //! Nothing leaves the machine; files the AI read policy refuses are never indexed.
 
 pub mod arch;
+pub mod chunk;
+pub mod context;
 pub mod graph;
 pub mod index;
 pub mod live;
 pub mod parse;
 pub mod project;
 pub mod query;
+pub mod rank;
 mod store;
 pub mod summary;
 #[cfg(test)]
@@ -285,7 +289,7 @@ fn state(app: &tauri::AppHandle) -> tauri::State<'_, CodeIntelState> {
 }
 
 /// Canonical, authorized project root for a command.
-fn authorize_root(app: &tauri::AppHandle, root: &str, workspace: &WorkspaceEnv) -> Result<PathBuf, String> {
+pub(super) fn authorize_root(app: &tauri::AppHandle, root: &str, workspace: &WorkspaceEnv) -> Result<PathBuf, String> {
     let root = authorized(&app.state::<WorkspaceRegistry>(), &resolve_path(root, workspace))?;
     if !root.is_dir() {
         return Err("code index root must be a directory".into());

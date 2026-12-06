@@ -73,6 +73,8 @@ export type EditorPaneHandle = {
   openSearch: () => void;
   focus: () => void;
   getSelection: () => string | null;
+  /** First and last selected line (1-based). */
+  getSelectedLines: () => { from: number; to: number } | null;
   getPath: () => string;
   /** Re-read the file from disk. Skips (returns false) if the buffer is dirty,
    * unless `discard` drops the unsaved edits. */
@@ -549,6 +551,12 @@ export const EditorPane = memo(
           const { from, to } = view.state.selection.main;
           if (from === to) return null;
           return view.state.sliceDoc(from, to);
+        },
+        getSelectedLines: () => {
+          const state = cmRef.current?.view?.state;
+          if (!state || state.selection.main.empty) return null;
+          const { from, to } = state.selection.main;
+          return { from: state.doc.lineAt(from).number, to: state.doc.lineAt(to).number };
         },
         getPath: () => path,
         reload: (discard) => reloadRef.current(discard),

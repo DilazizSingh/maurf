@@ -17,12 +17,13 @@ function ResizablePanelGroup({
     <ResizablePrimitive.Group
       data-slot="resizable-panel-group"
       className={cn(
-        "flex h-full w-full aria-[orientation=vertical]:flex-col",
+        "flex h-full min-h-0 w-full min-w-0 aria-[orientation=vertical]:flex-col",
         className
       )}
       // clip, not the library's hidden: a hidden box can still be scrolled
       // (focus, scrollIntoView) when a collapsed panel's padding or a handle's
       // hit area pokes past its edge, which slid a pane's border out of view.
+      // Unlike hidden, clip lets long content widen the group: hence min-w-0.
       style={{ overflow: "clip", ...style }}
       resizeTargetMinimumSize={resizeTargetMinimumSize}
       {...props}

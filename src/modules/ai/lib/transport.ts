@@ -1,6 +1,6 @@
 import type { UIMessage } from "@ai-sdk/react";
 import type { CustomEndpoint } from "../config";
-import { runAgentStream, type AgentUsageDelta } from "./agent";
+import { runAgentStream, type AgentUsageDelta, type RunAgentOptions } from "./agent";
 import type { ProviderKeys, CustomEndpointKeys } from "./keyring";
 import { formatAiError } from "./errors";
 import { currentWorkspaceEnv } from "@/modules/workspace";
@@ -53,7 +53,9 @@ type Deps = {
   getCustomEndpointKeys?: () => CustomEndpointKeys;
   onStep?: (step: string | null) => void;
   onUsage?: (delta: AgentUsageDelta) => void;
-  onCompact?: (info: { droppedCount: number }) => void;
+  onFit?: RunAgentOptions["onFit"];
+  /** Code and memory picked for the prompt being answered. */
+  getContext?: (messages: UIMessage[]) => Promise<string | null>;
   onFinishMeta?: (info: { hitStepCap: boolean; finishReason: string }) => void;
   getMode?: () => AgentMode;
   getAllowedTools?: () => readonly string[] | null;
@@ -74,10 +76,13 @@ export function createContextAwareTransport(deps: Deps) {
   const run = async (options: SendOptions) => {
     await deps.onRequestStart?.(options.messages, options.abortSignal);
     const live = deps.getLive();
-    const projectMemory = await readMaurfMd(live.workspaceRoot);
-    const envBlock = formatEnvBlock(live);
-    const messagesForRun = envBlock
-      ? injectEnvIntoLastUser(options.messages, envBlock)
+    const [projectMemory, context] = await Promise.all([
+      readMaurfMd(live.workspaceRoot),
+      deps.getContext?.(options.messages),
+    ]);
+    const blocks = [formatEnvBlock(live), context].filter(Boolean).join("\n\n");
+    const messagesForRun = blocks
+      ? injectIntoLastUser(options.messages, blocks)
       : options.messages;
     const result = await runAgentStream({
       keys: deps.getKeys(),
@@ -87,7 +92,7 @@ export function createContextAwareTransport(deps: Deps) {
       toolContext: deps.toolContext,
       onStep: deps.onStep,
       onUsage: deps.onUsage,
-      onCompact: deps.onCompact,
+      onFit: deps.onFit,
       onFinishMeta: deps.onFinishMeta,
       lmstudioBaseURL: deps.getLmstudioBaseURL?.(),
       lmstudioModelId: deps.getLmstudioModelId?.(),
@@ -122,9 +127,10 @@ export function createContextAwareTransport(deps: Deps) {
   };
 }
 
-function injectEnvIntoLastUser(
+/** Adds `block` to the request only; the saved message stays as typed. */
+function injectIntoLastUser(
   messages: UIMessage[],
-  envBlock: string,
+  block: string,
 ): UIMessage[] {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
@@ -139,10 +145,10 @@ function injectEnvIntoLastUser(
     }
     const nextParts =
       textIdx === -1
-        ? [{ type: "text", text: envBlock }, ...parts]
+        ? [{ type: "text", text: block }, ...parts]
         : parts.map((p, idx) =>
             idx === textIdx
-              ? { ...p, text: `${envBlock}\n\n${p.text ?? ""}` }
+              ? { ...p, text: `${block}\n\n${p.text ?? ""}` }
               : p,
           );
     const out = messages.slice();

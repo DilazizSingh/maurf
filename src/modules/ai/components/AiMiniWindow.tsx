@@ -32,12 +32,13 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { PresenceState } from "@/lib/usePresence";
 import { useEffect, useMemo } from "react";
-import { estimateCost, getModel, getModelContextLimit, type ModelId } from "../config";
+import { contextLimitFor, estimateCost, getModel, type ModelId } from "../config";
 import type { ResizeDir } from "../lib/miniWindowGeometry";
 import type { SessionMeta } from "../lib/sessions";
 import { useMiniWindowGeometry } from "../lib/useMiniWindowGeometry";
 import { useAgentsStore } from "../store/agentsStore";
 import { useChatStore } from "../store/chatStore";
+import { contextOf, useContextStore } from "../store/contextStore";
 import { CHAT_VIEW_THROTTLE_MS, getOrCreateChat } from "../store/chatRuntime";
 import { estimateTokens } from "./contextEstimate";
 import { usePreferencesStore } from "@/modules/settings/preferences";
@@ -360,21 +361,22 @@ function formatTokens(n: number): string {
 }
 
 export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
+  const activeId = useChatStore((s) => s.activeSessionId);
   const modelId = useChatStore((s) => s.selectedModelId);
   const tokens = useChatStore((s) => s.agentMeta.tokens);
   const lastInput = useChatStore((s) => s.agentMeta.lastInputTokens);
   const lastCached = useChatStore((s) => s.agentMeta.lastCachedTokens);
-  // Only shown until the provider reports real usage; skip the walk after that.
+  const usage = useContextStore((s) => contextOf(s, activeId ?? "").usage);
+  // Only shown until a request was counted; skip the walk after that.
   const estimated = useMemo(
-    () => (lastInput > 0 ? 0 : estimateTokens(messages)),
-    [messages, lastInput],
+    () => (lastInput > 0 || usage ? 0 : estimateTokens(messages)),
+    [messages, lastInput, usage],
   );
-  const used = lastInput > 0 ? lastInput : estimated;
+  const used = lastInput || usage?.total || estimated;
   const reported = tokens.inputTokens + tokens.outputTokens;
-  const openaiCompatibleContextLimit = usePreferencesStore(
-    (s) => s.openaiCompatibleContextLimit,
-  );
-  const max = getModelContextLimit(modelId, openaiCompatibleContextLimit);
+  const max = usePreferencesStore((s) => contextLimitFor(modelId, s));
+  // The last request went to a model with a larger window than the one picked now.
+  const tooBig = used > max * 0.8;
   const modelLabel = useMemo(() => {
     try {
       return getModel(modelId as ModelId).label;
@@ -390,7 +392,9 @@ export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
 
   return (
     <Context usedTokens={used} maxTokens={max}>
-      <ContextTrigger className="h-6 gap-1 px-0 text-[10.5px]" />
+      <ContextTrigger
+        className={cn("h-6 gap-1 px-0 text-[10.5px]", tooBig && "text-warning [&_span]:text-warning")}
+      />
       <ContextContent className="w-64 text-[11px]">
         <ContextContentHeader />
         <ContextContentBody>
@@ -404,6 +408,25 @@ export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
               {formatTokens(used)}
             </span>
           </div>
+          {usage && (
+            <div className="mt-1 mb-1.5 border-l border-border pl-2">
+              {(
+                [
+                  ["Instructions", usage.system],
+                  ["Tools", usage.tools],
+                  ["Conversation", usage.conversation],
+                  ["Tool results", usage.results],
+                  ["Code and memory", usage.code],
+                  ["Kept free for the reply", usage.reply],
+                ] as const
+              ).map(([label, n]) => (
+                <div key={label} className="flex items-center justify-between text-muted-foreground">
+                  <span>{label}</span>
+                  <span className="font-mono">{formatTokens(n)}</span>
+                </div>
+              ))}
+            </div>
+          )}
           {lastCached > 0 && (
             <div className="flex items-center justify-between text-muted-foreground">
               <span>Of which cached</span>
@@ -451,7 +474,9 @@ export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
         </ContextContentBody>
         <ContextContentFooter>
           <span className="text-[10px] italic text-muted-foreground">
-            {lastInput > 0
+            {tooBig
+              ? "Close to this model's limit: older messages are summarized to fit. The saved chat keeps everything."
+              : lastInput > 0
               ? "Last request reflects current context size; session totals are cumulative."
               : "Token count is approximate (chars / 4)."}
           </span>

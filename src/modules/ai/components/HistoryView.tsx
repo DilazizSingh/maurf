@@ -382,7 +382,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+export function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
@@ -398,7 +398,7 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   );
 }
 
-function SmallButton({
+export function SmallButton({
   onClick,
   destructive,
   children,

@@ -8,6 +8,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use tree_sitter::{Node, Parser};
 
+use super::chunk::{self, Chunk, Posting};
+
 pub const NONE: u32 = u32::MAX;
 const MAX_DEPTH: usize = 256;
 const MAX_REFS: usize = 40_000;
@@ -89,6 +91,11 @@ impl Kind {
             Kind::Struct | Kind::Enum | Kind::Union | Kind::Trait | Kind::Interface | Kind::Class | Kind::Type
         )
     }
+
+    /// Items that stand on their own as context; fields, variants and modules do not.
+    pub fn is_chunk(self) -> bool {
+        !matches!(self, Kind::Field | Kind::Variant | Kind::Module)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -98,6 +105,10 @@ pub struct Def {
     pub line: u32,
     pub col: u32,
     pub end_line: u32,
+    /// First row of the whole item: its doc comments, attributes and `export` included.
+    pub start: u32,
+    /// Last row of the signature (where the body opens).
+    pub sig: u32,
     /// Owning type (impl/class/interface/receiver), or NONE.
     pub container: u32,
     pub exported: bool,
@@ -176,11 +187,25 @@ pub struct Facts {
     pub default_export: u32,
     /// Local `export { original as alias }` pairs (alias, original).
     pub aliases: Vec<(u32, u32)>,
+    /// The file cut at item boundaries, and its words per chunk (`chunk`).
+    pub chunks: Vec<Chunk>,
+    pub postings: Vec<Posting>,
 }
 
 impl Default for Facts {
     fn default() -> Self {
-        Facts { names: Vec::new(), sorted: Vec::new(), defs: Vec::new(), refs: Vec::new(), imports: Vec::new(), rels: Vec::new(), default_export: NONE, aliases: Vec::new() }
+        Facts {
+            names: Vec::new(),
+            sorted: Vec::new(),
+            defs: Vec::new(),
+            refs: Vec::new(),
+            imports: Vec::new(),
+            rels: Vec::new(),
+            default_export: NONE,
+            aliases: Vec::new(),
+            chunks: Vec::new(),
+            postings: Vec::new(),
+        }
     }
 }
 
@@ -234,7 +259,9 @@ pub fn extract(parser: &mut Parser, lang: Lang, src: &str) -> Option<Facts> {
         test_mods: 0,
     };
     cx.children(tree.root_node(), Scope::TOP, 0);
-    Some(cx.finish())
+    let mut facts = cx.finish();
+    chunk::index_text(&mut facts, src);
+    Some(facts)
 }
 
 #[derive(Clone, Copy)]
@@ -312,17 +339,59 @@ impl<'a> Cx<'a> {
         }
         let name = self.intern(name);
         let (line, col) = pos(name_node);
+        let (start, sig) = if kind.is_chunk() { self.extent(whole, line) } else { (line, line) };
         self.f.defs.push(Def {
             name,
             kind,
             line,
             col,
             end_line: whole.end_position().row as u32,
+            start,
+            sig,
             container: s.ty,
             exported,
             test: self.test_mods > 0 || (kind == Kind::Function && self.test_attribute(whole)),
         });
         (self.f.defs.len() - 1) as u32
+    }
+
+    /// `Def::start` and `Def::sig` of the item `whole`, named on row `line`.
+    fn extent(&self, whole: Node, line: u32) -> (u32, u32) {
+        let mut outer = whole;
+        while let Some(p) = outer.parent() {
+            let wraps = match p.kind() {
+                "export_statement" | "decorated_definition" => true,
+                "lexical_declaration" | "variable_declaration" | "type_declaration" | "const_declaration"
+                | "var_declaration" | "expression_statement" => p.named_child_count() == 1,
+                _ => false,
+            };
+            if !wraps {
+                break;
+            }
+            outer = p;
+        }
+        let mut start = outer.start_position().row;
+        let mut above = outer.prev_sibling();
+        while let Some(n) = above {
+            let attached = n.kind().contains("comment") || matches!(n.kind(), "attribute_item" | "decorator");
+            if !attached || n.end_position().row + 1 < start {
+                break;
+            }
+            start = n.start_position().row;
+            above = n.prev_sibling();
+        }
+        let value = whole.child_by_field_name("value");
+        let body = whole
+            .child_by_field_name("body")
+            .or_else(|| value?.child_by_field_name("body"))
+            // `memo(function X() { })`, `useCallback(() => { })`.
+            .or_else(|| value?.child_by_field_name("arguments")?.named_child(0)?.child_by_field_name("body"));
+        let sig = body.map_or(line, |b| {
+            let row = b.start_position().row as u32;
+            // A Python body starts on its own line; a brace opens on the signature's last one.
+            if self.lang == Lang::Python { row.saturating_sub(1) } else { row }
+        });
+        (start as u32, sig.max(line))
     }
 
     /// `#[test]`, `#[tokio::test(..)]`, `#[rstest]` or `#[cfg(test)]` right above a Rust item.

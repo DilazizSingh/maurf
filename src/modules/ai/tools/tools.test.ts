@@ -64,6 +64,7 @@ describe("specialist roles", () => {
       "run_tests", "run_app", "todo_write", "get_terminal_output", "suggest_command",
       "open_preview", "run_subagent", "find_definition", "find_references", "get_callers",
       "project_architecture", "project_graph",
+      "memory_read", "memory_add", "memory_update", "memory_delete",
     ];
     const names = Object.keys(buildTools(ctx("/w"), "agent"));
     for (const n of known) expect(names).toContain(n);

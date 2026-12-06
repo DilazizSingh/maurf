@@ -1686,6 +1686,7 @@ export default function App() {
     newAgentTab,
     openFileAt: openContentHit,
     terminalRefs,
+    editorRefs,
   });
 
   const shell = (

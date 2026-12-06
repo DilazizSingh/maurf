@@ -103,7 +103,7 @@ export async function refreshSent(
         ? `${snap.text.slice(0, MAX_REFRESH_CHARS)}\n…(truncated)`
         : snap.text;
     blocks.push(
-      `<file name="${f.name}" refreshed="changed since it was attached${snap.buffer ? "; unsaved editor buffer" : ""}">\n${text}\n</file>`,
+      `<file name="${f.name}" path="${f.path}" refreshed="changed since it was attached${snap.buffer ? "; unsaved editor buffer" : ""}">\n${text}\n</file>`,
     );
     return { ...f, hash: snap.hash };
   });

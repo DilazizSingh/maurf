@@ -8,6 +8,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   ArrowRight01Icon,
+  BrainIcon,
   Cancel01Icon,
   CheckListIcon,
   Edit02Icon,
@@ -85,6 +86,10 @@ const TOOL_META: Record<string, { label: string; icon: typeof File01Icon }> = {
   get_callers: { label: "Callers", icon: FlowConnectionIcon },
   project_architecture: { label: "Architecture", icon: FlowConnectionIcon },
   project_graph: { label: "Project graph", icon: FlowConnectionIcon },
+  memory_read: { label: "Project memory", icon: BrainIcon },
+  memory_add: { label: "Remember", icon: BrainIcon },
+  memory_update: { label: "Update memory", icon: BrainIcon },
+  memory_delete: { label: "Forget", icon: BrainIcon },
   suggest_command: { label: "Suggest", icon: SparklesIcon },
   open_preview: { label: "Preview", icon: EyeIcon },
   run_subagent: { label: "Subagent", icon: RobotIcon },
@@ -145,6 +150,12 @@ function deriveSummary(toolName: string, input: unknown): string | null {
       return str("symbol");
     case "project_graph":
       return [str("op"), str("node"), str("to")].filter(Boolean).join(" ");
+    case "memory_read":
+      return str("query");
+    case "memory_add":
+    case "memory_update":
+    case "memory_delete":
+      return str("title") ?? str("id");
     case "suggest_command":
       return str("intent") ?? str("description");
     case "open_preview":

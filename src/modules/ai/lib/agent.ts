@@ -8,8 +8,8 @@ import {
 } from "ai";
 import {
   DEFAULT_MODEL_ID,
+  contextLimitFor,
   endpointIdFromCompatModel,
-  getModelContextLimit,
   isCompatModelId,
   LMSTUDIO_DEFAULT_BASE_URL,
   NVIDIA_BASE_URL,
@@ -26,7 +26,7 @@ import {
 } from "../config";
 import type { AgentMode } from "../store/planStore";
 import { buildTools, type ToolContext } from "../tools/tools";
-import { compactModelMessagesDetailed } from "./compact";
+import { type ContextFit, fitEveryStep } from "./contextFit";
 import { withFriendlyHttpErrors } from "./errors";
 import type { ProviderKeys, CustomEndpointKeys } from "./keyring";
 import { prepareAgentPrompt } from "./prompt";
@@ -49,6 +49,10 @@ const TOOL_LABELS: Record<string, (input: Record<string, unknown>) => string> =
     project_architecture: () => `Reading the project's architecture`,
     project_graph: (i) =>
       `Exploring ${ellipsize(String(i.node ?? "the project graph"), 40)}`,
+    memory_read: () => `Reading project memory`,
+    memory_add: () => `Saving to project memory`,
+    memory_update: () => `Updating project memory`,
+    memory_delete: () => `Cleaning up project memory`,
     edit: (i) => `Editing ${shortPath(i.path)}`,
     multi_edit: (i) => `Editing ${shortPath(i.path)}`,
     write_file: (i) => `Writing ${shortPath(i.path)}`,
@@ -348,7 +352,7 @@ export function buildConfiguredLanguageModel(
 const MODE_PROMPTS: Record<AgentMode, string | null> = {
   agent: null,
   ask: `## ASK MODE — ACTIVE (read-only)
-Answer the user's questions about their code and environment. You can only read: read_file, list_directory, grep, glob, find_definition, find_references, get_callers, project_architecture, project_graph, terminal output. You cannot edit files or run commands in this mode; those tools are not available. If the user wants a change made, explain what you would change and tell them to switch to Agent mode.`,
+Answer the user's questions about their code and environment. You can only read: read_file, list_directory, grep, glob, find_definition, find_references, get_callers, project_architecture, project_graph, memory_read, terminal output. You cannot edit files or run commands in this mode; those tools are not available. If the user wants a change made, explain what you would change and tell them to switch to Agent mode.`,
   plan: `## PLAN MODE — ACTIVE (read-only)
 Explore the codebase with read-only tools, then reply with a plan for the user to review. You cannot edit files or run commands in this mode; those tools are not available. Do not write code changes as if they were applied.
 Format the plan in markdown:
@@ -398,7 +402,8 @@ export type RunAgentOptions = {
   toolContext: ToolContext;
   onStep?: (step: string | null) => void;
   onUsage?: (delta: AgentUsageDelta) => void;
-  onCompact?: (info: { droppedCount: number }) => void;
+  /** Before each step: where the window goes and what was shortened. */
+  onFit?: (fit: ContextFit) => void;
   onFinishMeta?: (info: { hitStepCap: boolean; finishReason: string }) => void;
   lmstudioBaseURL?: string;
   lmstudioModelId?: string;
@@ -455,26 +460,14 @@ export async function runAgentStream(opts: RunAgentOptions) {
     reasoning: keepsReasoning ? "none" : "before-last-message",
     emptyMessages: "remove",
   });
-  const compatCtxOverride = isCompatModelId(modelId)
-    ? endpoints.find((e) => e.id === endpointIdFromCompatModel(modelId))
-        ?.contextLimit
-    : opts.openaiCompatibleContextLimit;
-  const compact = compactModelMessagesDetailed(
-    prunedHistory,
-    getModelContextLimit(modelId, compatCtxOverride),
-  );
-  const compactedHistory = compact.messages;
-  if (compact.compacted) {
-    opts.onCompact?.({ droppedCount: compact.droppedCount });
-  }
-
   const mode = opts.mode ?? "agent";
   const prompt = prepareAgentPrompt(
     stableSystem,
     MODE_PROMPTS[mode],
-    compactedHistory,
+    prunedHistory,
     provider,
   );
+  const tools = buildTools(opts.toolContext, mode, opts.allowedTools);
 
   let stepsSeen = 0;
   return streamText({
@@ -482,7 +475,14 @@ export async function runAgentStream(opts: RunAgentOptions) {
     system: prompt.system,
     messages: prompt.messages,
     allowSystemInMessages: false,
-    tools: buildTools(opts.toolContext, mode, opts.allowedTools),
+    tools,
+    prepareStep: fitEveryStep({
+      window: contextLimitFor(modelId, opts),
+      provider,
+      system: prompt.system.map((m) => m.content).join("\n\n"),
+      tools,
+      onFit: opts.onFit,
+    }),
     stopWhen: stepCountIs(MAX_AGENT_STEPS),
     abortSignal: opts.abortSignal,
     onStepFinish: (step) => {

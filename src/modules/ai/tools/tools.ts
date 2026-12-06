@@ -4,6 +4,7 @@ import { buildManagedAgentTools } from "./agent";
 import { buildCodeTools } from "./code";
 import { buildEditTools } from "./edit";
 import { buildFsTools } from "./fs";
+import { buildMemoryTools } from "./memory";
 import { buildSearchTools } from "./search";
 import { buildShellTools } from "./shell";
 import { buildSubagentTools } from "./subagent";
@@ -49,6 +50,7 @@ export function buildTools(
     ...buildSubagentTools(ctx),
     ...buildTerminalTools(ctx),
     ...buildTodoTools(ctx),
+    ...buildMemoryTools(),
     ...buildManagedAgentTools(ctx),
     ...(ctx.extraTools?.() ?? {}),
   } as ToolSet;
@@ -77,6 +79,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "get_callers",
   "project_architecture",
   "project_graph",
+  "memory_read",
   "get_terminal_output",
   "suggest_command", // renders a card; only the user's click inserts it, unexecuted
   "bash_logs",

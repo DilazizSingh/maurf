@@ -87,6 +87,66 @@ export type ContextSnapshot = {
   buffer: boolean;
 };
 
+/** One piece of code (or a saved memory entry) sent with a prompt (`code_intel/context.rs`). */
+export type ContextItem = {
+  id: string;
+  path: string;
+  rel: string;
+  symbol: string | null;
+  /** 1-based lines. */
+  start: number;
+  end: number;
+  tokens: number;
+  form: "full" | "partial" | "signatures";
+  origin: "attached" | "mention" | "pin" | "auto" | "type" | "memory";
+  why: string;
+};
+
+export type ContextTrace = {
+  id: string;
+  score: number;
+  reasons: { source: string; value: number; note: string }[];
+  outcome: string;
+};
+
+export type BuiltContext = {
+  /** The project index is still being built. */
+  building: boolean;
+  text: string | null;
+  items: ContextItem[];
+  ranking: ContextTrace[];
+  tokens: number;
+  budget: number;
+  ms: number;
+};
+
+/** What is on screen, used to rank code for a prompt. */
+export type ContextSignals = {
+  active: string | null;
+  open: string[];
+  selection: { path: string; from: number; to: number } | null;
+  terminal: string | null;
+  cwd: string | null;
+};
+
+export type ContextAsk = ContextSignals & {
+  prompt: string;
+  /** Earlier prompts, newest first. */
+  earlier: string[];
+  pinned: string[];
+  removed: string[];
+  previous: string[];
+  window: number;
+  provider: string;
+  used: number;
+  preview: boolean;
+  shareMemory: boolean;
+  /** Project memory only, without code. */
+  memoryOnly: boolean;
+};
+
+export type SymbolHit = { id: string; name: string; kind: string; rel: string; line: number };
+
 export type CodeLocation = { path: string; line: number; col?: number };
 
 type ArchLayer = "ui" | "core" | "data" | "network" | "tests" | "tooling";
@@ -271,6 +331,19 @@ export const codeIntel = {
       text,
       workspace: currentWorkspaceEnv(),
     }),
+  /** Ranks and picks the code to send with a prompt. */
+  buildContext: (root: string, ask: ContextAsk) =>
+    invoke<BuiltContext>("ai_context_build", { root, ask, workspace: currentWorkspaceEnv() }),
+  searchSymbols: (root: string, query: string, limit: number) =>
+    invoke<SymbolHit[]>("ai_symbol_search", { root, query, limit, workspace: currentWorkspaceEnv() }),
+  readSymbol: (root: string, id: string) =>
+    invoke<{ path: string; text: string; start: number; end: number }>("ai_symbol_read", {
+      root,
+      id,
+      workspace: currentWorkspaceEnv(),
+    }),
+  /** `text` with literal secrets masked. */
+  redact: (text: string) => invoke<string>("ai_redact", { text }),
   query: (params: {
     root: string;
     mode: CodeQueryMode;

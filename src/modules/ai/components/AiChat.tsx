@@ -48,7 +48,9 @@ import type {
   UIMessagePart,
 } from "ai";
 import { memo, useCallback, useMemo } from "react";
+import { isMemorySuggestion } from "../lib/memory";
 import { AiToolApproval } from "./AiToolApproval";
+import { MemoryCard } from "./MemoryCard";
 import {
   ACTION_FRAME,
   PromptActions,
@@ -272,7 +274,7 @@ export function AiChatView({
         ))}
         {compactionNotice && (
           <CompactionNotice
-            droppedCount={compactionNotice.droppedCount}
+            text={compactionNotice}
             onDismiss={() => patchAgentMeta({ compactionNotice: null })}
           />
         )}
@@ -322,18 +324,17 @@ export function AiChatView({
 }
 
 const CompactionNotice = memo(function CompactionNotice({
-  droppedCount,
+  text,
   onDismiss,
 }: {
-  droppedCount: number;
+  text: string;
   onDismiss: () => void;
 }) {
   return (
     <div className="flex items-center gap-2 rounded-md border border-border/40 bg-muted/30 px-2.5 py-1.5 text-[11px] text-muted-foreground">
       <span className="size-1.5 shrink-0 rounded-full bg-amber-500/80" />
-      <span className="flex-1 truncate">
-        Context compacted — {droppedCount} older tool result
-        {droppedCount === 1 ? "" : "s"} elided to save tokens.
+      <span className="min-w-0 flex-1" title="The saved chat keeps everything; only what is sent to the model is shorter.">
+        Shortened to fit the model's context: {text}.
       </span>
       <button
         type="button"
@@ -785,6 +786,10 @@ const RenderedTool = memo(function RenderedTool({
         onRespond={(approved) => onApproval(part.approval.id, approved)}
       />
     );
+  }
+
+  if (part.state === "output-available" && isMemorySuggestion(toolName, part.output)) {
+    return <MemoryCard toolCallId={part.toolCallId} suggestion={part.output} />;
   }
 
   return (

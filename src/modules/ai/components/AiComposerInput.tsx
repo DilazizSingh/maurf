@@ -3,6 +3,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { usePresence } from "@/lib/usePresence";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { codeIntel, type SymbolHit } from "@/modules/codeintel/lib/native";
 import { useModelGroups } from "../hooks/useModelOptions";
 import { useWorkspaceFiles } from "../hooks/useWorkspaceFiles";
 import { useComposer } from "../lib/composer";
@@ -72,6 +73,7 @@ export function AiComposerInput() {
   const workspaceFiles = useWorkspaceFiles(workspaceRoot, fileTrigger !== null);
 
   const [fileQuery, setFileQuery] = useState("");
+  const [symbols, setSymbols] = useState<SymbolHit[]>([]);
   useEffect(() => {
     if (!fileTrigger) {
       setFileQuery("");
@@ -81,6 +83,23 @@ export function AiComposerInput() {
     const t = window.setTimeout(() => setFileQuery(q), 50);
     return () => window.clearTimeout(t);
   }, [fileTrigger]);
+
+  useEffect(() => {
+    if (!workspaceRoot || !fileQuery) {
+      setSymbols([]);
+      return;
+    }
+    let live = true;
+    codeIntel
+      .searchSymbols(workspaceRoot, fileQuery, 12)
+      .catch(() => [])
+      .then((found) => {
+        if (live) setSymbols(found);
+      });
+    return () => {
+      live = false;
+    };
+  }, [workspaceRoot, fileQuery]);
 
   useEffect(() => {
     autoresize(c.textareaRef.current);
@@ -126,15 +145,17 @@ export function AiComposerInput() {
     if (!fileTrigger) return [];
     const q = fileQuery.toLowerCase();
     if (!q) return workspaceFiles.files.slice(0, FILE_PICKER_CAP);
+    // Leaves room for the symbols listed below the files.
+    const cap = symbols.length > 0 ? 8 : FILE_PICKER_CAP;
     const out: string[] = [];
     for (const f of workspaceFiles.files) {
       if (f.toLowerCase().includes(q)) {
         out.push(f);
-        if (out.length >= FILE_PICKER_CAP) break;
+        if (out.length >= cap) break;
       }
     }
     return out;
-  }, [fileTrigger, fileQuery, workspaceFiles.files]);
+  }, [fileTrigger, fileQuery, workspaceFiles.files, symbols.length]);
 
   const fileTriggerOpen = fileTrigger !== null;
   const snippetTriggerOpen = trigger !== null;
@@ -170,17 +191,21 @@ export function AiComposerInput() {
     });
   };
 
-  const onPickFile = async (filePath: string) => {
+  const onPickMention = async (index: number) => {
     if (!fileTrigger || !workspaceRoot) return;
+    const filePath = filteredFiles[index];
+    const symbol = symbols[index - filteredFiles.length];
+    if (!filePath && !symbol) return;
     const before = c.value.slice(0, fileTrigger.start);
     const after = c.value.slice(fileTrigger.end);
     c.setValue(`${before}${after}`);
     setFileTrigger(null);
     setActiveIndex(0);
-    const fullPath = workspaceRoot.endsWith("/")
-      ? `${workspaceRoot}${filePath}`
-      : `${workspaceRoot}/${filePath}`;
-    await c.attachFileByPath(fullPath);
+    if (filePath) {
+      await c.attachFileByPath(`${workspaceRoot.replace(/\/$/, "")}/${filePath}`);
+    } else {
+      await c.attachSymbol(workspaceRoot, symbol);
+    }
     requestAnimationFrame(() => {
       const el = c.textareaRef.current;
       if (!el) return;
@@ -191,8 +216,7 @@ export function AiComposerInput() {
 
   const pickActive = () => {
     if (fileTrigger) {
-      const file = filteredFiles[activeIndex];
-      if (file) void onPickFile(file);
+      void onPickMention(activeIndex);
       return;
     }
     const it = filteredItems[activeIndex];
@@ -222,11 +246,13 @@ export function AiComposerInput() {
               onSelect={updateTrigger}
               onKeyDown={(e) => {
                 if (pickerOpen) {
-                  const items = fileTrigger ? filteredFiles : filteredItems;
+                  const count = fileTrigger
+                    ? filteredFiles.length + symbols.length
+                    : filteredItems.length;
                   if (e.key === "ArrowDown") {
                     e.preventDefault();
                     setActiveIndex((i) =>
-                      Math.min(i + 1, Math.max(0, items.length - 1)),
+                      Math.min(i + 1, Math.max(0, count - 1)),
                     );
                     return;
                   }
@@ -236,7 +262,7 @@ export function AiComposerInput() {
                     return;
                   }
                   if (e.key === "Tab" || e.key === "Enter") {
-                    if (items.length > 0) {
+                    if (count > 0) {
                       e.preventDefault();
                       pickActive();
                       return;
@@ -278,7 +304,7 @@ export function AiComposerInput() {
               placeholder={
                 noModel
                   ? "Add an API key in Settings to start prompting."
-                  : "Ask Maurf anything   -   # for snippets and commands, @ for files"
+                  : "Ask Maurf anything   -   # for snippets and commands, @ for files and symbols"
               }
               disabled={noModel}
               rows={1}
@@ -293,11 +319,12 @@ export function AiComposerInput() {
         {fileTrigger ? (
           <FilePickerContent
             files={filteredFiles}
+            symbols={symbols}
             activeIndex={activeIndex}
             indexing={workspaceFiles.indexing}
             truncated={workspaceFiles.truncated}
             hasWorkspace={workspaceRoot !== null}
-            onPick={(f) => void onPickFile(f)}
+            onPick={(i) => void onPickMention(i)}
             onHover={setActiveIndex}
           />
         ) : (

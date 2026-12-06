@@ -16,7 +16,9 @@ import {
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { BUILTIN_AGENTS, ROLE_PREFIX } from "../lib/agents";
 import type { AgentRole } from "../lib/native";
+import { contextForRequest } from "../lib/promptContext";
 import { useAgentsStore } from "./agentsStore";
+import { useContextStore } from "./contextStore";
 import { usePlanStore } from "./planStore";
 import { createContextAwareTransport } from "../lib/transport";
 import { native } from "../lib/native";
@@ -183,11 +185,23 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       // agentMeta mirrors the visible chat only; a background chat keeps quiet.
       if (isActive()) useChatStore.getState().patchAgentMeta({ step });
     },
-    onCompact: (info) => {
-      if (!isActive()) return;
-      useChatStore.getState().patchAgentMeta({
-        compactionNotice: { droppedCount: info.droppedCount, at: Date.now() },
-      });
+    getContext: async (messages) => {
+      const { live, selectedModelId } = useChatStore.getState();
+      const root = live.getWorkspaceRoot();
+      if (!root) return null;
+      return contextForRequest(
+        {
+          sessionId,
+          root,
+          modelId: roleModel(findRole(getTask(sessionId)?.role)) ?? selectedModelId,
+          signals: childRoot() ? null : live.getContextSignals(),
+        },
+        messages,
+      );
+    },
+    onFit: ({ usage, notice }) => {
+      useContextStore.getState().patch(sessionId, { usage });
+      if (notice && isActive()) useChatStore.getState().patchAgentMeta({ compactionNotice: notice });
     },
     onFinishMeta: (info) => {
       if (!isActive()) return;

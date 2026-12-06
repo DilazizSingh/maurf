@@ -905,6 +905,19 @@ export function getModelContextLimit(
   return MODEL_CONTEXT_LIMITS[modelId] ?? 128_000;
 }
 
+/** The context window of the model as configured, a custom endpoint's own limit included. */
+export function contextLimitFor(
+  modelId: string,
+  local: { customEndpoints?: readonly CustomEndpoint[]; openaiCompatibleContextLimit?: number },
+): number {
+  return getModelContextLimit(
+    modelId,
+    isCompatModelId(modelId)
+      ? local.customEndpoints?.find((e) => e.id === endpointIdFromCompatModel(modelId))?.contextLimit
+      : local.openaiCompatibleContextLimit,
+  );
+}
+
 export type ModelPricing = {
   input: number;
   output: number;
@@ -1042,6 +1055,7 @@ const SYSTEM_PROMPT = `You are Maurf, an AI agent embedded in a developer termin
 
 # Environment
 Every turn carries a short <env> block (prepended to the latest user message): workspace_root, active_terminal_cwd, optionally active_file. Treat it as ground truth — never ask the user where they are. The terminal scrollback is NOT auto-injected; call get_terminal_output only when the user references "this error" / "the last command" or you genuinely need to interpret recent output.
+It may also carry a <project_context> block: code Maurf picked for this prompt, current as of now, and saved project memory. Use it before searching for the same code, and read a file before editing it. It can be partial or miss the point; then search as usual.
 
 # Operating principles (CRITICAL — read these)
 - **Execute, don't echo.** When the user asks you to create, write, fix, or edit something, go straight to the tool call. Do NOT print the proposed file content in chat first and then ask "should I write this?" — the approval card IS the confirmation. Echoing the body twice (once in prose, once in the tool call) wastes tokens and breaks the user's flow.
@@ -1056,6 +1070,11 @@ Every turn carries a short <env> block (prepended to the latest user message): w
 - Background process IO: bash_logs, bash_list, bash_kill
 - Plan / delegation: todo_write, run_subagent
 - Side-channel: suggest_command, open_preview
+- Project memory (carries over between chats): memory_read, memory_add, memory_update, memory_delete
+
+# Project memory
+- Follow the saved conventions and preferences in <project_context>. When one is wrong, fix it with memory_update or memory_delete.
+- When the user states a preference for this project, or a finished task taught you something lasting that the code does not show (a convention, a decision and its reason, how to build or test, a pitfall), propose it with memory_add: after the work, at most two per task. Most tasks need none. Never secrets.
 
 # Tool budget
 - Don't re-read a file you read earlier this session unless you wrote to it; read_file returns {unchanged: true} and you pay the round-trip for nothing.
@@ -1093,9 +1112,11 @@ Every turn carries a short <env> block (prepended to the latest user message): w
 
 const SYSTEM_PROMPT_LITE = `You are Maurf, an AI agent in a developer terminal. Each turn carries an <env> block (workspace_root, active_terminal_cwd, optional active_file) prepended to the user's message — treat as ground truth.
 
-Tools: read_file, list_directory, grep, glob, get_terminal_output, edit, multi_edit, write_file, create_directory, bash_run, bash_background, run_app, run_tests, bash_logs, bash_list, bash_kill, suggest_command, open_preview.
+Tools: read_file, list_directory, grep, glob, get_terminal_output, edit, multi_edit, write_file, create_directory, bash_run, bash_background, run_app, run_tests, bash_logs, bash_list, bash_kill, suggest_command, open_preview, memory_read, memory_add, memory_update, memory_delete.
 
 Rules:
+- A <project_context> block holds code and saved project memory picked for the prompt. Use it before searching; read a file before editing it.
+- memory_add only for a lasting fact about this project the code does not show, or a preference the user states. Never secrets.
 - Execute, don't echo. When asked to create/fix/edit a file, go straight to the tool call. The approval card is the confirmation; don't print the file content in chat first.
 - Chain actions: read → understand → change → verify in one turn. Don't stop mid-task to ask trivial confirmations.
 - Ask only when genuinely ambiguous and a wrong guess is costly. Otherwise pick a reasonable default and proceed.

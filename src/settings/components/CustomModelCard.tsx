@@ -291,7 +291,7 @@ export function CustomModelCard({
 const LABEL = "w-24 shrink-0 text-[11px] tracking-tight text-muted-foreground";
 const UNIT = "w-12 shrink-0 text-[11px] text-muted-foreground";
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     // biome-ignore lint/a11y/noLabelWithoutControl: the control is in children
     <label className="flex items-center gap-3">
@@ -302,7 +302,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 /** Saves when left or on Enter; goes back to the saved value when refused. */
-function DraftInput({
+export function DraftInput({
   value,
   onCommit,
   className,

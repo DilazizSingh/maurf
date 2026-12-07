@@ -52,6 +52,7 @@ import {
   setCustomEndpointKey,
   setKey,
 } from "@/modules/ai/lib/keyring";
+import { useCapsStore } from "@/modules/ai/lib/modelCaps";
 import { checkModel, endpointTarget } from "@/modules/ai/lib/modelTarget";
 import {
   listProviderModels,
@@ -107,6 +108,7 @@ import { ProviderIcon } from "../components/ProviderIcon";
 import { ProviderKeyCard } from "../components/ProviderKeyCard";
 import { ProviderLogo } from "../components/ProviderLogo";
 import { SectionHeader } from "../components/SectionHeader";
+import { ModelAdaptersBlock, ModelCapabilitiesBlock } from "./ModelTuningBlocks";
 
 type KeysMap = Record<ProviderId, string | null>;
 
@@ -575,6 +577,10 @@ export function ModelsSection({
         customEndpoints={customEndpoints}
       />
 
+      <ModelCapabilitiesBlock />
+
+      <ModelAdaptersBlock />
+
       <VoiceBlock />
     </div>
   );
@@ -1018,6 +1024,10 @@ function AutocompleteRow({
   const trigger = usePreferencesStore((s) => s.autocompleteTrigger);
   const provider = usePreferencesStore((s) => s.autocompleteProvider);
   const modelId = usePreferencesStore((s) => s.autocompleteModelId);
+  const auto = useCapsStore((s) => s.autocomplete);
+  const autoHint = auto
+    ? `${auto.model} · ${getProvider(auto.provider).label}`
+    : "no model connected";
   const eligible = useMemo(() => getAutocompleteEligibleModels(), []);
   const userShortcuts = usePreferencesStore((s) => s.shortcuts);
   const aiCompleteShortcut = useMemo(() => {
@@ -1053,6 +1063,7 @@ function AutocompleteRow({
   }, [eligible, configuredIds, compatItems]);
 
   const currentModel = useMemo(() => {
+    if (provider === "auto") return null;
     if (provider === "openai-compatible" && isCompatModelId(modelId)) {
       return getCompatModelInfo(modelId, customEndpoints);
     }
@@ -1084,13 +1095,17 @@ function AutocompleteRow({
     return map;
   }, [items]);
 
-  const hasKey = providerNeedsKey(provider) ? !!keys[provider] : true;
+  const missing =
+    provider !== "auto" && providerNeedsKey(provider) && !keys[provider]
+      ? getProvider(provider).label
+      : null;
 
   return (
     <>
-      <FieldRow label="Autocomplete">
+      <FieldRow label="Autocomplete model">
         <div className="flex flex-1 items-center gap-2">
           <Switch
+            aria-label="AI autocomplete"
             checked={enabled}
             onCheckedChange={(v) => void setAutocompleteEnabled(v)}
           />
@@ -1099,13 +1114,17 @@ function AutocompleteRow({
               <Button
                 variant="outline"
                 disabled={!enabled}
-                className="h-8 flex-1 justify-between gap-2 px-2.5 text-[11.5px]"
+                className="h-8 min-w-0 flex-1 justify-between gap-2 px-2.5 text-[11.5px]"
               >
-                <span className="flex items-center gap-2 truncate">
-                  <ProviderIcon provider={currentModel.provider} size={12} />
-                  <span className="truncate">{currentModel.label}</span>
-                  <span className="text-muted-foreground">
-                    · {currentModel.hint}
+                <span className="flex min-w-0 items-center gap-2">
+                  {currentModel ? (
+                    <ProviderIcon provider={currentModel.provider} size={12} />
+                  ) : null}
+                  <span className="truncate">
+                    {currentModel?.label ?? "Automatic"}
+                  </span>
+                  <span className="truncate text-muted-foreground">
+                    · {currentModel?.hint ?? autoHint}
                   </span>
                 </span>
                 <HugeiconsIcon
@@ -1121,6 +1140,20 @@ function AutocompleteRow({
               collisionPadding={12}
               className="max-h-72 min-w-70 overflow-y-auto"
             >
+              <DropdownMenuItem
+                onSelect={() => void setAutocompleteProvider("auto")}
+                className={cn(
+                  "mx-1 text-[11.5px]",
+                  provider === "auto" && "bg-accent/50",
+                )}
+              >
+                <span className="flex flex-col">
+                  <span>Automatic</span>
+                  <span className="text-[10px] text-muted-foreground">
+                    The fastest connected model: {autoHint}
+                  </span>
+                </span>
+              </DropdownMenuItem>
               {PROVIDERS.map((p) => {
                 const list = grouped.get(p.id);
                 if (!list || list.length === 0) return null;
@@ -1144,7 +1177,7 @@ function AutocompleteRow({
                         onSelect={() => pConfigured && setModel(m.id, p.id)}
                         className={cn(
                           "text-[11.5px]",
-                          m.id === modelId && "bg-accent/50",
+                          m.id === currentModel?.id && "bg-accent/50",
                         )}
                       >
                         <span className="flex flex-col">
@@ -1182,9 +1215,9 @@ function AutocompleteRow({
           </Select>
         </FieldRow>
       ) : null}
-      {enabled && !hasKey ? (
+      {enabled && missing ? (
         <p className="pl-19 text-[10.5px] text-muted-foreground">
-          {getProvider(provider).label} isn't connected — add it below.
+          {missing} isn't connected. Add its key above.
         </p>
       ) : null}
     </>
@@ -1361,7 +1394,7 @@ function FieldRow({
 }) {
   return (
     <div className="flex items-center gap-3">
-      <span className="w-16 shrink-0 text-[11px] tracking-tight text-muted-foreground">
+      <span className="w-16 shrink-0 text-[11px] leading-tight tracking-tight text-muted-foreground">
         {label}
       </span>
       <div className="flex flex-1 items-center">{children}</div>

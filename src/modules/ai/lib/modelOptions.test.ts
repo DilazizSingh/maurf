@@ -6,6 +6,7 @@ import {
   describeModel,
   type ModelPrefs,
   modelLabel,
+  modelRef,
   selectedOptionKey,
 } from "./modelOptions";
 
@@ -98,4 +99,27 @@ it("tells apart two models behind the same entry", () => {
   expect(stamp("openrouter-custom", {})).not.toBe(stamp("openrouter-custom", { openrouterModelId: "x/y" }));
   expect(stamp("ollama-local", { ollamaModelId: "a" })).not.toBe(stamp("ollama-local", { ollamaModelId: "b" }));
   expect(describeModel("claude-sonnet-5", prefs)).toMatchObject({ id: "claude-sonnet-5", provider: "anthropic" });
+});
+
+it("names a model the way its server does", () => {
+  const endpoint = { id: "ep1", name: "Box", baseURL: " http://box/v1 ", modelId: "qwen ", contextLimit: 9_000 };
+  const all = { ...prefs, ollamaModelId: "llama3", openrouterContextLimit: 5_000, customEndpoints: [endpoint] };
+  expect(modelRef("claude-sonnet-5", all)).toEqual({ provider: "anthropic", model: "claude-sonnet-5" });
+  expect(modelRef("openrouter-custom", all)).toEqual({
+    provider: "openrouter",
+    model: "anthropic/claude-sonnet-5",
+    contextWindow: 5_000,
+  });
+  expect(modelRef("openrouter-custom", prefs).contextWindow).toBeUndefined();
+  expect(modelRef("ollama-local", all)).toEqual({
+    provider: "ollama",
+    model: "llama3",
+    baseUrl: "http://localhost:11434",
+  });
+  expect(modelRef(compatModelIdForEndpoint("ep1"), all)).toEqual({
+    provider: "openai-compatible",
+    model: "qwen",
+    baseUrl: "http://box/v1",
+    contextWindow: 9_000,
+  });
 });

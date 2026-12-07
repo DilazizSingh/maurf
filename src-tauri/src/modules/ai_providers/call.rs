@@ -5,6 +5,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::modules::ai_models::{Caps, Effort};
+
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Call {
@@ -15,6 +17,19 @@ pub struct Call {
     pub tools: Vec<Tool>,
     pub tool_choice: Option<ToolChoice>,
     pub provider_options: Value,
+}
+
+impl Call {
+    /// How long to think, when the caller says, as far as the model can.
+    pub fn effort(&self, caps: &Caps) -> Option<Effort> {
+        let asked = Effort::deserialize(&self.provider_options["maurf"]["effort"]).ok()?;
+        caps.nearest(asked)
+    }
+
+    /// Whether somebody reads the model's thinking as it is written.
+    pub fn shows_thinking(&self) -> bool {
+        self.provider_options["maurf"]["thoughts"] == true
+    }
 }
 
 #[derive(Deserialize)]

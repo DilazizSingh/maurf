@@ -15,7 +15,15 @@ import {
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { BUILTIN_AGENTS, ROLE_PREFIX } from "../lib/agents";
 import type { AgentRole } from "../lib/native";
-import { describeModel, providerOfModel } from "../lib/modelOptions";
+import { isCategory, type ModelCategory, refKey, useCapsStore } from "../lib/modelCaps";
+import {
+  buildModelGroups,
+  describeModel,
+  type ModelRef,
+  modelRef,
+  optionRef,
+  providerOfModel,
+} from "../lib/modelOptions";
 import { contextForRequest } from "../lib/promptContext";
 import { useAgentsStore } from "./agentsStore";
 import { useContextStore } from "./contextStore";
@@ -83,7 +91,19 @@ function roleForNewTask(sessionId: string): string | null {
   return active.startsWith(ROLE_PREFIX) ? active.slice(ROLE_PREFIX.length) : null;
 }
 
-/** A role's preferred model when it can run (known, with a key), else null. */
+/** A model of this kind that can run now, the selected one first. */
+export function connectedModel(category: ModelCategory): string | null {
+  const { apiKeys, invalidProviders: invalid, selectedModelId } = useChatStore.getState();
+  const prefs = usePreferencesStore.getState();
+  const { caps } = useCapsStore.getState();
+  const fits = (r: ModelRef) => caps[refKey(r)]?.category === category;
+  if (fits(modelRef(selectedModelId, prefs))) return selectedModelId;
+  const options = buildModelGroups({ apiKeys, invalid, prefs }).flatMap((g) => g.options);
+  return options.find((o) => fits(optionRef(o, prefs)))?.modelId ?? null;
+}
+
+/** A role's preferred model when it can run (known, with a key), else null.
+ *  "coding", "reasoning" and "fast" stand for any connected model of that kind. */
 export function roleModel(
   role: AgentRole | undefined,
   apiKeys = useChatStore.getState().apiKeys,
@@ -91,6 +111,7 @@ export function roleModel(
   const id = role?.model;
   if (!id) return null;
   if (isCompatModelId(id)) return id;
+  if (isCategory(id)) return connectedModel(id);
   if (!isKnownModelId(id)) return null;
   const provider = getModel(id).provider;
   return providerNeedsKey(provider) && !apiKeys[provider] ? null : id;
@@ -227,6 +248,7 @@ function makeChat(sessionId: string): Chat<UIMessage> {
           inputTokens: cur.inputTokens + delta.inputTokens,
           outputTokens: cur.outputTokens + delta.outputTokens,
           cachedInputTokens: cur.cachedInputTokens + delta.cachedInputTokens,
+          reasoningTokens: cur.reasoningTokens + delta.reasoningTokens,
         },
         lastInputTokens: delta.lastInputTokens,
         lastCachedTokens: delta.lastCachedTokens,

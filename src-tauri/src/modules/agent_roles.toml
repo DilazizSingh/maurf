@@ -15,9 +15,10 @@
 #                find_references get_callers project_architecture
 #                project_graph memory_read memory_add memory_update
 #                memory_delete
-#   model        preferred model id (as in the model picker), or "" to use the
-#                model selected in the panel. If that model has no API key, the
-#                selected model is used instead.
+#   model        preferred model id (as in the model picker), "coding",
+#                "reasoning" or "fast" for a connected model of that kind, or ""
+#                to use the model selected in the panel. If that model has no
+#                API key, the selected model is used instead.
 
 [[role]]
 id = "frontend"

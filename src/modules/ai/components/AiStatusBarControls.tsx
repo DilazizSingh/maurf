@@ -17,6 +17,7 @@ import {
   ChatGptIcon,
   ClaudeIcon,
   Clock01Icon,
+  CodeIcon,
   CoinsDollarIcon,
   ComputerIcon,
   CpuIcon,
@@ -38,7 +39,7 @@ import {
   Tick01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   compatModelIdForEndpoint,
   getCompatModelInfo,
@@ -55,12 +56,14 @@ import {
 } from "../config";
 import { useModelPrefs } from "../hooks/useModelOptions";
 import { ACCEPTED_FILES, useComposer } from "../lib/composer";
-import { modelLabel } from "../lib/modelOptions";
+import { loadCaps, refKey, useCapsStore } from "../lib/modelCaps";
+import { modelLabel, modelRef } from "../lib/modelOptions";
 import { toggleFavoriteModel } from "../lib/modelPrefs";
 import { useChatStore } from "../store/chatStore";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { ModeSwitcher, RunStatus } from "./AgentModeControls";
-import { ModelSelector } from "./ModelSelector";
+import { CodingBadge, ModelSelector } from "./ModelSelector";
+import { ReasoningEffort } from "./ReasoningEffort";
 
 const PROVIDER_ICON = {
   openai: ChatGptIcon,
@@ -146,6 +149,7 @@ export function ComposerActions() {
       <RunStatus />
       <span className="flex-1" />
       <ModeSwitcher />
+      <ReasoningEffort />
       <ModelSelector anchorRef={rowRef} />
       {c.isBusy || awaiting ? (
         <Button
@@ -176,7 +180,7 @@ export function ComposerActions() {
   );
 }
 
-type Tab = "all" | "favorites" | "recent";
+type Tab = "all" | "favorites" | "recent" | "coding";
 
 export function ModelDropdown() {
   const selected = useChatStore((s) => s.selectedModelId);
@@ -186,7 +190,8 @@ export function ModelDropdown() {
   const recentIds = usePreferencesStore((s) => s.recentModelIds);
   const customEndpoints = usePreferencesStore((s) => s.customEndpoints);
   // Same name as the prompt input's selector (gateways show their model).
-  const currentLabel = modelLabel(selected, useModelPrefs());
+  const prefs = useModelPrefs();
+  const currentLabel = modelLabel(selected, prefs);
   const current = isCompatModelId(selected)
     ? getCompatModelInfo(selected, customEndpoints)
     : getModel(selected as ModelId);
@@ -229,6 +234,21 @@ export function ModelDropdown() {
     [apiKeys, epModelInfos],
   );
 
+  const caps = useCapsStore((s) => s.caps);
+  useEffect(
+    () => void loadCaps(allModels.map((m) => modelRef(m.id, prefs))),
+    [allModels, prefs],
+  );
+  const codingIds = useMemo(
+    () =>
+      new Set(
+        allModels
+          .filter((m) => caps[refKey(modelRef(m.id, prefs))]?.category === "coding")
+          .map((m) => m.id),
+      ),
+    [allModels, caps, prefs],
+  );
+
   const COMPAT_PROVIDER_ID = "__compat__";
 
   const filtered = useMemo(() => {
@@ -242,6 +262,8 @@ export function ModelDropdown() {
         .filter((m) => order.has(m.id))
         .slice()
         .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+    } else if (tab === "coding") {
+      pool = pool.filter((m) => codingIds.has(m.id));
     }
     if (activeProvider === COMPAT_PROVIDER_ID) {
       pool = pool.filter((m) => isCompatModelId(m.id));
@@ -259,7 +281,7 @@ export function ModelDropdown() {
       );
     }
     return pool;
-  }, [activeProvider, allModels, favoriteIds, recentIds, search, tab]);
+  }, [activeProvider, allModels, codingIds, favoriteIds, recentIds, search, tab]);
 
   return (
     <DropdownMenu>
@@ -337,6 +359,12 @@ export function ModelDropdown() {
             onClick={() => setTab("recent")}
             count={recentIds.length || undefined}
           />
+          <TabButton
+            label="Coding"
+            icon={CodeIcon}
+            active={tab === "coding"}
+            onClick={() => setTab("coding")}
+          />
         </div>
 
         <div className="flex max-h-104 min-h-0">
@@ -410,6 +438,7 @@ export function ModelDropdown() {
                     hasKeyFor(m.provider)
                   }
                   favorite={favoriteIds.includes(m.id)}
+                  coding={codingIds.has(m.id)}
                   showProviderIcon={activeProvider === null}
                   onPick={() => {
                     if (!isCompatModelId(m.id) && !hasKeyFor(m.provider)) {
@@ -536,6 +565,7 @@ function ModelRow({
   selected,
   hasKey,
   favorite,
+  coding,
   showProviderIcon,
   onPick,
   onToggleFavorite,
@@ -544,6 +574,7 @@ function ModelRow({
   selected: boolean;
   hasKey: boolean;
   favorite: boolean;
+  coding: boolean;
   showProviderIcon: boolean;
   onPick: () => void;
   onToggleFavorite: () => void;
@@ -601,6 +632,7 @@ function ModelRow({
         </span>
       </div>
 
+      {coding ? <CodingBadge /> : null}
       <CapabilityBars caps={model.capabilities} />
 
       {selected ? (

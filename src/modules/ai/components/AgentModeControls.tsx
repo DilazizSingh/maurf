@@ -36,7 +36,7 @@ export function ModeSwitcher() {
           title={m.hint}
           onClick={() => setMode(m.id)}
           className={cn(
-            "h-5.5 cursor-pointer rounded px-1.5 text-[11px] font-medium outline-none transition-colors duration-[var(--dur-fast)] focus-visible:ring-2 focus-visible:ring-ring",
+            "h-5.5 cursor-pointer rounded px-1 @min-[17rem]:px-1.5 text-[11px] font-medium outline-none transition-colors duration-[var(--dur-fast)] focus-visible:ring-2 focus-visible:ring-ring",
             mode === m.id
               ? "bg-background text-foreground shadow-sm"
               : "text-muted-foreground hover:text-foreground",

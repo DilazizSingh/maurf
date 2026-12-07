@@ -307,7 +307,7 @@ function ChatWithComposer({ sessionId }: { sessionId: string }) {
             onRemoveCommand={(name) => c.removeCommand(name)}
           />
           <AiComposerInput />
-          <div className="flex items-center gap-1">
+          <div className="@container/composer flex items-center gap-1">
             <div className="min-w-0 flex-1">
               <ComposerActions />
             </div>

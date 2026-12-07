@@ -29,6 +29,7 @@ import {
   useAiLiveBridge,
   useChatStore,
   useModelGuard,
+  useModelRegistry,
   useSelectionAskAi,
 } from "@/modules/ai";
 import { AiComposerProvider } from "@/modules/ai/lib/composer";
@@ -426,6 +427,7 @@ export default function App() {
 
   const { hasComposer, keysLoaded } = useAiBootstrap();
   useModelGuard(keysLoaded);
+  useModelRegistry(keysLoaded);
 
   const activeTab = tabs.find((t) => t.id === activeId);
   const regions = useWorkbenchRegions(spaceTabs, activeId, warmTab);

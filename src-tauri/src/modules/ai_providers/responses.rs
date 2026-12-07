@@ -12,16 +12,6 @@ use super::{endpoint, Decoder, Headers, Provider, Target};
 
 pub struct Responses;
 
-/// Reasoning models refuse sampling settings: o-series, and GPT-5 onwards
-/// except the chat variants.
-fn reasons(model: &str) -> bool {
-    let digit = |rest: &str| rest.chars().next().and_then(|c| c.to_digit(10));
-    if let Some(rest) = model.strip_prefix("gpt-") {
-        return digit(rest).is_some_and(|n| n >= 5) && !model.contains("-chat");
-    }
-    model.strip_prefix('o').and_then(digit).is_some()
-}
-
 impl Provider for Responses {
     fn base_url(&self) -> Option<&'static str> {
         Some("https://api.openai.com/v1")
@@ -36,23 +26,29 @@ impl Provider for Responses {
     }
 
     fn body(&self, target: &Target, call: &Call) -> Result<Value, String> {
-        let reasons = reasons(&target.model);
+        let caps = target.caps();
+        let reasons = caps.reasoning;
         let mut body = json!({
             "model": target.model,
             "input": input(target, call, reasons)?,
             "stream": true,
             "store": false,
         });
-        if let Some(limit) = target.max_output(call) {
+        if let Some(limit) = target.max_output(call, &caps) {
             body["max_output_tokens"] = limit.into();
         }
         if reasons {
             body["include"] = json!(["reasoning.encrypted_content"]);
-            let effort = &call.provider_options["openai"]["reasoningEffort"];
-            if !effort.is_null() {
-                body["reasoning"] = json!({ "effort": effort });
+            let effort = call.effort(&caps);
+            if let Some(effort) = effort {
+                body["reasoning"]["effort"] = effort.name().into();
             }
-        } else {
+            // Without a summary nothing of the thinking is shown.
+            if call.shows_thinking() && caps.thinks(effort) {
+                body["reasoning"]["summary"] = "auto".into();
+            }
+        }
+        if caps.temperature {
             for (name, value) in [("temperature", call.temperature), ("top_p", call.top_p)] {
                 if let Some(value) = value {
                     body[name] = value.into();
@@ -234,13 +230,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn knows_which_models_reason() {
-        for model in ["o3", "o4-mini", "gpt-5.4-mini", "gpt-5.6", "gpt-6"] {
-            assert!(reasons(model), "{model}");
-        }
-        for model in ["gpt-4.1-mini", "gpt-4o", "gpt-5-chat-latest", "omni"] {
-            assert!(!reasons(model), "{model}");
-        }
+    fn the_effort_is_sent_and_a_summary_asked_for_the_chat() {
+        let reasoning = |model: &str, options: Value| {
+            let call = Call { provider_options: json!({ "maurf": options }), ..history() };
+            Responses.body(&target("openai", model), &call).unwrap()["reasoning"].clone()
+        };
+        assert_eq!(reasoning("gpt-5.6", json!({ "effort": "low", "thoughts": true })), json!({ "effort": "low", "summary": "auto" }));
+        assert_eq!(reasoning("gpt-5.6", json!({ "effort": "off", "thoughts": true })), json!({ "effort": "none" }));
+        // It can't do less.
+        assert_eq!(reasoning("gpt-6-astra", json!({ "effort": "off" })), json!({ "effort": "low" }));
+        assert_eq!(reasoning("gpt-5.6", json!({})), Value::Null);
+        assert_eq!(reasoning("gpt-4.1", json!({ "effort": "high", "thoughts": true })), Value::Null);
     }
 
     #[test]

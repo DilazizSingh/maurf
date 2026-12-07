@@ -20,16 +20,18 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Command as CommandPrimitive } from "cmdk";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   pickModel,
   useModelGroups,
   useModelPrefs,
 } from "../hooks/useModelOptions";
+import { loadCaps, refKey, useCapsStore } from "../lib/modelCaps";
 import {
   type ModelGroup,
   type ModelOption,
   modelLabel,
+  optionRef,
   providerOfModel,
   type RemoteLists,
   readRecentKeys,
@@ -47,7 +49,19 @@ const triggerClass =
   "flex h-7 min-w-0 max-w-44 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[11.5px] text-muted-foreground outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent data-[state=open]:text-foreground";
 const groupClass =
   "p-1 **:[[cmdk-group-heading]]:flex **:[[cmdk-group-heading]]:items-center **:[[cmdk-group-heading]]:gap-1.5 **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-[11px]";
+const badgeClass = "shrink-0 rounded-full px-1.5 text-[10.5px] font-medium";
 const rowClass = "gap-2 rounded-md px-2 py-1.5 text-[12px] font-normal";
+
+export function CodingBadge() {
+  return (
+    <span
+      title="Built for code"
+      className={cn(badgeClass, "bg-brand-strong/12 text-brand-strong")}
+    >
+      Code
+    </span>
+  );
+}
 
 /**
  * The prompt input's model picker. It reads and writes the same selection as
@@ -177,18 +191,40 @@ function ModelMenu({
   onAddModels: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [codingOnly, setCodingOnly] = useState(false);
   const q = query.trim().toLowerCase();
-  const all = groups.flatMap((g) => g.options);
+  const all = useMemo(() => groups.flatMap((g) => g.options), [groups]);
+  const prefs = useModelPrefs();
+  const caps = useCapsStore((s) => s.caps);
+  useEffect(
+    () => void loadCaps(all.map((o) => optionRef(o, prefs))),
+    [all, prefs],
+  );
+  const coding = useMemo(
+    () =>
+      new Set(
+        all
+          .filter(
+            (o) => caps[refKey(optionRef(o, prefs))]?.category === "coding",
+          )
+          .map((o) => o.key),
+      ),
+    [all, caps, prefs],
+  );
   const matches = (o: ModelOption) =>
-    !q ||
-    o.label.toLowerCase().includes(q) ||
-    o.detail.toLowerCase().includes(q) ||
-    o.provider.includes(q);
+    (!codingOnly || coding.has(o.key)) &&
+    (!q ||
+      o.label.toLowerCase().includes(q) ||
+      o.detail.toLowerCase().includes(q) ||
+      o.provider.includes(q));
   const pinned = q
     ? []
-    : readRecentKeys().flatMap((k) => all.filter((o) => o.key === k));
+    : readRecentKeys().flatMap((k) =>
+        all.filter((o) => o.key === k && matches(o)),
+      );
   const shown = groups.map((g) => ({ ...g, hits: g.options.filter(matches) }));
-  const nothing = shown.every((g) => g.hits.length === 0) && q;
+  const searchable = all.length > SEARCH_FROM || !!query || codingOnly;
+  const nothing = shown.every((g) => g.hits.length === 0) && (q || codingOnly);
 
   const row = (o: ModelOption, value: string, logo = false) => (
     <CommandItem
@@ -207,8 +243,9 @@ function ModelMenu({
         />
       ) : null}
       <span className="min-w-0 flex-1 truncate">{o.label}</span>
+      {coding.has(o.key) ? <CodingBadge /> : null}
       {o.free ? (
-        <span className="shrink-0 rounded-full bg-success/12 px-1.5 text-[10.5px] font-medium text-success">
+        <span className={cn(badgeClass, "bg-success/12 text-success")}>
           Free
         </span>
       ) : null}
@@ -225,7 +262,7 @@ function ModelMenu({
       <div
         className={cn(
           "flex items-center gap-2 border-b border-border/70 px-3 py-2",
-          all.length <= SEARCH_FROM && !query && "sr-only",
+          !searchable && "sr-only",
         )}
       >
         <HugeiconsIcon
@@ -241,6 +278,26 @@ function ModelMenu({
           aria-label="Search models"
           className="w-full bg-transparent text-[12px] outline-none placeholder:text-muted-foreground"
         />
+        {searchable ? (
+          <button
+            type="button"
+            aria-pressed={codingOnly}
+            title="Show only models built for code"
+            onClick={() => setCodingOnly((v) => !v)}
+            // The list would take Enter as picking its highlighted model.
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+            }}
+            className={cn(
+              "h-5.5 shrink-0 cursor-pointer rounded-md px-1.5 text-[11px] font-medium outline-none transition-colors duration-[var(--dur-fast)] focus-visible:ring-2 focus-visible:ring-ring",
+              codingOnly
+                ? "bg-brand-strong/15 text-brand-strong"
+                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
+          >
+            Coding
+          </button>
+        ) : null}
       </div>
       <CommandList className="max-h-[min(20rem,calc(var(--radix-popover-content-available-height)-3rem))] py-1">
         {pinned.length > 0 ? (
@@ -282,7 +339,9 @@ function ModelMenu({
         })}
         {nothing ? (
           <p className="px-3 py-5 text-center text-[12px] text-muted-foreground">
-            No models match.
+            {codingOnly && coding.size === 0
+              ? "None of the connected models is built for code."
+              : "No models match."}
           </p>
         ) : null}
         <CommandSeparator className="my-1" />

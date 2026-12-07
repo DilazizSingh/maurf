@@ -8,7 +8,8 @@
 //! Nothing here logs, stores or echoes them.
 
 mod anthropic;
-mod call;
+pub mod call;
+pub mod catalog;
 mod chat;
 mod gemini;
 mod repair;
@@ -26,10 +27,12 @@ use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::ipc::{JavaScriptChannelId, Request};
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
 
+use super::ai_models::{self, Caps, ModelRef};
 use super::net::{self, AiStreamState, Reach};
 use call::{Call, Message, Part};
+use repair::Fix;
 use stream::{scrub, Emitter, Sse};
 
 /// Names are lower case.
@@ -127,16 +130,25 @@ impl Target {
         self.same_source(options) && (options["maurf"].is_null() || options["maurf"]["model"] == self.model)
     }
 
-    fn temperature(&self, call: &Call) -> Option<f64> {
-        self.temperature.or(call.temperature)
+    pub fn model_ref(&self) -> ModelRef {
+        let base_url = self.base_url.clone().filter(|_| !self.built_in());
+        ModelRef { provider: self.provider.clone(), model: self.model.clone(), base_url, context_window: None }
     }
 
-    fn top_p(&self, call: &Call) -> Option<f64> {
-        self.top_p.or(call.top_p)
+    fn caps(&self) -> Caps {
+        ai_models::caps(&self.model_ref())
     }
 
-    fn max_output(&self, call: &Call) -> Option<u64> {
-        match (self.max_output_tokens, call.max_output_tokens) {
+    fn temperature(&self, call: &Call, caps: &Caps) -> Option<f64> {
+        self.temperature.or(call.temperature.filter(|_| caps.temperature))
+    }
+
+    fn top_p(&self, call: &Call, caps: &Caps) -> Option<f64> {
+        self.top_p.or(call.top_p.filter(|_| caps.temperature))
+    }
+
+    fn max_output(&self, call: &Call, caps: &Caps) -> Option<u64> {
+        match (self.max_output_tokens.or(caps.output_limit), call.max_output_tokens) {
             (Some(own), Some(asked)) => Some(own.min(asked)),
             (own, asked) => own.or(asked),
         }
@@ -289,20 +301,24 @@ async fn post(target: &Target, provider: &dyn Provider, url: &Url, body: &Value)
         .map_err(|cause| Failure::unreachable(target, &cause))
 }
 
-/// An error body, cut short: a page of HTML says nothing.
-async fn error_body(response: reqwest::Response) -> String {
+async fn read_up_to(response: reqwest::Response, limit: usize) -> Vec<u8> {
     let mut chunks = response.bytes_stream();
     let mut body = Vec::new();
     let read = async {
         while let Some(Ok(chunk)) = chunks.next().await {
             body.extend_from_slice(&chunk);
-            if body.len() > 64 * 1024 {
+            if body.len() > limit {
                 break;
             }
         }
     };
     let _ = tokio::time::timeout(Duration::from_secs(10), read).await;
-    String::from_utf8_lossy(&body).into_owned()
+    body
+}
+
+/// An error body, cut short: a page of HTML says nothing.
+async fn error_body(response: reqwest::Response) -> String {
+    String::from_utf8_lossy(&read_up_to(response, 64 * 1024).await).into_owned()
 }
 
 /// Sends the call and returns the reply once the provider accepts it.
@@ -310,7 +326,12 @@ async fn open(target: &Target, call: &Call) -> Result<reqwest::Response, Failure
     let provider = target.provider().map_err(Failure::new)?;
     let url = provider.url(&target.base(provider).map_err(Failure::new)?, &target.model);
     let mut body = provider.body(target, call).map_err(Failure::new)?;
-    let memory = format!("{} {}", target.source(), target.model);
+    let caps = target.caps();
+    if caps.blind {
+        repair::apply(&mut body, Fix::Images);
+    }
+    // A level one request was refused for says nothing about the others.
+    let memory = format!("{} {} {:?}", target.source(), target.model, call.effort(&caps));
     repair::apply_learned(&memory, &mut body);
     let mut fixes = Vec::new();
     loop {
@@ -432,9 +453,11 @@ pub async fn ai_model_stream(
     let StreamMeta { request_id, on_event } = net::metadata(&request)?;
     let body = net::request_body(request.body())?.ok_or("missing model call")?;
     // serde's message would quote the input, which holds the key.
-    let StreamBody { target, call } =
+    let StreamBody { target, mut call } =
         serde_json::from_slice(&body).map_err(|e| format!("invalid model call (column {})", e.column()))?;
     drop(body);
+    ai_models::ensure_loaded(window.app_handle());
+    ai_models::adapt(&target.model_ref(), &target.caps(), &mut call);
     net::deliver(&window, &state, &request_id, on_event, async move {
         Ok(match open(&target, &call).await {
             Ok(response) => {
@@ -663,6 +686,18 @@ pub mod tests {
         assert_eq!(parts[0]["type"], "stream-start");
         assert_eq!(joined(&parts, "text-delta"), "Hi");
         assert_eq!(of(&parts, "finish")[0]["finishReason"]["unified"], "stop");
+    }
+
+    #[tokio::test]
+    async fn a_reply_sent_in_one_piece_is_read_too() {
+        let whole = r#"{"choices":[{"message":{"content":"Hi","tool_calls":[{"id":"c","function":{"name":"grep","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#;
+        let (base, _requests) = serve(vec![(200, whole)]);
+        let target = custom(&base, "whole-test");
+        let response = open(&target, &history()).await.unwrap_or_else(|f| panic!("{}", f.message));
+        let chunks: Vec<_> = decode(response.bytes_stream(), target.provider().unwrap().decoder(), &target).collect().await;
+        let parts = lines(&chunks.into_iter().flat_map(|c| c.unwrap()).collect::<Vec<u8>>());
+        assert_eq!(joined(&parts, "text-delta"), "Hi");
+        assert_eq!(of(&parts, "tool-call")[0]["toolName"], "grep");
     }
 
     #[tokio::test]

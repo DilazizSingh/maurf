@@ -1,4 +1,4 @@
-import { customEndpointOf } from "@/modules/ai/config";
+import { useCapsStore } from "@/modules/ai/lib/modelCaps";
 import {
   type CustomEndpointKeys,
   getAllCustomEndpointKeys,
@@ -35,6 +35,7 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
+import { autocompleteChoice } from "./lib/autocomplete/choice";
 import {
   inlineCompletion,
   triggerInlineCompletion,
@@ -152,8 +153,9 @@ export const EditorPane = memo(
     useEffect(() => {
       let cancelled = false;
       const refresh = async () => {
-        const s = usePreferencesStore.getState();
-        const provider = s.autocompleteProvider;
+        const choice = autocompleteChoice(usePreferencesStore.getState());
+        if (!choice) return;
+        const { provider, endpoint } = choice;
         if (
           provider === "lmstudio" ||
           provider === "mlx" ||
@@ -164,8 +166,7 @@ export const EditorPane = memo(
         }
         // Custom models keep their secrets in per-endpoint keyring slots.
         if (provider === "openai-compatible") {
-          const ep = customEndpointOf(s.autocompleteModelId, s.customEndpoints);
-          const found = await getAllCustomEndpointKeys(ep ? [ep] : []);
+          const found = await getAllCustomEndpointKeys(endpoint ? [endpoint] : []);
           if (!cancelled) endpointKeysRef.current = found;
           return;
         }
@@ -186,10 +187,14 @@ export const EditorPane = memo(
           void refresh();
         }
       });
+      const unsubAuto = useCapsStore.subscribe((state, prev) => {
+        if (state.autocomplete !== prev.autocomplete) void refresh();
+      });
       return () => {
         cancelled = true;
         unlistenKeys?.();
         unsubPrefs();
+        unsubAuto();
       };
     }, []);
     // Stabilize save + onSaved via refs so the extensions array never changes
@@ -377,34 +382,17 @@ export const EditorPane = memo(
         inlineCompletion({
           getPrefs: () => {
             const s = usePreferencesStore.getState();
-            const p = s.autocompleteProvider;
-            // autocompleteModelId holds the compat- id of the chosen endpoint.
-            const compatEp =
-              p === "openai-compatible"
-                ? customEndpointOf(s.autocompleteModelId, s.customEndpoints)
-                : undefined;
-            const modelId =
-              p === "lmstudio"
-                ? s.lmstudioModelId
-                : p === "mlx"
-                  ? s.mlxModelId
-                  : p === "ollama"
-                    ? s.ollamaModelId
-                    : p === "openai-compatible"
-                      ? (compatEp?.modelId ?? "")
-                      : p === "openrouter"
-                        ? s.openrouterModelId
-                        : s.autocompleteModelId;
+            const choice = autocompleteChoice(s);
             return {
-              enabled: s.autocompleteEnabled,
+              enabled: s.autocompleteEnabled && !!choice,
               trigger: s.autocompleteTrigger,
-              provider: p,
-              modelId,
+              provider: choice?.provider ?? "openai",
+              modelId: choice?.modelId ?? "",
               apiKey: apiKeyRef.current,
               lmstudioBaseURL: s.lmstudioBaseURL,
               mlxBaseURL: s.mlxBaseURL,
               ollamaBaseURL: s.ollamaBaseURL,
-              endpoint: compatEp,
+              endpoint: choice?.endpoint,
               endpointKeys: endpointKeysRef.current,
             };
           },

@@ -3,14 +3,9 @@ import {
   compatModelIdForEndpoint,
   endpointIdFromCompatModel,
   estimateCost,
-  getModelContextLimit,
   isCompatModelId,
   migrateLegacyCompatEndpoint,
-  modelKeepsReasoning,
-  modelSupportsTemperature,
-  modelUsesReasoningTokens,
   MODELS,
-  MODEL_CONTEXT_LIMITS,
   MODEL_PRICING,
   resolveModel,
   type CustomEndpoint,
@@ -71,28 +66,6 @@ describe("resolveModel", () => {
   });
 });
 
-describe("getModelContextLimit", () => {
-  it("uses the per-endpoint override for compat models", () => {
-    const mid = compatModelIdForEndpoint(endpoint.id);
-    expect(getModelContextLimit(mid, endpoint.contextLimit)).toBe(64_000);
-  });
-
-  it("reads the static table for known models", () => {
-    expect(getModelContextLimit("claude-opus-4-7")).toBe(1_000_000);
-  });
-
-  it.each([
-    ["gpt-5.6", 1_050_000],
-    ["gpt-5.6-terra", 1_050_000],
-    ["gpt-5.6-luna", 1_050_000],
-    ["claude-fable-5", 1_000_000],
-    ["claude-sonnet-5", 1_000_000],
-    ["grok-4.5", 500_000],
-  ] as const)("uses the published context limit for %s", (modelId, limit) => {
-    expect(getModelContextLimit(modelId)).toBe(limit);
-  });
-});
-
 describe("current model pricing", () => {
   it.each([
     ["gpt-5.6", 5, 30, 0.5],
@@ -103,53 +76,6 @@ describe("current model pricing", () => {
     ["grok-4.5", 2, 6, 0.5],
   ] as const)("uses the published token pricing for %s", (modelId, input, output, cacheRead) => {
     expect(MODEL_PRICING[modelId]).toEqual({ input, output, cacheRead });
-  });
-});
-
-describe("modelKeepsReasoning", () => {
-  it("keeps reasoning for compat endpoints (freeform provider)", () => {
-    const info = resolveModel(compatModelIdForEndpoint(endpoint.id), [endpoint]);
-    expect(modelKeepsReasoning(info)).toBe(true);
-  });
-
-  it("drops reasoning for plain non-reasoning models", () => {
-    expect(modelKeepsReasoning(resolveModel("gpt-5.4-mini"))).toBe(false);
-  });
-
-  it("keeps reasoning for tagged reasoning models", () => {
-    expect(modelKeepsReasoning(resolveModel("claude-opus-4-7"))).toBe(true);
-  });
-});
-
-describe("model sampling capabilities", () => {
-  it.each([
-    ["openai", "gpt-5.4-nano"],
-    ["openai", "gpt-5.6"],
-    ["anthropic", "claude-fable-5"],
-    ["anthropic", "claude-sonnet-5"],
-  ] as const)("omits temperature for %s/%s", (provider, modelId) => {
-    expect(modelSupportsTemperature(provider, modelId)).toBe(false);
-  });
-
-  it("keeps temperature for models that accept sampling parameters", () => {
-    expect(modelSupportsTemperature("openai", "gpt-4.1-mini")).toBe(true);
-    expect(modelSupportsTemperature("xai", "grok-4.5")).toBe(true);
-  });
-
-  it("defaults unknown provider models to temperature support", () => {
-    expect(modelSupportsTemperature("openai-compatible", "custom-model")).toBe(
-      true,
-    );
-  });
-
-  it.each([
-    ["openai", "gpt-5.4-nano"],
-    ["openai", "gpt-5.6-luna"],
-    ["anthropic", "claude-sonnet-5"],
-    ["xai", "grok-4.5"],
-    ["groq", "openai/gpt-oss-20b"],
-  ] as const)("allocates a reasoning output budget for %s/%s", (provider, modelId) => {
-    expect(modelUsesReasoningTokens(provider, modelId)).toBe(true);
   });
 });
 
@@ -178,13 +104,6 @@ describe("migrateLegacyCompatEndpoint", () => {
 
 describe("model catalog invariants", () => {
   const allIds: string[] = MODELS.map((m) => m.id);
-
-  it("keeps the context-limit table free of stale catalog ids", () => {
-    const stale = Object.keys(MODEL_CONTEXT_LIMITS).filter(
-      (id) => !allIds.includes(id),
-    );
-    expect(stale).toEqual([]);
-  });
 
   it("keeps the pricing table free of stale catalog ids", () => {
     const stale = Object.keys(MODEL_PRICING).filter(

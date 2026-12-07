@@ -6,6 +6,7 @@ use serde_json::{json, Map, Value};
 use super::call::{image_type, new_id, Call, Message, Part, ToolChoice};
 use super::stream::Emitter;
 use super::{endpoint, has_version, Decoder, Headers, Provider, Target};
+use crate::modules::ai_models::{Caps, Effort};
 
 pub struct Gemini;
 
@@ -13,11 +14,38 @@ pub struct Gemini;
 /// on calls another model made.
 const NO_SIGNATURE: &str = "skip_thought_signature_validator";
 
+fn gemini_version(model: &str) -> Option<u32> {
+    let version = model.rsplit('/').next()?.strip_prefix("gemini-")?;
+    version.split(['.', '-']).next()?.parse().ok()
+}
+
 /// Gemini 3 and later refuse a tool call in the history without a signature.
 fn needs_signatures(model: &str) -> bool {
-    let version = model.rsplit('/').next().and_then(|m| m.strip_prefix("gemini-"));
-    let major = version.and_then(|v| v.split(['.', '-']).next()).and_then(|v| v.parse::<u32>().ok());
-    major.is_some_and(|n| n >= 3)
+    gemini_version(model).is_some_and(|n| n >= 3)
+}
+
+/// Gemini 2.5 takes a number of tokens, everything since then (and Gemma) a level.
+fn thinking_config(model: &str, caps: &Caps, call: &Call) -> Option<Value> {
+    let effort = call.effort(caps);
+    let mut config = Map::new();
+    if let Some(effort) = effort {
+        let (name, value) = if gemini_version(model).is_some_and(|n| n < 3) {
+            let budget = match effort {
+                Effort::Off => 0,
+                Effort::Low => 2_048,
+                Effort::Medium => 8_192,
+                Effort::High => 24_576,
+            };
+            ("thinkingBudget", budget.into())
+        } else {
+            ("thinkingLevel", if effort == Effort::Off { "minimal" } else { effort.name() }.into())
+        };
+        config.insert(name.into(), value);
+    }
+    if call.shows_thinking() && caps.thinks(effort) {
+        config.insert("includeThoughts".into(), true.into());
+    }
+    (!config.is_empty()).then(|| config.into())
 }
 
 impl Provider for Gemini {
@@ -43,11 +71,13 @@ impl Provider for Gemini {
         if !system.is_empty() {
             body["systemInstruction"] = json!({ "parts": [{ "text": system }] });
         }
+        let caps = target.caps();
         let mut config = Map::new();
         for (name, value) in [
-            ("maxOutputTokens", target.max_output(call).map(Value::from)),
-            ("temperature", target.temperature(call).map(Value::from)),
-            ("topP", target.top_p(call).map(Value::from)),
+            ("maxOutputTokens", target.max_output(call, &caps).map(Value::from)),
+            ("temperature", target.temperature(call, &caps).map(Value::from)),
+            ("topP", target.top_p(call, &caps).map(Value::from)),
+            ("thinkingConfig", thinking_config(&target.model, &caps, call)),
         ] {
             config.extend(value.map(|v| (name.to_owned(), v)));
         }
@@ -300,6 +330,22 @@ mod tests {
         let gemma = Gemini.body(&target("google", "gemma-4-31b-it"), &history()).unwrap();
         assert!(gemma["systemInstruction"].is_null());
         assert_eq!(gemma["contents"][0]["parts"][0]["text"], "rules\n\nmode\n\n");
+    }
+
+    #[test]
+    fn thinking_is_set_the_way_each_generation_takes_it() {
+        let config = |model: &str, options: Value| {
+            let call = Call { provider_options: json!({ "maurf": options }), ..history() };
+            Gemini.body(&target("google", model), &call).unwrap()["generationConfig"]["thinkingConfig"].clone()
+        };
+        let shown = |effort: &str| json!({ "effort": effort, "thoughts": true });
+        assert_eq!(config("gemini-4-carbon", shown("high")), json!({ "thinkingLevel": "high", "includeThoughts": true }));
+        assert_eq!(config("gemini-4-carbon", json!({ "thoughts": true })), json!({ "includeThoughts": true }));
+        assert_eq!(config("gemini-3.6-flash", shown("off")), json!({ "thinkingLevel": "minimal" }));
+        assert_eq!(config("gemini-2.5-flash", shown("off")), json!({ "thinkingBudget": 0 }));
+        assert_eq!(config("gemini-2.5-pro", shown("off")), json!({ "thinkingBudget": 2048, "includeThoughts": true }));
+        assert_eq!(config("gemma-4-31b-it", shown("high"))["thinkingLevel"], "high");
+        assert_eq!(config("gemini-4-carbon", json!({})), Value::Null);
     }
 
     #[test]

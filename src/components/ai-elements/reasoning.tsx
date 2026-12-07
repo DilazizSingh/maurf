@@ -92,12 +92,14 @@ export const Reasoning = memo(
       }
     }, [isStreaming, setDuration]);
 
-    // Auto-open when streaming starts (unless explicitly closed)
+    // Auto-open once when streaming starts, so closing it meanwhile sticks.
+    const wasStreamingRef = useRef(isStreaming);
     useEffect(() => {
-      if (isStreaming && !isOpen && !isExplicitlyClosed) {
+      if (isStreaming && !wasStreamingRef.current && !isExplicitlyClosed) {
         setIsOpen(true);
       }
-    }, [isStreaming, isOpen, setIsOpen, isExplicitlyClosed]);
+      wasStreamingRef.current = isStreaming;
+    }, [isStreaming, setIsOpen, isExplicitlyClosed]);
 
     // Auto-close when streaming ends (once only, and only if it ever streamed)
     useEffect(() => {
@@ -154,9 +156,9 @@ const defaultGetThinkingMessage = (isStreaming: boolean, duration?: number) => {
     return <Shimmer duration={1}>Thinking</Shimmer>;
   }
   if (duration === undefined) {
-    return <span>Reasoned</span>;
+    return <span>Thinking</span>;
   }
-  return <span>Reasoned for {duration}s</span>;
+  return <span>Thinking · {duration}s</span>;
 };
 
 export const ReasoningTrigger = memo(

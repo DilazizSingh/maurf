@@ -32,9 +32,10 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { PresenceState } from "@/lib/usePresence";
 import { useEffect, useMemo } from "react";
-import { contextLimitFor, estimateCost } from "../config";
+import { estimateCost } from "../config";
 import { useModelPrefs } from "../hooks/useModelOptions";
-import { modelLabel } from "../lib/modelOptions";
+import { useModelCaps } from "../lib/modelCaps";
+import { modelLabel, modelRef } from "../lib/modelOptions";
 import type { ResizeDir } from "../lib/miniWindowGeometry";
 import type { SessionMeta } from "../lib/sessions";
 import { useMiniWindowGeometry } from "../lib/useMiniWindowGeometry";
@@ -43,7 +44,6 @@ import { useChatStore } from "../store/chatStore";
 import { contextOf, useContextStore } from "../store/contextStore";
 import { CHAT_VIEW_THROTTLE_MS, getOrCreateChat } from "../store/chatRuntime";
 import { estimateTokens } from "./contextEstimate";
-import { usePreferencesStore } from "@/modules/settings/preferences";
 import { usePlanStore } from "../store/planStore";
 import { AgentSwitcher } from "./AgentSwitcher";
 import { AgentTaskHeader } from "./AgentTaskHeader";
@@ -376,10 +376,11 @@ export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
   );
   const used = lastInput || usage?.total || estimated;
   const reported = tokens.inputTokens + tokens.outputTokens;
-  const max = usePreferencesStore((s) => contextLimitFor(modelId, s));
+  const prefs = useModelPrefs();
+  const max = useModelCaps(modelRef(modelId, prefs))?.contextWindow ?? 128_000;
   // The last request went to a model with a larger window than the one picked now.
   const tooBig = used > max * 0.8;
-  const label = modelLabel(modelId, useModelPrefs());
+  const label = modelLabel(modelId, prefs);
   const cost = estimateCost(modelId, tokens);
   const cacheRate =
     tokens.inputTokens > 0
@@ -389,7 +390,11 @@ export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
   return (
     <Context usedTokens={used} maxTokens={max}>
       <ContextTrigger
-        className={cn("h-6 gap-1 px-0 text-[10.5px]", tooBig && "text-warning [&_span]:text-warning")}
+        // In a narrow composer the ring says it alone.
+        className={cn(
+          "h-6 gap-1 px-0 text-[10.5px] @max-[19.5rem]/composer:[&>span]:sr-only",
+          tooBig && "text-warning [&_span]:text-warning",
+        )}
       />
       <ContextContent className="w-64 text-[11px]">
         <ContextContentHeader />
@@ -445,6 +450,14 @@ export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
                   {formatTokens(tokens.outputTokens)}
                 </span>
               </div>
+              {tokens.reasoningTokens > 0 && (
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span>Of which thinking</span>
+                  <span className="font-mono text-foreground">
+                    {formatTokens(tokens.reasoningTokens)}
+                  </span>
+                </div>
+              )}
               {tokens.cachedInputTokens > 0 && (
                 <div className="flex items-center justify-between text-muted-foreground">
                   <span>Cache hit</span>

@@ -1,16 +1,15 @@
 import {
-  type AutocompleteProviderId,
   type CustomEndpoint,
   DEFAULT_AUTOCOMPLETE_MODEL,
   LMSTUDIO_DEFAULT_BASE_URL,
-  modelSupportsTemperature,
-  modelUsesReasoningTokens,
+  type ProviderId,
 } from "@/modules/ai/config";
 import { buildLanguageModel } from "@/modules/ai/lib/agent";
 import {
   type CustomEndpointKeys,
   EMPTY_PROVIDER_KEYS,
 } from "@/modules/ai/lib/keyring";
+import { fetchCaps } from "@/modules/ai/lib/modelCaps";
 import { endpointTarget } from "@/modules/ai/lib/modelTarget";
 import { nativeModel } from "@/modules/ai/lib/nativeModel";
 import { generateText } from "ai";
@@ -21,7 +20,7 @@ import {
 } from "./prompt";
 
 export type CompletionDeps = {
-  provider: AutocompleteProviderId;
+  provider: ProviderId;
   modelId: string;
   apiKey: string | null;
   lmstudioBaseURL: string;
@@ -57,30 +56,30 @@ export async function requestCompletion(
         ollamaBaseURL: deps.ollamaBaseURL,
       });
 
-  const isReasoning = modelUsesReasoningTokens(deps.provider, modelId);
-  const providerOptions = isReasoning
-    ? {
-        anthropic: { effort: "low" },
-        cerebras: { reasoningEffort: "low" },
-        groq: { reasoningEffort: "low" },
-        openai: { reasoningEffort: "low" },
-        xai: { reasoningEffort: "low" },
-      }
-    : undefined;
+  const baseUrls: Partial<Record<ProviderId, string>> = {
+    lmstudio: deps.lmstudioBaseURL || LMSTUDIO_DEFAULT_BASE_URL,
+    mlx: deps.mlxBaseURL,
+    ollama: deps.ollamaBaseURL,
+    "openai-compatible": deps.endpoint?.baseURL,
+  };
+  const { reasoning } = await fetchCaps({
+    provider: deps.provider,
+    model: modelId,
+    baseUrl: baseUrls[deps.provider],
+  });
 
   const { text } = await generateText({
     model,
     system: COMPLETION_SYSTEM_PROMPT,
     prompt: buildUserPrompt(req),
-    maxOutputTokens: isReasoning
+    maxOutputTokens: reasoning
       ? MAX_OUTPUT_TOKENS_REASONING
       : MAX_OUTPUT_TOKENS_DEFAULT,
     maxRetries: 0,
     abortSignal: signal,
-    ...(modelSupportsTemperature(deps.provider, modelId)
-      ? { temperature: 0.1 }
-      : {}),
-    ...(providerOptions ? { providerOptions } : {}),
+    // Left out, like the effort, for models that don't take it.
+    temperature: 0.1,
+    providerOptions: { maurf: { effort: "off" } },
   });
 
   return cleanCompletion(text);

@@ -1,0 +1,101 @@
+# What well-known models can do. Used where a provider's own model list doesn't
+# say, and below what the user sets in Settings.
+#
+#   match     a regular expression on the model id: lower case, without the
+#             "vendor/" in front
+#   provider  only when one of these serves it
+#
+# Every matching line counts and the first one that gives a value wins, so exact
+# models come before their family. Checked against the providers' docs and
+# OpenRouter's live list on 2026-12-07.
+
+# The autocomplete model when the user hasn't picked one: the first whose
+# provider is connected. Written "provider/model".
+autocomplete = [
+  "cerebras/gpt-oss-120b",
+  "groq/openai/gpt-oss-20b",
+  "mistral/codestral-latest",
+  "openai/gpt-5.4-nano",
+  "google/gemini-3.5-flash-lite",
+  "anthropic/claude-haiku-4-5",
+  "deepseek/deepseek-flash",
+  "xai/grok-build-0.1",
+  "openrouter/openai/gpt-5.4-nano",
+]
+
+models = [
+  # Built for code, whoever serves them.
+  { match = 'codex|coder|codestral|devstral|codellama|codegemma|codegeex|starcoder|grok-(build|code)|[-_.]code([-_.:]|$)|^code[-_]|for-coding', category = "coding" },
+
+  # OpenAI
+  { match = '^gpt-[\d.]+-chat|^gpt-chat', contextWindow = 128_000, maxOutput = 32_768, vision = true, reasoning = false, temperature = false },
+  { match = '^gpt-5-pro', contextWindow = 400_000, efforts = ["high"], defaultEffort = "high", category = "reasoning" },
+  { match = '^gpt-[5-9][\d.]*(-[a-z]+)?-pro', contextWindow = 1_050_000, efforts = ["medium", "high"], defaultEffort = "high", category = "reasoning" },
+  { match = '^gpt-5[\d.]*-codex', efforts = ["low", "medium", "high"], defaultEffort = "medium" },
+  { match = '^gpt-5\.[124]([-:]|$)', efforts = ["off", "low", "medium", "high"], defaultEffort = "off" },
+  { match = '^gpt-5\.[56]([-:]|$)', efforts = ["off", "low", "medium", "high"], defaultEffort = "medium" },
+  { match = '^gpt-5\.4(-\d{4}|:|$)|^gpt-5\.[5-9]|^gpt-[6-9]', contextWindow = 1_050_000 },
+  { match = '^gpt-[5-9][\d.]*-(mini|nano|luna)', category = "fast" },
+  { match = '^gpt-(6|5\.[5-9])[\d.]*(-astra|-sol)?([-:]\d|:|$)', category = "reasoning" },
+  { match = '^gpt-([5-9]|[1-9]\d)([-.:]|$)', contextWindow = 400_000, maxOutput = 128_000, tools = true, vision = true, reasoning = true, temperature = false, efforts = ["low", "medium", "high"], defaultEffort = "medium" },
+  { match = '^o\d([-:]|$)', contextWindow = 200_000, maxOutput = 100_000, tools = true, vision = true, reasoning = true, temperature = false, efforts = ["low", "medium", "high"], defaultEffort = "medium", category = "reasoning" },
+  { match = '^gpt-4\.1', contextWindow = 1_047_576, maxOutput = 32_768, vision = true },
+  { match = '^gpt-4o', contextWindow = 128_000, maxOutput = 16_384, vision = true },
+  { match = 'gpt-oss', provider = ["cerebras", "groq"], category = "fast" },
+  { match = 'gpt-oss', contextWindow = 131_072, reasoning = true, efforts = ["low", "medium", "high"], defaultEffort = "medium" },
+
+  # Anthropic. Ids are written claude-opus-4-8 or claude-opus-4.8.
+  { match = '^claude-3-(haiku|sonnet|opus)', contextWindow = 200_000, maxOutput = 4_096, reasoning = false, vision = true },
+  { match = '^claude-3[-.]5', contextWindow = 200_000, maxOutput = 8_192, reasoning = false, vision = true },
+  { match = '^claude-opus-4([-.][01]([-.@:]|$)|[-@]\d{8}|$)', maxOutput = 32_000 },
+  { match = '^claude-([a-z]+-4([-.][0-5]([-.@:]|$)|[-@]\d{8}|$)|3[-.]7)', contextWindow = 200_000, maxOutput = 64_000, efforts = ["off", "low", "medium", "high"], defaultEffort = "off" },
+  { match = '^claude-opus-(5[-.]5|[6-9])', efforts = ["low", "medium", "high"], defaultEffort = "medium" },
+  { match = '^claude-haiku-(5[-.]5|[6-9])', efforts = ["off", "low", "medium", "high"], defaultEffort = "medium" },
+  { match = '^claude-(opus|sonnet|haiku)-(4[-.][6-8]|5)([-.@:]|$)', efforts = ["off", "low", "medium", "high"], defaultEffort = "high" },
+  { match = '^claude-[a-z]+-(4[-.]([7-9]|[1-9]\d([-.@:]|$))|[5-9]|[1-9]\d)', temperature = false },
+  { match = '^claude-(opus|fable|mythos)', category = "reasoning" },
+  { match = '^claude-', contextWindow = 1_000_000, maxOutput = 128_000, tools = true, vision = true, reasoning = true, efforts = ["low", "medium", "high"], defaultEffort = "high" },
+
+  # Google. "off" is the minimal thinking level on Gemini 3 and later.
+  { match = '^gemini-4-(hydrogen|neon)', defaultEffort = "high", category = "reasoning" },
+  { match = '^gemini-(4-carbon|[\d.]+-pro)', category = "reasoning" },
+  { match = '^gemini-[\d.]+-flash-lite', efforts = ["off", "low", "medium", "high"], defaultEffort = "off" },
+  { match = '^gemini-(2\.5|3\.[56])-flash', efforts = ["off", "low", "medium", "high"] },
+  { match = '^gemini-3-flash', efforts = ["off", "low", "medium", "high"], defaultEffort = "high" },
+  { match = '^gemini-3-pro', efforts = ["low", "high"], defaultEffort = "high" },
+  { match = '^gemini-3\.\d-pro', defaultEffort = "high" },
+  { match = '^gemini-(2\.5|[3-9])', contextWindow = 1_048_576, maxOutput = 65_536, tools = true, vision = true, reasoning = true, efforts = ["low", "medium", "high"], defaultEffort = "medium" },
+  { match = '^gemma-4', provider = ["google"], efforts = ["off", "high"], defaultEffort = "off" },
+  { match = '^gemma-?4', contextWindow = 262_144, vision = true, reasoning = true },
+  { match = '^gemma-?3', contextWindow = 131_072, vision = true },
+
+  # xAI
+  { match = '^grok-4\.20.*non-reasoning', contextWindow = 2_000_000, reasoning = false, category = "fast" },
+  { match = '^grok-4\.20', contextWindow = 2_000_000, reasoning = true, category = "reasoning" },
+  { match = '^grok-4-fast', contextWindow = 2_000_000, vision = true, reasoning = true, category = "fast" },
+  { match = '^grok-4\.3', contextWindow = 1_000_000, vision = true, reasoning = true, efforts = ["off", "low", "medium"], defaultEffort = "low" },
+  { match = '^grok-4\.[5-9]', contextWindow = 500_000, vision = true, reasoning = true, efforts = ["low", "medium", "high"], defaultEffort = "high", category = "reasoning" },
+  { match = '^grok-', contextWindow = 256_000 },
+
+  # DeepSeek. Its API knows low and high; medium would count as high.
+  { match = '^deepseek-reasoner', contextWindow = 128_000, reasoning = true, category = "reasoning" },
+  { match = '^deepseek-(v4|flash|chat)', provider = ["deepseek"], contextWindow = 1_000_000, efforts = ["off", "low", "high"], defaultEffort = "high" },
+  { match = '^deepseek-v4', contextWindow = 1_000_000 },
+  { match = '^deepseek-(v4|flash|chat|r1)', reasoning = true },
+
+  # Mistral
+  { match = '^mistral-large', provider = ["mistral"], contextWindow = 256_000, vision = true, reasoning = true, efforts = ["low", "medium", "high"], defaultEffort = "high" },
+  { match = '^mistral-(medium|small)', provider = ["mistral"], contextWindow = 262_144, vision = true, reasoning = true, efforts = ["off", "high"], defaultEffort = "off" },
+  { match = '^magistral', contextWindow = 128_000, reasoning = true, category = "reasoning" },
+  { match = '^codestral', contextWindow = 256_000 },
+
+  # Open models
+  { match = '^qwen3\.8-27b', provider = ["groq"], contextWindow = 131_072, vision = true, efforts = ["off", "low", "medium", "high"], defaultEffort = "off", category = "fast" },
+  { match = '^qwen-3-32b', provider = ["cerebras"], contextWindow = 32_000, category = "fast" },
+  { match = '^llama-?3\.3-70b', provider = ["groq", "cerebras"], category = "fast" },
+  { match = 'qwen-?3-(coder|next|vl)|-instruct-2507|non-(thinking|reasoning)', reasoning = false },
+  { match = 'qwq|qwen-?[34]|glm-[4-9]|kimi-k|minimax-m|nemotron-3|-r1([-_.:]|$)|thinking|reason', reasoning = true },
+  { match = '(^|[-_.:\d])vl([-_.:]|$)|vision|llava|moondream|minicpm-v|pixtral|llama-?4', vision = true },
+
+  { match = '(^|[-_.:])(nano|mini|flash[a-z]*|lite|haiku|instant|small|luna|fast|tiny|lightning)([-_.:]|$)', category = "fast" },
+]

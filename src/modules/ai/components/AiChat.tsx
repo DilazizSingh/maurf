@@ -554,12 +554,24 @@ const RenderedMessage = memo(function RenderedMessage({
                 </PartAppear>
               );
             }
+            // A stopped reply leaves its last part marked as streaming.
+            const thinking =
+              partType(g.part) === "reasoning" &&
+              streaming &&
+              (g.part as { state?: string }).state === "streaming";
+            // Some thinking is only a signature for the provider.
+            if (
+              partType(g.part) === "reasoning" &&
+              !thinking &&
+              !(g.part as { text?: string }).text?.trim()
+            )
+              return null;
             return (
               <PartAppear key={`${message.id}-${g.key}`}>
                 <RenderedPart
                   part={g.part}
                   onApproval={onApproval}
-                  streaming={streaming && g.idx === lastTextIdx}
+                  streaming={thinking || (streaming && g.idx === lastTextIdx)}
                 />
               </PartAppear>
             );
@@ -790,7 +802,7 @@ const RenderedPart = memo(function RenderedPart({
 
   if (part.type === "reasoning") {
     return (
-      <Reasoning>
+      <Reasoning isStreaming={streaming}>
         <ReasoningTrigger />
         <ReasoningContent>
           {(part as unknown as { text: string }).text}

@@ -77,6 +77,7 @@ const ZERO_USAGE: AgentUsage = {
   inputTokens: 0,
   outputTokens: 0,
   cachedInputTokens: 0,
+  reasoningTokens: 0,
 };
 
 const IDLE_META: AgentMeta = {

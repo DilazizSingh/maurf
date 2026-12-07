@@ -1,7 +1,6 @@
 import { generateText, stepCountIs, type ToolSet } from "ai";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import {
-  contextLimitFor,
   customEndpointOf,
   formatProvider,
   maxOutputFor,
@@ -9,6 +8,8 @@ import {
 import { buildConfiguredLanguageModel } from "../lib/agent";
 import { fitEveryStep } from "../lib/contextFit";
 import type { CustomEndpointKeys, ProviderKeys } from "../lib/keyring";
+import { fetchCaps, reasoningOptions } from "../lib/modelCaps";
+import { modelRef } from "../lib/modelOptions";
 import type { ToolContext } from "../tools/context";
 import { buildFsTools } from "../tools/fs";
 import { buildSearchTools } from "../tools/search";
@@ -59,6 +60,8 @@ export async function runSubagent({
     customEndpointKeys,
   });
   const custom = customEndpointOf(modelId, prefs.customEndpoints);
+  const ref = modelRef(modelId, prefs);
+  const caps = await fetchCaps(ref);
 
   const start = Date.now();
   const result = await generateText({
@@ -67,9 +70,10 @@ export async function runSubagent({
     prompt,
     tools: tools as Parameters<typeof generateText>[0]["tools"],
     stopWhen: stepCountIs(SUBAGENT_MAX_STEPS),
+    providerOptions: reasoningOptions(ref, false),
     prepareStep: fitEveryStep({
-      window: contextLimitFor(modelId, prefs),
-      maxOutput: custom && maxOutputFor(custom),
+      window: caps.contextWindow,
+      maxOutput: (custom && maxOutputFor(custom)) ?? caps.outputLimit ?? undefined,
       provider: formatProvider(modelId, prefs.customEndpoints),
       system: def.systemPrompt,
       tools: tools as ToolSet,

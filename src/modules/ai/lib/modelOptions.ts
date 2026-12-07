@@ -1,6 +1,8 @@
 import type { Preferences } from "@/modules/settings/store";
 import {
+  type CustomEndpoint,
   compatModelIdForEndpoint,
+  customEndpointOf,
   getCompatModelInfo,
   getModel,
   isCompatModelId,
@@ -54,7 +56,7 @@ export type ModelPrefs = Pick<
   | "openrouterContextLimit"
   | "nvidiaModelId"
   | "customEndpoints"
->;
+> & { openaiCompatibleContextLimit?: number };
 
 export type RemoteLists = Partial<
   Record<RemoteProvider, readonly RemoteModel[]>
@@ -243,6 +245,53 @@ export function describeModel(modelId: string, prefs: ModelPrefs): ModelStamp {
   const oneEntry = LOCAL[provider] && !isCompatModelId(modelId);
   return { id: oneEntry ? `${key}:${label}` : key, label, provider };
 }
+
+/** A model as its server knows it (`ModelRef` in ai_models). */
+export type ModelRef = {
+  provider: ProviderId;
+  model: string;
+  /** Only for servers the user runs or picks. */
+  baseUrl?: string;
+  /** The window from the model's own settings. */
+  contextWindow?: number;
+};
+
+type RefPrefs = Partial<Omit<ModelPrefs, "customEndpoints">> & {
+  customEndpoints?: readonly CustomEndpoint[];
+};
+
+export function modelRef(modelId: string, prefs: RefPrefs): ModelRef {
+  const text = (k: keyof RefPrefs) => String(prefs[k] ?? "").trim();
+  const endpoint = customEndpointOf(modelId, prefs.customEndpoints);
+  if (endpoint)
+    return {
+      provider: "openai-compatible",
+      model: endpoint.modelId.trim(),
+      baseUrl: endpoint.baseURL.trim(),
+      contextWindow: endpoint.contextLimit,
+    };
+  const provider = providerOfModel(modelId) ?? "openai-compatible";
+  if (isRemote(provider))
+    return {
+      provider,
+      model: text(REMOTE[provider].pref),
+      contextWindow: (provider === "openrouter" && prefs.openrouterContextLimit) || undefined,
+    };
+  const local = LOCAL[provider];
+  if (!local) return { provider, model: modelId };
+  return {
+    provider,
+    model: text(local[2]),
+    baseUrl: text(local[1]),
+    contextWindow:
+      provider === "openai-compatible" ? prefs.openaiCompatibleContextLimit : undefined,
+  };
+}
+
+export const optionRef = (o: ModelOption, prefs: ModelPrefs): ModelRef =>
+  o.remoteId
+    ? { provider: o.provider, model: o.remoteId, contextWindow: o.context }
+    : modelRef(o.modelId, prefs);
 
 const RECENT_KEY = "maurf.ai.recentModelKeys";
 const RECENT_MAX = 5;

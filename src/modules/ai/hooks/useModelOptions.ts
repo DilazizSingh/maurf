@@ -31,6 +31,7 @@ const pickPrefs = (s: ModelPrefs): ModelPrefs => ({
   ollamaModelId: s.ollamaModelId,
   openaiCompatibleBaseURL: s.openaiCompatibleBaseURL,
   openaiCompatibleModelId: s.openaiCompatibleModelId,
+  openaiCompatibleContextLimit: s.openaiCompatibleContextLimit,
   openrouterModelId: s.openrouterModelId,
   openrouterContextLimit: s.openrouterContextLimit,
   nvidiaModelId: s.nvidiaModelId,

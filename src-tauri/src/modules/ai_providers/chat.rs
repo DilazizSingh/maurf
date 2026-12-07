@@ -71,16 +71,19 @@ impl Provider for Chat {
     }
 
     fn body(&self, target: &Target, call: &Call) -> Result<Value, String> {
-        let mut body = json!({ "model": target.model, "messages": self.messages(target, call)?, "stream": true });
+        let caps = target.caps();
+        let mut body = json!({ "model": target.model, "messages": self.messages(target, call)?, "stream": caps.streaming });
         // Mistral always reports usage and refuses fields it doesn't know.
-        if self.id != "mistral" {
+        if self.id != "mistral" && caps.streaming {
             body["stream_options"] = json!({ "include_usage": true });
         }
         let fields = [
-            (self.max_tokens, target.max_output(call).map(Value::from)),
-            ("temperature", target.temperature(call).map(Value::from)),
-            ("top_p", target.top_p(call).map(Value::from)),
-            ("reasoning_effort", Some(call.provider_options[self.id]["reasoningEffort"].clone()).filter(|v| !v.is_null())),
+            (self.max_tokens, target.max_output(call, &caps).map(Value::from)),
+            ("temperature", target.temperature(call, &caps).map(Value::from)),
+            ("top_p", target.top_p(call, &caps).map(Value::from)),
+            ("reasoning_effort", call.effort(&caps).map(|e| e.name().into())),
+            // Groq leaves thinking in the answer otherwise. gpt-oss refuses the field.
+            ("reasoning_format", (self.id == "groq" && caps.reasoning && !target.model.contains("gpt-oss")).then(|| "parsed".into())),
         ];
         for (name, value) in fields {
             if let Some(value) = value {
@@ -110,7 +113,7 @@ impl Provider for Chat {
     }
 
     fn decoder(&self) -> Box<dyn Decoder> {
-        Box::new(ChatDecoder { xai: self.id == "xai", calls: Vec::new() })
+        Box::new(ChatDecoder { xai: self.id == "xai", calls: Vec::new(), details: Vec::new(), answer: Answer::Start(String::new()) })
     }
 }
 
@@ -165,7 +168,7 @@ impl Chat {
     }
 
     fn assistant(&self, target: &Target, content: &[Part]) -> Option<Value> {
-        let (mut text, mut reasoning, mut calls) = (String::new(), String::new(), Vec::new());
+        let (mut text, mut reasoning, mut details, mut calls) = (String::new(), String::new(), Vec::new(), Vec::new());
         for part in content {
             match part {
                 Part::Text { text: t, .. } => text.push_str(t),
@@ -173,6 +176,7 @@ impl Chat {
                     let foreign = ["anthropic", "google", "openai"].iter().any(|p| !options[p].is_null());
                     if !foreign && target.wrote(options) {
                         reasoning.push_str(t);
+                        details.extend(options["openrouter"]["reasoningDetails"].as_array().into_iter().flatten().cloned());
                     }
                 }
                 Part::ToolCall { tool_call_id, tool_name, input, options } => {
@@ -198,6 +202,15 @@ impl Chat {
         let mut message = json!({ "role": "assistant", "content": if text.is_empty() { Value::Null } else { text.into() } });
         if has_calls {
             message["tool_calls"] = calls.into();
+        }
+        if !details.is_empty() {
+            message["reasoning_details"] = details.into();
+            return Some(message);
+        }
+        if self.id == "mistral" && !reasoning.is_empty() {
+            let thinking = json!({ "type": "thinking", "thinking": [{ "type": "text", "text": reasoning }] });
+            let answer = message["content"].as_str().map(|t| json!({ "type": "text", "text": t }));
+            message["content"] = std::iter::once(thinking).chain(answer).collect();
         }
         // DeepSeek refuses its own tool calls without the field, even empty.
         if let Some(field) = self.reasoning.filter(|_| !reasoning.is_empty() || (has_calls && self.id == "deepseek")) {
@@ -236,12 +249,69 @@ struct PendingCall {
     done: bool,
 }
 
+const THINK: (&str, &str) = ("<think>", "</think>");
+
+/// Where in the answer we are: some servers leave the thinking at its start,
+/// between tags. Holds the text that may still turn out to be a tag.
+enum Answer {
+    Start(String),
+    Thinking(String),
+    Text,
+}
+
 struct ChatDecoder {
     xai: bool,
     calls: Vec<PendingCall>,
+    /// OpenRouter's own record of the thinking, which has to go back unchanged.
+    details: Vec<Value>,
+    answer: Answer,
 }
 
 impl ChatDecoder {
+    fn content(&mut self, text: &str, out: &mut Emitter) {
+        match &mut self.answer {
+            Answer::Text => out.text(text),
+            Answer::Start(held) => {
+                held.push_str(text);
+                let seen = held.trim_start();
+                if let Some(rest) = seen.strip_prefix(THINK.0) {
+                    let rest = rest.trim_start().to_owned();
+                    self.answer = Answer::Thinking(String::new());
+                    self.content(&rest, out);
+                } else if !THINK.0.starts_with(seen) {
+                    out.text(held);
+                    self.answer = Answer::Text;
+                }
+            }
+            Answer::Thinking(held) => {
+                held.push_str(text);
+                if let Some((thought, answer)) = held.split_once(THINK.1) {
+                    out.reasoning(thought);
+                    out.text(answer.trim_start());
+                    self.answer = Answer::Text;
+                } else {
+                    let tag = (1..THINK.1.len()).rev().find(|n| held.ends_with(&THINK.1[..*n])).unwrap_or(0);
+                    let ready = held.len() - tag;
+                    out.reasoning(&held[..ready]);
+                    held.drain(..ready);
+                }
+            }
+        }
+    }
+
+    /// Long entries arrive in pieces.
+    fn detail(&mut self, piece: &Value) {
+        let encrypted = piece["type"] == "reasoning.encrypted";
+        let open = self.details.iter_mut().rfind(|d| !encrypted && d["type"] == piece["type"] && d["index"] == piece["index"]);
+        let (Some(open), Some(fields)) = (open, piece.as_object()) else { return self.details.push(piece.clone()) };
+        for (name, value) in fields.iter().filter(|(_, v)| !v.is_null()) {
+            match (&mut open[name], value) {
+                (Value::String(text), Value::String(more)) if name == "text" || name == "summary" => text.push_str(more),
+                (field, value) => *field = value.clone(),
+            }
+        }
+    }
+
     fn finish_call(call: &mut PendingCall, out: &mut Emitter) {
         if !std::mem::replace(&mut call.done, true) {
             let note = call.signature.take().map(|s| ("google", json!({ "thoughtSignature": s })));
@@ -310,12 +380,15 @@ impl Decoder for ChatDecoder {
             }
         }
         let choice = &event["choices"][0];
-        let delta = &choice["delta"];
+        let delta = if choice["delta"].is_object() { &choice["delta"] } else { &choice["message"] };
+        for detail in delta["reasoning_details"].as_array().into_iter().flatten() {
+            self.detail(detail);
+        }
         if let Some(text) = delta["reasoning_content"].as_str().or(delta["reasoning"].as_str()) {
             out.reasoning(text);
         }
         match &delta["content"] {
-            Value::String(text) => out.text(text),
+            Value::String(text) => self.content(text, out),
             // Mistral's reasoning models send typed pieces.
             Value::Array(pieces) => {
                 for piece in pieces {
@@ -346,6 +419,16 @@ impl Decoder for ChatDecoder {
     }
 
     fn end(&mut self, out: &mut Emitter) {
+        match std::mem::replace(&mut self.answer, Answer::Text) {
+            Answer::Start(held) if !held.trim().is_empty() => out.text(&held),
+            Answer::Thinking(held) => out.reasoning(&held),
+            _ => {}
+        }
+        // Plain thinking goes back as text; only these need the whole record.
+        if self.details.iter().any(|d| d["signature"].is_string() || d["data"].is_string()) {
+            out.open_reasoning();
+            out.note("openrouter", json!({ "reasoningDetails": self.details }));
+        }
         for call in &mut self.calls {
             Self::finish_call(call, out);
         }
@@ -411,6 +494,79 @@ mod tests {
             let call = Call { prompt: serde_json::from_value(wrote(model)).unwrap(), ..Default::default() };
             let body = find("groq").unwrap().body(&target("groq", "m"), &call).unwrap();
             assert_eq!(body["messages"][0]["reasoning"], expected);
+        }
+    }
+
+    #[test]
+    fn the_effort_goes_out_in_each_providers_words() {
+        let sent = |provider: &str, model: &str, effort: &str| {
+            let call = Call { temperature: Some(0.2), provider_options: json!({ "maurf": { "effort": effort, "thoughts": true } }), ..history() };
+            let body = find(provider).unwrap().body(&target(provider, model), &call).unwrap();
+            (body["reasoning_effort"].clone(), body["reasoning_format"].clone(), body["temperature"].clone())
+        };
+        let none = Value::Null;
+        assert_eq!(sent("xai", "grok-4.5", "off"), (json!("low"), none.clone(), json!(0.2)));
+        assert_eq!(sent("deepseek", "deepseek-v4-pro", "medium"), (json!("low"), none.clone(), json!(0.2)));
+        assert_eq!(sent("groq", "qwen/qwen3.8-27b", "off"), (json!("none"), json!("parsed"), json!(0.2)));
+        assert_eq!(sent("groq", "openai/gpt-oss-20b", "high"), (json!("high"), none.clone(), json!(0.2)));
+        assert_eq!(sent("openrouter", "openai/gpt-5.6", "high"), (json!("high"), none.clone(), none.clone()));
+        assert_eq!(sent("groq", "llama-3.3-70b-versatile", "high"), (none.clone(), none, json!(0.2)));
+    }
+
+    #[test]
+    fn openrouters_record_of_the_thinking_returns_unchanged() {
+        let delta = |d: Value| json!({ "choices": [{ "delta": d }] });
+        let text = |t: &str, signature: Value| json!([{ "type": "reasoning.text", "index": 0, "text": t, "signature": signature, "format": "anthropic-claude-v1" }]);
+        let events = [
+            delta(json!({ "reasoning": "let me ", "reasoning_details": text("let me ", Value::Null) })),
+            delta(json!({ "reasoning": "see", "reasoning_details": text("see", Value::Null) })),
+            delta(json!({ "content": "Hi", "reasoning_details": text("", json!("sig")) })),
+        ];
+        let parts = decode(find("openrouter").unwrap().decoder(), &events);
+        assert_eq!(joined(&parts, "reasoning-delta"), "let me see");
+        let mut options = of(&parts, "reasoning-end").last().unwrap()["providerMetadata"].clone();
+        options["maurf"] = json!({ "source": "openrouter", "model": "m" });
+        let prompt = json!([{ "role": "assistant", "content": [
+            { "type": "reasoning", "text": "let me see", "providerOptions": { "maurf": options["maurf"] } },
+            { "type": "text", "text": "Hi" },
+            { "type": "reasoning", "text": "", "providerOptions": options },
+        ] }]);
+        let call = Call { prompt: serde_json::from_value(prompt).unwrap(), ..Default::default() };
+        let sent = |model: &str| find("openrouter").unwrap().body(&target("openrouter", model), &call).unwrap()["messages"][0].clone();
+        assert_eq!(sent("m")["reasoning_details"], text("let me see", json!("sig")));
+        assert!(sent("m")["reasoning"].is_null() && sent("other")["reasoning_details"].is_null());
+        // Without a signature the text alone is enough.
+        let plain = decode(find("openrouter").unwrap().decoder(), &events[..2]);
+        assert!(of(&plain, "reasoning-end")[0]["providerMetadata"]["openrouter"].is_null());
+    }
+
+    #[test]
+    fn mistral_gets_its_thinking_back_as_a_piece() {
+        let prompt = json!([{ "role": "assistant", "content": [
+            { "type": "reasoning", "text": "hm", "providerOptions": { "maurf": { "source": "mistral", "model": "m" } } },
+            { "type": "text", "text": "hi" },
+        ] }]);
+        let call = Call { prompt: serde_json::from_value(prompt).unwrap(), ..Default::default() };
+        let body = find("mistral").unwrap().body(&target("mistral", "m"), &call).unwrap();
+        assert_eq!(
+            body["messages"][0]["content"],
+            json!([{ "type": "thinking", "thinking": [{ "type": "text", "text": "hm" }] }, { "type": "text", "text": "hi" }])
+        );
+    }
+
+    #[test]
+    fn thinking_between_tags_is_told_from_the_answer() {
+        let read = |reply: &str, size: usize| {
+            let chars: Vec<char> = reply.chars().collect();
+            let events: Vec<_> = chars.chunks(size).map(|c| json!({ "choices": [{ "delta": { "content": c.iter().collect::<String>() } }] })).collect();
+            let parts = decode(find("lmstudio").unwrap().decoder(), &events);
+            (joined(&parts, "reasoning-delta").trim_start().to_owned(), joined(&parts, "text-delta").trim_start().to_owned())
+        };
+        for size in 1..12 {
+            assert_eq!(read("\n<think>\na < b </thin é</think>\n\nYes <think>", size), ("a < b </thin é".into(), "Yes <think>".into()), "{size}");
+            assert_eq!(read("<thing> is a tag", size), (String::new(), "<thing> is a tag".into()));
+            assert_eq!(read("<thi", size), (String::new(), "<thi".into()));
+            assert_eq!(read("<think>cut off</", size).0, "cut off</");
         }
     }
 

@@ -4,6 +4,7 @@ import {
   DEFAULT_AUTOCOMPLETE_MODEL,
   DEFAULT_MODEL_ID,
   DEFAULT_STT_PROVIDER,
+  type Effort,
   isCompatModelId,
   isKnownModelId,
   LMSTUDIO_DEFAULT_BASE_URL,
@@ -167,6 +168,8 @@ export type Preferences = {
   sttProvider: SttProvider;
   groqSttModel: string;
   whispercppBaseURL: string;
+  /** The effort picked for each model, by `effortKey`. */
+  reasoningEfforts: Record<string, Effort>;
   favoriteModelIds: string[];
   recentModelIds: string[];
   vimMode: boolean;
@@ -274,6 +277,7 @@ const KEY_NVIDIA_MODEL_ID = "nvidiaModelId";
 const KEY_STT_PROVIDER = "sttProvider";
 const KEY_GROQ_STT_MODEL = "groqSttModel";
 const KEY_WHISPERCPP_BASE_URL = "whispercppBaseURL";
+const KEY_REASONING_EFFORTS = "reasoningEfforts";
 const KEY_FAVORITE_MODELS = "favoriteModelIds";
 const KEY_RECENT_MODELS = "recentModelIds";
 const KEY_VIM_MODE = "vimMode";
@@ -360,8 +364,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   restoreWindowState: true,
   autocompleteEnabled: false,
   autocompleteTrigger: "auto",
-  autocompleteProvider: "cerebras",
-  autocompleteModelId: DEFAULT_AUTOCOMPLETE_MODEL.cerebras ?? "",
+  autocompleteProvider: "auto",
+  autocompleteModelId: "",
   lmstudioBaseURL: LMSTUDIO_DEFAULT_BASE_URL,
   lmstudioModelId: "",
   mlxBaseURL: MLX_DEFAULT_BASE_URL,
@@ -378,6 +382,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   sttProvider: DEFAULT_STT_PROVIDER,
   groqSttModel: "whisper-large-v3-turbo",
   whispercppBaseURL: WHISPERCPP_DEFAULT_BASE_URL,
+  reasoningEfforts: {},
   favoriteModelIds: [],
   recentModelIds: [],
   vimMode: false,
@@ -548,6 +553,9 @@ export async function loadPreferences(): Promise<Preferences> {
     whispercppBaseURL:
       get<string>(KEY_WHISPERCPP_BASE_URL) ??
       DEFAULT_PREFERENCES.whispercppBaseURL,
+    reasoningEfforts:
+      get<Record<string, Effort>>(KEY_REASONING_EFFORTS) ??
+      DEFAULT_PREFERENCES.reasoningEfforts,
     favoriteModelIds: (
       get<string[]>(KEY_FAVORITE_MODELS) ?? DEFAULT_PREFERENCES.favoriteModelIds
     ).filter((id) => isCompatModelId(id) || isKnownModelId(id)),
@@ -854,6 +862,12 @@ export async function setWhispercppBaseURL(value: string): Promise<void> {
   await writePref(KEY_WHISPERCPP_BASE_URL, value.trim());
 }
 
+export async function setReasoningEfforts(
+  value: Record<string, Effort>,
+): Promise<void> {
+  await writePref(KEY_REASONING_EFFORTS, value);
+}
+
 export async function setFavoriteModelIds(value: string[]): Promise<void> {
   await writePref(KEY_FAVORITE_MODELS, value);
 }
@@ -1131,6 +1145,7 @@ export async function onPreferencesChange(
     [KEY_STT_PROVIDER]: "sttProvider",
     [KEY_GROQ_STT_MODEL]: "groqSttModel",
     [KEY_WHISPERCPP_BASE_URL]: "whispercppBaseURL",
+    [KEY_REASONING_EFFORTS]: "reasoningEfforts",
     [KEY_FAVORITE_MODELS]: "favoriteModelIds",
     [KEY_RECENT_MODELS]: "recentModelIds",
     [KEY_VIM_MODE]: "vimMode",

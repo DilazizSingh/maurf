@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Fix {
+    /// A field, or one inside it: `reasoning.summary`.
     Drop(&'static str),
     /// OpenAI's newer models renamed `max_tokens`.
     RenameMaxTokens,
@@ -30,14 +31,40 @@ static NO_IMAGES: LazyLock<Regex> = LazyLock::new(|| {
 static MAX_OUTPUT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"max_tokens`?: \d+ > (\d+), which is the maximum").expect("limit pattern"));
 
+/// Complaints about the thinking setting, not about thinking in the history.
+static THINKING_SETTING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)thinking\.|budget_tokens|adaptive|"thinking: |expected [`'"]?thinking|support[^.]*thinking|thinking[^.]*(support|permitted|unknown)|(unknown|unrecognized|unexpected)[^.]*thinking"#)
+        .expect("thinking pattern")
+});
+
 const IMAGE_NOTE: &str = "[An image was attached here, but this model can't see images.]";
 
 /// What to change in `body` after a server refused it with `problem`.
 pub fn plan(body: &Value, problem: &str) -> Option<Fix> {
-    for field in ["stream_options", "reasoning_effort", "output_config", "top_p", "temperature"] {
+    let would_change = |fix: Fix| apply(&mut body.clone(), fix);
+    let lower = problem.to_lowercase();
+    if !lower.contains("signature") && THINKING_SETTING.is_match(problem) && !body["thinking"].is_null() {
+        return Some(Fix::Drop("thinking"));
+    }
+    for field in ["stream_options", "reasoning_effort", "reasoning_format", "output_config", "top_p", "temperature"] {
         if problem.contains(field) && !body[field].is_null() {
             return Some(Fix::Drop(field));
         }
+    }
+    // OpenAI shows summaries only to verified organizations.
+    if body["reasoning"].is_object() && lower.contains("reasoning") {
+        let about_summary = lower.contains("summar") && !body["reasoning"]["summary"].is_null();
+        let field = if about_summary { "reasoning.summary" } else { "reasoning.effort" };
+        if would_change(Fix::Drop(field)) {
+            return Some(Fix::Drop(field));
+        }
+    }
+    if (lower.contains("thinking") || lower.contains("budget")) && would_change(Fix::Drop("generationConfig.thinkingConfig")) {
+        return Some(Fix::Drop("generationConfig.thinkingConfig"));
+    }
+    let about_history = lower.contains("reasoning_content") || lower.contains("reasoning_details");
+    if (lower.contains("reasoning") || lower.contains("thinking")) && !about_history && !body["reasoning_effort"].is_null() {
+        return Some(Fix::Drop("reasoning_effort"));
     }
     if problem.contains("max_completion_tokens") && !body["max_tokens"].is_null() {
         return Some(Fix::RenameMaxTokens);
@@ -45,7 +72,6 @@ pub fn plan(body: &Value, problem: &str) -> Option<Fix> {
     if let Some(limit) = MAX_OUTPUT.captures(problem).and_then(|c| c[1].parse().ok()) {
         return (body["max_tokens"].as_u64() > Some(limit)).then_some(Fix::MaxTokens(limit));
     }
-    let would_change = |fix: Fix| apply(&mut body.clone(), fix);
     if problem.contains("thinking") || problem.contains("signature") {
         if let Some(fix) = [Fix::OldThinking, Fix::AllThinking].into_iter().find(|f| would_change(*f)) {
             return Some(fix);
@@ -59,9 +85,19 @@ pub fn plan(body: &Value, problem: &str) -> Option<Fix> {
 
 /// Whether the fix changed anything.
 pub fn apply(body: &mut Value, fix: Fix) -> bool {
-    let Some(root) = body.as_object_mut() else { return false };
+    let Some(mut root) = body.as_object_mut() else { return false };
     match fix {
-        Fix::Drop(field) => root.remove(field).is_some(),
+        Fix::Drop(path) => {
+            let mut names = path.split('.');
+            let last = names.next_back().unwrap_or_default();
+            for name in names {
+                match root.get_mut(name).and_then(Value::as_object_mut) {
+                    Some(inner) => root = inner,
+                    None => return false,
+                }
+            }
+            root.remove(last).is_some()
+        }
         Fix::RenameMaxTokens => match root.remove("max_tokens") {
             Some(limit) => root.insert("max_completion_tokens".into(), limit).is_none(),
             None => false,
@@ -74,8 +110,8 @@ pub fn apply(body: &mut Value, fix: Fix) -> bool {
             over
         }
         Fix::Reasoning => each_message(body, |m| {
-            let m = m.as_object_mut();
-            m.is_some_and(|m| m.remove("reasoning_content").is_some() | m.remove("reasoning").is_some())
+            let Some(m) = m.as_object_mut() else { return false };
+            ["reasoning_content", "reasoning", "reasoning_details"].into_iter().fold(false, |changed, field| m.remove(field).is_some() | changed)
         }),
         Fix::Images => each_message(body, |m| {
             let mut changed = false;
@@ -156,6 +192,31 @@ mod tests {
         assert!(one["top_p"].is_null() && one["temperature"] == 1);
         assert_eq!(fixed(json!({ "max_tokens": 64000 }), "max_tokens: 64000 > 8192, which is the maximum allowed")["max_tokens"], 8192);
         assert_eq!(plan(&body, "prompt is too long"), None);
+    }
+
+    #[test]
+    fn a_refused_thinking_setting_goes_and_the_history_stays() {
+        let history = json!([{ "role": "assistant", "content": [{ "type": "thinking", "signature": "s" }, { "type": "text", "text": "a" }] }]);
+        let claude = json!({ "thinking": { "type": "adaptive" }, "output_config": { "effort": "low" }, "messages": history });
+        for problem in [
+            r#""thinking.type.disabled" is not supported for this model. Use "thinking.type.adaptive" and "output_config.effort" instead."#,
+            "adaptive thinking is not supported on this model",
+            "messages.1.content.0.type: Expected `thinking` or `redacted_thinking`, but found `tool_use`.",
+            r#"{"message":"thinking: Extra inputs are not permitted"}"#,
+        ] {
+            let body = fixed(claude.clone(), problem);
+            assert!(body["thinking"].is_null() && body["messages"] == history, "{problem}");
+        }
+        let openai = json!({ "reasoning": { "effort": "none", "summary": "auto" } });
+        let unverified = "Your organization must be verified to generate reasoning summaries.";
+        assert_eq!(fixed(openai.clone(), unverified)["reasoning"], json!({ "effort": "none" }));
+        let level = r#"{"message":"Unsupported value: 'none'","param":"reasoning.effort"}"#;
+        assert_eq!(fixed(openai, level)["reasoning"], json!({ "summary": "auto" }));
+        let gemini = json!({ "generationConfig": { "topP": 1, "thinkingConfig": { "thinkingLevel": "low" } } });
+        assert_eq!(fixed(gemini, "Thinking level is not supported for this model.")["generationConfig"], json!({ "topP": 1 }));
+        let chat = json!({ "reasoning_effort": "none", "messages": [{ "role": "assistant", "reasoning_content": "x" }] });
+        assert!(fixed(chat.clone(), "Reasoning is mandatory for this endpoint and cannot be disabled.")["reasoning_effort"].is_null());
+        assert!(fixed(chat, "Unknown field reasoning_content")["messages"][0]["reasoning_content"].is_null());
     }
 
     #[test]

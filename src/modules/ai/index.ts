@@ -6,6 +6,7 @@ export {
 } from "./components/lazy";
 export { useAiBootstrap } from "./hooks/useAiBootstrap";
 export { useModelGuard } from "./hooks/useModelOptions";
+export { useModelRegistry } from "./hooks/useModelRegistry";
 export { useSelectionAskAi } from "./hooks/useSelectionAskAi";
 export { useAiLiveBridge } from "./lib/useAiLiveBridge";
 export { LocalAgentNotificationsBridge } from "./components/LocalAgentNotificationsBridge";

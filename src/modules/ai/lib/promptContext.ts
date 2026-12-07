@@ -1,8 +1,10 @@
 import type { UIMessage } from "@ai-sdk/react";
 import { type BuiltContext, codeIntel, type ContextSignals } from "@/modules/codeintel/lib/native";
 import { usePreferencesStore } from "@/modules/settings/preferences";
-import { contextLimitFor, formatProvider } from "../config";
+import { formatProvider } from "../config";
 import { contextOf, useContextStore } from "../store/contextStore";
+import { fetchCaps } from "./modelCaps";
+import { modelRef } from "./modelOptions";
 
 /** A prompt is sent without code rather than held up longer than this. */
 const PATIENCE_MS = 1_000;
@@ -26,10 +28,9 @@ type Request = {
 export async function pickContext(r: Request): Promise<BuiltContext | null> {
   const prefs = usePreferencesStore.getState();
   const { pinned, removed, last, usage } = contextOf(useContextStore.getState(), r.sessionId);
-  const window = contextLimitFor(r.modelId, prefs);
   const late = new Promise<null>((resolve) => setTimeout(resolve, PATIENCE_MS, null));
-  const built = codeIntel
-    .buildContext(r.root, {
+  const built = fetchCaps(modelRef(r.modelId, prefs))
+    .then(({ contextWindow: window }) => codeIntel.buildContext(r.root, {
       ...(r.signals ?? { active: null, open: [], selection: null, terminal: null, cwd: null }),
       prompt: r.prompt,
       earlier: r.earlier.slice(-2).reverse(),
@@ -42,7 +43,7 @@ export async function pickContext(r: Request): Promise<BuiltContext | null> {
       preview: r.preview ?? false,
       shareMemory: prefs.memoryInProject,
       memoryOnly: r.signals === null,
-    })
+    }))
     .catch(() => null);
   return r.preview ? built : Promise.race([built, late]);
 }

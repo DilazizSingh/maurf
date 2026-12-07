@@ -8,20 +8,18 @@ import {
 } from "ai";
 import {
   DEFAULT_MODEL_ID,
-  contextLimitFor,
   customEndpointOf,
   formatProvider,
   getProvider,
   isCompatModelId,
+  keepsReasoning,
   LMSTUDIO_DEFAULT_BASE_URL,
   MAX_AGENT_STEPS,
   maxOutputFor,
   MLX_DEFAULT_BASE_URL,
-  modelKeepsReasoning,
   OLLAMA_DEFAULT_BASE_URL,
   providerNeedsKey,
   resolveModel,
-  selectSystemPrompt,
   type CustomEndpoint,
   type ProviderId,
 } from "../config";
@@ -29,6 +27,8 @@ import type { AgentMode } from "../store/planStore";
 import { buildTools, type ToolContext } from "../tools/tools";
 import { type ContextFit, fitEveryStep } from "./contextFit";
 import type { ProviderKeys, CustomEndpointKeys } from "./keyring";
+import { fetchProfile, reasoningOptions } from "./modelCaps";
+import { modelRef } from "./modelOptions";
 import { endpointTarget } from "./modelTarget";
 import { nativeModel } from "./nativeModel";
 import { prepareAgentPrompt } from "./prompt";
@@ -255,6 +255,8 @@ export type AgentUsage = {
   inputTokens: number;
   outputTokens: number;
   cachedInputTokens: number;
+  /** Part of `outputTokens`. */
+  reasoningTokens: number;
 };
 
 export type AgentUsageDelta = AgentUsage & {
@@ -315,19 +317,22 @@ export async function runAgentStream(opts: RunAgentOptions) {
   const info = resolveModel(modelId, endpoints);
   const provider = formatProvider(modelId, endpoints);
   const custom = customEndpointOf(modelId, endpoints);
+  const ref = modelRef(modelId, opts);
+  const profile = await fetchProfile(ref);
 
   const stableSystem = buildStableSystem(
-    custom?.systemPrompt?.trim() || selectSystemPrompt(modelId),
+    custom?.systemPrompt?.trim() || profile.prompt,
     opts.agentPersona ?? null,
     opts.customInstructions,
     opts.projectMemory ?? null,
   );
 
   const history = await convertToModelMessages(opts.uiMessages);
-  const keepsReasoning = modelKeepsReasoning(info);
   const prunedHistory = pruneMessages({
     messages: history,
-    reasoning: keepsReasoning ? "none" : "before-last-message",
+    reasoning: keepsReasoning(info.provider, profile.caps.reasoning)
+      ? "none"
+      : "before-last-message",
     emptyMessages: "remove",
   });
   const mode = opts.mode ?? "agent";
@@ -347,8 +352,8 @@ export async function runAgentStream(opts: RunAgentOptions) {
     allowSystemInMessages: false,
     tools,
     prepareStep: fitEveryStep({
-      window: contextLimitFor(modelId, opts),
-      maxOutput: custom && maxOutputFor(custom),
+      window: profile.caps.contextWindow,
+      maxOutput: (custom && maxOutputFor(custom)) ?? profile.caps.outputLimit ?? undefined,
       provider,
       system: prompt.system.map((m) => m.content).join("\n\n"),
       tools,
@@ -356,6 +361,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
     }),
     stopWhen: stepCountIs(MAX_AGENT_STEPS),
     abortSignal: opts.abortSignal,
+    providerOptions: reasoningOptions(ref, true),
     onStepFinish: (step) => {
       stepsSeen++;
       if (opts.onStep) {
@@ -374,6 +380,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
           inputTokens: stepInput,
           outputTokens: u.outputTokens ?? 0,
           cachedInputTokens: stepCached,
+          reasoningTokens: u.outputTokenDetails?.reasoningTokens ?? 0,
           lastInputTokens: stepInput,
           lastCachedTokens: stepCached,
         });

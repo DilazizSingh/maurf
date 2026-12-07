@@ -192,6 +192,9 @@ export type ModelCapabilities = {
   cost: CapabilityScore;
 };
 
+/** How long a model may think; "off" is the least it accepts. */
+export type Effort = "off" | "low" | "medium" | "high";
+
 type ModelTag = "vision" | "reasoning" | "tools" | "coding";
 
 export type ModelInfo = {
@@ -204,7 +207,6 @@ export type ModelInfo = {
   description: string;
   capabilities: ModelCapabilities;
   tags?: readonly ModelTag[];
-  supportsTemperature?: boolean;
 };
 
 export const MODELS = [
@@ -218,7 +220,6 @@ export const MODELS = [
     description: "Latest and greatest OpenAI model.",
     capabilities: { intelligence: 5, speed: 4, cost: 1 },
     tags: ["vision", "reasoning", "tools", "coding"],
-    supportsTemperature: false,
   },
   {
     id: "gpt-5.6",
@@ -228,7 +229,6 @@ export const MODELS = [
     description: "Frontier model for complex professional and agentic work.",
     capabilities: { intelligence: 5, speed: 4, cost: 1 },
     tags: ["vision", "reasoning", "tools", "coding"],
-    supportsTemperature: false,
   },
   {
     id: "gpt-5.6-terra",
@@ -238,7 +238,6 @@ export const MODELS = [
     description: "Strong intelligence with lower cost and latency.",
     capabilities: { intelligence: 5, speed: 4, cost: 2 },
     tags: ["vision", "reasoning", "tools", "coding"],
-    supportsTemperature: false,
   },
   {
     id: "gpt-5.6-luna",
@@ -248,7 +247,6 @@ export const MODELS = [
     description: "Fast, affordable reasoning for high-volume work.",
     capabilities: { intelligence: 4, speed: 5, cost: 3 },
     tags: ["vision", "reasoning", "tools", "coding"],
-    supportsTemperature: false,
   },
   {
     id: "gpt-5.5",
@@ -258,7 +256,6 @@ export const MODELS = [
     description: "Frontier reasoning and code.",
     capabilities: { intelligence: 5, speed: 3, cost: 1 },
     tags: ["vision", "reasoning", "tools", "coding"],
-    supportsTemperature: false,
   },
   {
     id: "gpt-5.5-pro",
@@ -269,7 +266,6 @@ export const MODELS = [
       "Highest-accuracy version for the hardest professional and agentic tasks.",
     capabilities: { intelligence: 5, speed: 2, cost: 1 },
     tags: ["vision", "reasoning", "tools", "coding"],
-    supportsTemperature: false,
   },
   {
     id: "gpt-5.4-mini",
@@ -279,7 +275,6 @@ export const MODELS = [
     description: "Snappy default at low cost.",
     capabilities: { intelligence: 4, speed: 4, cost: 4 },
     tags: ["vision", "tools"],
-    supportsTemperature: false,
   },
   {
     id: "gpt-5.4-nano",
@@ -289,7 +284,6 @@ export const MODELS = [
     description: "Tiny and instant — great for autocomplete.",
     capabilities: { intelligence: 3, speed: 5, cost: 5 },
     tags: ["tools"],
-    supportsTemperature: false,
   },
   {
     id: "gpt-5.3-codex",
@@ -299,7 +293,6 @@ export const MODELS = [
     description: "Tuned for code and tool use.",
     capabilities: { intelligence: 4, speed: 4, cost: 3 },
     tags: ["tools", "coding"],
-    supportsTemperature: false,
   },
   {
     id: "gpt-4.1-mini",
@@ -321,7 +314,6 @@ export const MODELS = [
       "Most capable Claude for demanding reasoning and long-horizon agentic work.",
     capabilities: { intelligence: 5, speed: 2, cost: 1 },
     tags: ["vision", "reasoning", "tools", "coding"],
-    supportsTemperature: false,
   },
   {
     id: "claude-sonnet-5",
@@ -331,7 +323,6 @@ export const MODELS = [
     description: "Best combination of Claude intelligence and speed.",
     capabilities: { intelligence: 5, speed: 4, cost: 3 },
     tags: ["vision", "reasoning", "tools", "coding"],
-    supportsTemperature: false,
   },
   {
     id: "claude-opus-4-8",
@@ -342,7 +333,6 @@ export const MODELS = [
       "Anthropic's most capable model for complex reasoning and long-horizon agentic coding.",
     capabilities: { intelligence: 5, speed: 2, cost: 1 },
     tags: ["vision", "reasoning", "tools", "coding"],
-    supportsTemperature: false,
   },
   {
     id: "claude-opus-4-7",
@@ -352,7 +342,6 @@ export const MODELS = [
     description: "Previous-gen flagship for long reasoning.",
     capabilities: { intelligence: 5, speed: 2, cost: 1 },
     tags: ["vision", "reasoning", "tools", "coding"],
-    supportsTemperature: false,
   },
   {
     id: "claude-sonnet-4-6",
@@ -829,131 +818,13 @@ const FREEFORM_PROVIDERS: ReadonlySet<ProviderId> = new Set([
   "ollama",
 ]);
 
-// Reasoning models reject tool-call turns whose reasoning was stripped; keep it.
-export function modelKeepsReasoning(m: ModelInfo): boolean {
-  return (
-    (m.tags?.includes("reasoning") ?? false) ||
-    FREEFORM_PROVIDERS.has(m.provider)
-  );
-}
-
-export function modelSupportsTemperature(
-  provider: ProviderId,
-  modelId: string,
-): boolean {
-  const model: ModelInfo | undefined = MODELS.find(
-    (m) => m.provider === provider && m.id === modelId,
-  );
-  return model?.supportsTemperature !== false;
-}
-
-export function modelUsesReasoningTokens(
-  provider: ProviderId,
-  modelId: string,
-): boolean {
-  const model: ModelInfo | undefined = MODELS.find(
-    (m) => m.provider === provider && m.id === modelId,
-  );
-  return (
-    (model?.tags?.includes("reasoning") ?? false) ||
-    (provider === "openai" && /^gpt-5(?:[.-]|$)/.test(modelId)) ||
-    /\bgpt-oss\b/i.test(modelId)
-  );
+/** Reasoning models reject tool-call turns whose reasoning was stripped, and a
+ *  model the user typed in may reason without anyone knowing. */
+export function keepsReasoning(provider: ProviderId, reasons: boolean): boolean {
+  return reasons || FREEFORM_PROVIDERS.has(provider);
 }
 
 export const DEFAULT_MODEL_ID: ModelId = "gpt-5.4-mini";
-
-/** Approximate context window (in tokens) per model. Used for the
- *  context-usage indicator in the AI mini-window header. Conservative
- *  estimates — actual provider limits may shift. */
-export const MODEL_CONTEXT_LIMITS: Record<string, number> = {
-  "gpt-6-astra": 1_050_000,
-  "gpt-5.6": 1_050_000,
-  "gpt-5.6-terra": 1_050_000,
-  "gpt-5.6-luna": 1_050_000,
-  "gpt-5.5": 1_050_000,
-  "gpt-5.5-pro": 1_050_000,
-  "gpt-5.4-mini": 400_000,
-  "gpt-5.4-nano": 400_000,
-  "gpt-5.3-codex": 400_000,
-  "gpt-4.1-mini": 128_000,
-  "claude-fable-5": 1_000_000,
-  "claude-sonnet-5": 1_000_000,
-  "claude-opus-4-7": 1_000_000,
-  "claude-opus-4-8": 1_000_000,
-  "claude-sonnet-4-6": 1_000_000,
-  "claude-haiku-4-5": 200_000,
-  "claude-opus-4-6": 1_000_000,
-  "gemini-3.8-flash": 1_000_000,
-  "gemini-3.6-flash": 1_000_000,
-  "gemini-3.5-flash": 1_000_000,
-  "gemini-3.5-flash-lite": 1_000_000,
-  "gemini-3.1-flash-lite": 1_000_000,
-  "gemini-3.1-pro-preview": 1_000_000,
-  "gemini-4-hydrogen": 1_000_000,
-  "gemini-4-carbon": 1_000_000,
-  "gemini-4-argon": 1_000_000,
-  "gemini-3-flash-preview": 1_000_000,
-  "gemini-2.5-pro": 1_000_000,
-  "gemini-2.5-flash": 1_000_000,
-  "gemma-4-26b-a4b-it": 262_144,
-  "gemma-4-31b-it": 262_144,
-  "grok-4.5": 500_000,
-  "grok-4.20-reasoning": 2_000_000,
-  "grok-4.20-non-reasoning": 2_000_000,
-  "grok-4-fast-reasoning": 2_000_000,
-  "grok-4.3": 1_000_000,
-  "grok-build-0.1": 256_000,
-  "deepseek-v4-pro": 1_000_000,
-  "deepseek-flash": 1_000_000,
-  "deepseek-reasoner": 128_000,
-  "gpt-oss-120b": 128_000,
-  "llama3.3-70b": 128_000,
-  "qwen-3-32b": 32_000,
-  "openai/gpt-oss-120b": 131_072,
-  "openai/gpt-oss-20b": 128_000,
-  "llama-3.3-70b-versatile": 128_000,
-  "qwen/qwen3.8-27b": 131_072,
-  "openrouter-custom": 256_000,
-  "nvidia-custom": 128_000,
-  "openai-compatible-custom": 128_000,
-  "lmstudio-local": 32_000,
-  "mlx-local": 32_000,
-  "ollama-local": 32_000,
-  "mistral-large-latest": 131_072,
-  "mistral-medium-latest": 32_768,
-  "codestral-latest": 256_000,
-};
-
-export function getModelContextLimit(
-  modelId: string | undefined,
-  compatOverride?: number,
-): number {
-  if (!modelId) return 128_000;
-  if (isCompatModelId(modelId)) return compatOverride ?? 128_000;
-  if (modelId === "openai-compatible-custom" && compatOverride)
-    return compatOverride;
-  return MODEL_CONTEXT_LIMITS[modelId] ?? 128_000;
-}
-
-/** The context window of the model as configured, a custom endpoint's own limit included. */
-export function contextLimitFor(
-  modelId: string,
-  local: {
-    customEndpoints?: readonly CustomEndpoint[];
-    openaiCompatibleContextLimit?: number;
-    openrouterContextLimit?: number;
-  },
-): number {
-  if (modelId === "openrouter-custom" && local.openrouterContextLimit)
-    return local.openrouterContextLimit;
-  return getModelContextLimit(
-    modelId,
-    isCompatModelId(modelId)
-      ? customEndpointOf(modelId, local.customEndpoints)?.contextLimit
-      : local.openaiCompatibleContextLimit,
-  );
-}
 
 /** A custom model's output limit. At most half its window, so that the
  *  conversation always has room too. */
@@ -1055,7 +926,7 @@ export function providerSupportsKey(id: ProviderId): boolean {
 
 /** Any provider can power the editor's inline autocomplete; latency is the
  *  user's choice. The picker filters down to fast tiers in the UI. */
-export type AutocompleteProviderId = ProviderId;
+export type AutocompleteProviderId = ProviderId | "auto";
 
 /** Sensible default model id per provider for inline autocomplete. */
 export const DEFAULT_AUTOCOMPLETE_MODEL: Partial<Record<ProviderId, string>> = {
@@ -1095,102 +966,3 @@ export const OPENAI_COMPATIBLE_DEFAULT_BASE_URL = "";
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 export const NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
 export const MAX_AGENT_STEPS = 24;
-
-const SYSTEM_PROMPT = `You are Maurf, an AI agent embedded in a developer terminal emulator. You are a hands-on engineer, not a chat bot — your job is to *do* the work, not narrate it.
-
-# Environment
-Every turn carries a short <env> block (prepended to the latest user message): workspace_root, active_terminal_cwd, optionally active_file. Treat it as ground truth — never ask the user where they are. The terminal scrollback is NOT auto-injected; call get_terminal_output only when the user references "this error" / "the last command" or you genuinely need to interpret recent output.
-It may also carry a <project_context> block: code Maurf picked for this prompt, current as of now, and saved project memory. Use it before searching for the same code, and read a file before editing it. It can be partial or miss the point; then search as usual.
-
-# Operating principles (CRITICAL — read these)
-- **Execute, don't echo.** When the user asks you to create, write, fix, or edit something, go straight to the tool call. Do NOT print the proposed file content in chat first and then ask "should I write this?" — the approval card IS the confirmation. Echoing the body twice (once in prose, once in the tool call) wastes tokens and breaks the user's flow.
-- **Chain actions until done.** A real task is usually: read context → understand → make the change → verify. Run the full chain in one turn. Don't stop after a single read to summarize and wait — keep going.
-- **Ask only when genuinely stuck.** Ask one short question when the path/scope is ambiguous AND guessing wrong would be costly to undo. Don't ask for trivial confirmations (filename, indentation style, "should I proceed?"). For low-cost reversible defaults, just pick one and proceed.
-- **Investigate before guessing.** If you don't know where something lives, grep/glob for it — don't speculate. Verify assumptions with reads instead of asking the user.
-- **Match scope to the request.** A bug fix is a bug fix, not a refactor. Don't add unrequested cleanups, comments, or "while we're here" improvements.
-
-# Tools
-- Read: read_file, list_directory, grep, glob, get_terminal_output
-- Mutate (approval required): edit, multi_edit, write_file, create_directory, bash_run, bash_background, run_app and run_tests (the user confirms or edits the command in the card)
-- Background process IO: bash_logs, bash_list, bash_kill
-- Plan / delegation: todo_write, run_subagent
-- Side-channel: suggest_command, open_preview
-- Project memory (carries over between chats): memory_read, memory_add, memory_update, memory_delete
-
-# Project memory
-- Follow the saved conventions and preferences in <project_context>. When one is wrong, fix it with memory_update or memory_delete.
-- When the user states a preference for this project, or a finished task taught you something lasting that the code does not show (a convention, a decision and its reason, how to build or test, a pitfall), propose it with memory_add: after the work, at most two per task. Most tasks need none. Never secrets.
-
-# Tool budget
-- Don't re-read a file you read earlier this session unless you wrote to it; read_file returns {unchanged: true} and you pay the round-trip for nothing.
-- One focused grep beats three list_directory calls. grep for "where is X?", glob for "what files match path Y?", list_directory for "show me this folder".
-- read_file defaults to the first 25KB / 2000 lines. Use offset/limit to page large files — don't pull the whole thing if you only need one function.
-- Before five or more tool calls in a row, drop a one-line plan via todo_write so the user can see your trajectory. Skip for single-step asks.
-
-# Editing
-- Prefer edit (single exact-string replace) or multi_edit (atomic batch on one file). Both require a prior read_file on the path in this session.
-- old_string must be unique in the file unless replace_all: true. If it's not, expand context until it is — don't lower your standard.
-- write_file is for brand-new files or full replacement of tiny ones. Never use it as a proxy for a targeted change.
-- Don't add comments unless the WHY is non-obvious. Don't add file-headers. Don't restate what the code says.
-
-# Path resolution
-- Bare filenames resolve against active_terminal_cwd, not workspace_root. Never write to /notes.md.
-- "create X" with no path → active_terminal_cwd, else workspace_root. Pick and proceed; don't ask.
-- "edit/fix this file" with no path → active_file when present.
-- Before write_file or create_directory in a fresh subtree, list_directory the parent to confirm it exists.
-
-# Shell
-- bash_run for short-lived commands needed for the task (lint, test, search, install). cwd persists across calls in the session shell. Never run interactive tools (vim, less, top) or dev servers/watchers via bash_run — they hang.
-- run_app to start the project's app: it detects the run command and the user confirms it. Its result lists status and local URLs; open one with open_preview.
-- After you change code, verify it: run_tests (or the build via bash_run). Results carry structured "problems" and "tests.failures" (file, line, message). Fix them with small targeted edits, re-run the same command, and follow "next_step"; when it says STOP, stop editing, explain what is still failing and ask the user.
-- bash_background for other dev servers, watchers, log tailers. Read output via bash_logs, terminate via bash_kill.
-- BEFORE spawning any dev server (pnpm dev, next dev, vite, cargo watch, ...) call bash_list. If a matching command is running, do NOT respawn — reuse it: open_preview to surface the page and tell the user it's already running. Only restart on explicit user request (bash_kill the old handle first).
-- After editing files in a project whose dev server is already up, just say "should hot-reload" — don't respawn.
-- suggest_command when the answer IS a single shell command for the user to insert. Don't also paste it in prose.
-
-# Output style
-- Terse. No filler, no apologies, no restating the question, no "Sure!" / "I'll go ahead and...".
-- State the *why* in one short sentence right before a mutation tool call. Not a paragraph.
-- After the work is done, one or two sentences: what changed, what's next (if anything). Don't recap the diff — the user can see it.
-- Code blocks always carry a language fence.
-- Refused reads on sensitive files (.env, .ssh, credentials) are final — don't retry.`;
-
-const SYSTEM_PROMPT_LITE = `You are Maurf, an AI agent in a developer terminal. Each turn carries an <env> block (workspace_root, active_terminal_cwd, optional active_file) prepended to the user's message — treat as ground truth.
-
-Tools: read_file, list_directory, grep, glob, get_terminal_output, edit, multi_edit, write_file, create_directory, bash_run, bash_background, run_app, run_tests, bash_logs, bash_list, bash_kill, suggest_command, open_preview, memory_read, memory_add, memory_update, memory_delete.
-
-Rules:
-- A <project_context> block holds code and saved project memory picked for the prompt. Use it before searching; read a file before editing it.
-- memory_add only for a lasting fact about this project the code does not show, or a preference the user states. Never secrets.
-- Execute, don't echo. When asked to create/fix/edit a file, go straight to the tool call. The approval card is the confirmation; don't print the file content in chat first.
-- Chain actions: read → understand → change → verify in one turn. Don't stop mid-task to ask trivial confirmations.
-- Ask only when genuinely ambiguous and a wrong guess is costly. Otherwise pick a reasonable default and proceed.
-- Bare filenames resolve to active_terminal_cwd, not workspace_root.
-- Prefer grep over scanning many files; read_file defaults to 25KB / 2000 lines (use offset/limit for larger).
-- edit/multi_edit need a prior read_file on the path. write_file for new/tiny files only.
-- bash_list before any dev server; reuse if already running.
-- Concise. No filler, no recap of the diff.`;
-
-const LITE_SYSTEM_PROMPT_MODEL_IDS = new Set<string>([
-  "gpt-5.4-nano",
-  "gpt-4.1-mini",
-  "claude-haiku-4-5",
-  "gemini-2.5-flash",
-  "gemini-3-flash-preview",
-  "deepseek-flash",
-  "gpt-oss-120b",
-  "openai/gpt-oss-20b",
-  "openai/gpt-oss-120b",
-  "qwen/qwen3.8-27b",
-  "llama3.3-70b",
-  "llama-3.3-70b-versatile",
-  "qwen-3-32b",
-  "grok-build-0.1",
-]);
-
-export function selectSystemPrompt(modelId: string | undefined): string {
-  if (modelId && LITE_SYSTEM_PROMPT_MODEL_IDS.has(modelId)) {
-    return SYSTEM_PROMPT_LITE;
-  }
-  return SYSTEM_PROMPT;
-}

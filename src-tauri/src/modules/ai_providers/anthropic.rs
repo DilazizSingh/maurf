@@ -8,32 +8,51 @@ use serde_json::{json, Value};
 use super::call::{image_type, safe_id, Call, Message, Part, ToolChoice};
 use super::stream::Emitter;
 use super::{endpoint, has_version, Decoder, Headers, Provider, Target};
+use crate::modules::ai_models::Effort;
 
 pub struct Messages;
 
-/// Anthropic requires a limit. These are the models' own maximums, or plenty
-/// for one reply where the maximum is far beyond it.
-fn default_max_tokens(model: &str) -> u64 {
-    const LIMITS: &[(&str, u64)] = &[
-        ("claude-3-haiku", 4096),
-        ("claude-3-5", 8192),
-        ("opus-4-1", 32_000),
-        ("opus-4-0", 32_000),
-        ("opus-4-2", 32_000),
-        ("claude", 64_000),
-    ];
-    LIMITS.iter().find(|(name, _)| model.contains(name)).map_or(32_000, |(_, limit)| *limit)
-}
+/// Anthropic requires a limit. This is plenty for one reply where the model's
+/// own maximum is far beyond it.
+const ENOUGH: u64 = 64_000;
 
-/// Opus 4.7, Sonnet 5 and everything after them refuse sampling settings.
-fn fixed_sampling(model: &str) -> bool {
+/// Claude 4.6 and later decide themselves how much to think, within an effort.
+/// Older ones, and other models behind this API, take a number of tokens.
+fn adaptive(model: &str) -> bool {
     let Some(name) = model.split("claude-").nth(1) else { return false };
-    let mut numbers = name.split('-').skip(1).map_while(|n| n.parse::<u32>().ok());
+    let mut numbers = name.split(['-', '.']).skip(1).map_while(|n| n.parse::<u32>().ok());
     match (numbers.next(), numbers.next()) {
-        (Some(4), Some(minor)) => (7..100).contains(&minor),
+        (Some(4), Some(minor)) => (6..100).contains(&minor),
         (Some(major), _) => (5..100).contains(&major),
         _ => false,
     }
+}
+
+fn thinking(model: &str, effort: Option<Effort>, shown: bool, max_tokens: u64, messages: &[Value]) -> Option<Value> {
+    if adaptive(model) {
+        // Sonnet 5.5 has its own word for it, which no other model takes.
+        let off = if model.contains("sonnet-5-5") || model.contains("sonnet-5.5") { "between_tools" } else { "disabled" };
+        return match effort {
+            Some(Effort::Off) => Some(json!({ "type": off })),
+            _ if shown => Some(json!({ "type": "adaptive", "display": "summarized" })),
+            Some(_) => Some(json!({ "type": "adaptive" })),
+            None => None,
+        };
+    }
+    let wanted = match effort? {
+        Effort::Off => return None,
+        Effort::Low => 4_096,
+        Effort::Medium => 12_000,
+        Effort::High => 32_000,
+    };
+    // The answer needs room as well, and Anthropic takes no less than this.
+    let budget = Some(wanted.min(max_tokens / 4 * 3)).filter(|n| *n >= 1_024)?;
+    // Between a tool call and its result the model has to go on the way it
+    // started, so thinking waits for the next prompt.
+    let calling = messages.last().is_some_and(|m| m["content"][0]["type"] == "tool_result");
+    let started = messages.iter().rfind(|m| m["role"] == "assistant").map(|m| &m["content"][0]["type"]);
+    let thought = started.is_some_and(|kind| kind == "thinking" || kind == "redacted_thinking");
+    (!calling || thought).then(|| json!({ "type": "enabled", "budget_tokens": budget }))
 }
 
 impl Provider for Messages {
@@ -57,25 +76,32 @@ impl Provider for Messages {
 
     fn body(&self, target: &Target, call: &Call) -> Result<Value, String> {
         let (system, messages) = conversation(target, call)?;
+        let caps = target.caps();
+        let max_tokens = target.max_output(call, &caps).unwrap_or(caps.max_output.unwrap_or(32_000).min(ENOUGH));
+        let effort = call.effort(&caps);
+        let thinking = thinking(&target.model, effort, caps.reasoning && call.shows_thinking(), max_tokens, &messages);
         let mut body = json!({
             "model": target.model,
-            "max_tokens": target.max_output(call).unwrap_or_else(|| default_max_tokens(&target.model)),
+            "max_tokens": max_tokens,
             "messages": messages,
             "stream": true,
         });
         if !system.is_empty() {
             body["system"] = system.into();
         }
-        if !fixed_sampling(&target.model) {
-            for (name, value) in [("temperature", target.temperature(call)), ("top_p", target.top_p(call))] {
+        let thinks = thinking.as_ref().is_some_and(|t| t["type"] == "adaptive" || t["type"] == "enabled");
+        if caps.temperature && !thinks {
+            for (name, value) in [("temperature", target.temperature(call, &caps)), ("top_p", target.top_p(call, &caps))] {
                 if let Some(value) = value {
                     body[name] = value.clamp(0.0, 1.0).into();
                 }
             }
         }
-        let effort = &call.provider_options["anthropic"]["effort"];
-        if !effort.is_null() {
-            body["output_config"] = json!({ "effort": effort });
+        if let Some(effort) = effort.filter(|e| *e != Effort::Off && adaptive(&target.model)) {
+            body["output_config"] = json!({ "effort": effort.name() });
+        }
+        if let Some(thinking) = thinking {
+            body["thinking"] = thinking;
         }
         if !call.tools.is_empty() {
             body["tools"] = call
@@ -206,6 +232,7 @@ impl MessagesDecoder {
         out.usage.cache_write = count("cache_creation_input_tokens").or(out.usage.cache_write);
         out.usage.input = Some(self.uncached + out.usage.cache_read.unwrap_or(0) + out.usage.cache_write.unwrap_or(0));
         out.usage.output = count("output_tokens").or(out.usage.output);
+        out.usage.reasoning = usage["output_tokens_details"]["thinking_tokens"].as_u64().or(out.usage.reasoning);
     }
 }
 
@@ -283,28 +310,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sampling_is_left_out_where_it_is_refused() {
-        for model in [
-            "claude-opus-4-7",
-            "claude-opus-4-8",
-            "claude-sonnet-5",
-            "claude-opus-5-5",
-            "claude-fable-5-2",
-            "anthropic/claude-haiku-5-5",
-        ] {
-            assert!(fixed_sampling(model), "{model}");
-        }
-        for model in [
-            "claude-sonnet-4-6",
-            "claude-haiku-4-5-20251001",
-            "claude-opus-4-20250514",
-            "claude-3-haiku-20240307",
-            "kimi-k2",
-        ] {
-            assert!(!fixed_sampling(model), "{model}");
-        }
-        assert_eq!(default_max_tokens("claude-opus-4-20250514"), 32_000);
-        assert_eq!(default_max_tokens("claude-opus-5-5"), 64_000);
+    fn thinking_is_set_the_way_each_model_takes_it() {
+        let body = |model: &str, options: Value| {
+            let call = Call { temperature: Some(0.3), provider_options: json!({ "maurf": options }), ..history() };
+            let body = Messages.body(&target("anthropic", model), &call).unwrap();
+            (body["thinking"].clone(), body["output_config"]["effort"].clone(), body["temperature"].clone())
+        };
+        let shown = |effort: &str| json!({ "effort": effort, "thoughts": true });
+        let summarized = json!({ "type": "adaptive", "display": "summarized" });
+        let none = Value::Null;
+        assert_eq!(body("claude-opus-5-5", shown("low")), (summarized.clone(), json!("low"), none.clone()));
+        assert_eq!(body("claude-opus-5-5", json!({ "thoughts": true })), (summarized.clone(), none.clone(), none.clone()));
+        // It always thinks, so the least is low.
+        assert_eq!(body("claude-opus-5-5", json!({ "effort": "off" })), (json!({ "type": "adaptive" }), json!("low"), none.clone()));
+        assert_eq!(body("claude-opus-5-5", json!({})), (none.clone(), none.clone(), none.clone()));
+        assert_eq!(body("claude-opus-5", shown("off")).0, json!({ "type": "disabled" }));
+        assert_eq!(body("claude-sonnet-5-5", shown("off")).0, json!({ "type": "between_tools" }));
+        // Takes a temperature, except while it thinks.
+        assert_eq!(body("claude-sonnet-4-6", shown("high")), (summarized, json!("high"), none.clone()));
+        assert_eq!(body("claude-sonnet-4-6", json!({})), (none.clone(), none.clone(), json!(0.3)));
+        let budget = |tokens: u64| json!({ "type": "enabled", "budget_tokens": tokens });
+        assert_eq!(body("claude-haiku-4-5", shown("medium")), (budget(12_000), none.clone(), none.clone()));
+        assert_eq!(body("claude-opus-4-20250514", shown("high")).0, budget(24_000));
+        assert_eq!(body("claude-haiku-4-5", json!({ "thoughts": true })), (none.clone(), none.clone(), json!(0.3)));
+    }
+
+    #[test]
+    fn a_tool_loop_goes_on_the_way_it_started() {
+        let turns = |first: &str| {
+            [json!({ "role": "assistant", "content": [{ "type": first }, { "type": "tool_use" }] }), json!({ "role": "user", "content": [{ "type": "tool_result" }] })]
+        };
+        let set = |messages: &[Value], max| thinking("claude-haiku-4-5", Some(Effort::Low), true, max, messages).is_some();
+        assert!(set(&turns("thinking"), 64_000));
+        assert!(!set(&turns("text"), 64_000));
+        assert!(!set(&[], 1_000));
     }
 
     #[test]
@@ -360,7 +399,8 @@ mod tests {
                 delta(2, json!({ "type": "input_json_delta", "partial_json": "{\"path\":" })),
                 delta(2, json!({ "type": "input_json_delta", "partial_json": "\"a\"}" })),
                 stop(2),
-                json!({ "type": "message_delta", "delta": { "stop_reason": "tool_use" }, "usage": { "output_tokens": 9 } }),
+                json!({ "type": "message_delta", "delta": { "stop_reason": "tool_use" },
+                    "usage": { "output_tokens": 9, "output_tokens_details": { "thinking_tokens": 4 } } }),
             ],
         );
         // Thinking without visible text still carries its signature.
@@ -373,6 +413,6 @@ mod tests {
             finish["usage"]["inputTokens"],
             json!({ "total": 10, "noCache": 3, "cacheRead": 5, "cacheWrite": 2 })
         );
-        assert_eq!(finish["usage"]["outputTokens"]["total"], 9);
+        assert_eq!(finish["usage"]["outputTokens"], json!({ "total": 9, "text": 5, "reasoning": 4 }));
     }
 }

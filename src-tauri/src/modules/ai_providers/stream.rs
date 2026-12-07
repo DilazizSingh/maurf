@@ -4,11 +4,14 @@
 
 use serde_json::{json, Map, Value};
 
-/// Splits a response body into the data of its server-sent events.
+/// Splits a response body into the data of its server-sent events. A server
+/// that can't stream sends one JSON object, which counts as one event.
 #[derive(Default)]
 pub struct Sse {
     line: Vec<u8>,
     data: Vec<u8>,
+    /// Decided by the first character.
+    whole: Option<bool>,
 }
 
 /// One event never gets near this; a body that does is not an event stream.
@@ -16,6 +19,13 @@ const MAX_EVENT_BYTES: usize = 32 * 1024 * 1024;
 
 impl Sse {
     pub fn feed(&mut self, mut chunk: &[u8], mut each: impl FnMut(&[u8])) -> Result<(), String> {
+        if self.whole.is_none() {
+            self.whole = chunk.iter().find(|b| !b.is_ascii_whitespace()).map(|b| *b == b'{');
+        }
+        if self.whole == Some(true) {
+            self.data.extend_from_slice(chunk);
+            chunk = &[];
+        }
         while let Some(at) = chunk.iter().position(|b| *b == b'\n') {
             self.line.extend_from_slice(&chunk[..at]);
             chunk = &chunk[at + 1..];

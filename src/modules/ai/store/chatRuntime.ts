@@ -7,7 +7,6 @@ import {
   lastAssistantMessageIsCompleteWithApprovalResponses,
 } from "ai";
 import {
-  estimateCost,
   getModel,
   isCompatModelId,
   isKnownModelId,
@@ -35,9 +34,12 @@ import { useContextStore } from "./contextStore";
 import { type AgentMode, usePlanStore } from "./planStore";
 import { createContextAwareTransport, type LiveSnapshot } from "../lib/transport";
 import { native } from "../lib/native";
+import { setBudgetHold } from "../lib/nativeModel";
 import type { ToolContext } from "../tools/tools";
 import {
+  budgetOverridden,
   finishRequest,
+  holdForBudget,
   cancelResuming,
   markResuming,
   markTaskFailed,
@@ -72,6 +74,7 @@ const holdAutoSend = new Set<string>();
 
 setSessionDescriber(sessionTitle);
 setQueuedListener(notifyQueued);
+setBudgetHold(holdForBudget);
 
 /** Chats started by `delegate_tasks`: the specialist role each one runs as. */
 export const childRoles = new Map<string, string>();
@@ -211,6 +214,14 @@ function makeChat(sessionId: string): Chat<UIMessage> {
         : liveSnapshot();
     },
     getMode: () => modeOf(sessionId),
+    // A subtask's working copy is not a project of its own: its cost is the project's.
+    getUsageTag: () => ({
+      project: (childRoot() ? null : getTask(sessionId)?.root) ?? liveSnapshot().workspaceRoot ?? undefined,
+      mode: childRoles.has(sessionId) ? "subtask" : modeOf(sessionId),
+      task: getTask(sessionId)?.id,
+      session: sessionId,
+      override: budgetOverridden(sessionId),
+    }),
     getLmstudioBaseURL: () => usePreferencesStore.getState().lmstudioBaseURL,
     getLmstudioModelId: () => usePreferencesStore.getState().lmstudioModelId,
     getMlxBaseURL: () => usePreferencesStore.getState().mlxBaseURL,
@@ -272,9 +283,20 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       useChatStore.getState().patchAgentMeta({ hitStepCap: info.hitStepCap });
     },
     onUsage: (delta) => {
+      const task = getTask(sessionId);
+      if (task) {
+        const spent = task.spent ?? { cost: 0, unpriced: false, tokens: 0 };
+        useTaskStore.getState().patch(sessionId, {
+          spent: {
+            cost: spent.cost + (delta.cost ?? 0),
+            unpriced: spent.unpriced || delta.cost === null,
+            tokens: spent.tokens + delta.inputTokens + delta.outputTokens,
+          },
+        });
+      }
       if (!isActive()) return;
       const { tokens: cur, cost } = useChatStore.getState().agentMeta;
-      const added = estimateCost(delta.modelId, delta);
+      const added = delta.cost;
       useChatStore.getState().patchAgentMeta({
         cost: cost === null || added === null ? null : cost + added,
         tokens: {

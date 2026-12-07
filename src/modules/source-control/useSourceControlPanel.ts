@@ -884,6 +884,7 @@ export function useSourceControlPanel(
         prompt: buildCommitMessagePrompt(stagedEntries, diffText, truncated),
         maxOutputTokens: COMMIT_MESSAGE_MAX_OUTPUT_TOKENS,
         temperature: 0.2,
+        providerOptions: { maurf: { usage: { mode: "commit-message", project: repo.repoRoot } } },
       });
       let message = cleanCommitMessage(result.text);
       if (!isValidCommitMessage(message)) {
@@ -893,6 +894,7 @@ export function useSourceControlPanel(
           prompt: buildRepairCommitMessagePrompt(message, stagedEntries),
           maxOutputTokens: COMMIT_MESSAGE_MAX_OUTPUT_TOKENS,
           temperature: 0,
+          providerOptions: { maurf: { usage: { mode: "commit-message", project: repo.repoRoot } } },
         });
         message = cleanCommitMessage(repair.text);
       }

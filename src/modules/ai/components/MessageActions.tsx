@@ -25,6 +25,7 @@ import {
 } from "../lib/messageActions";
 import type { ModelStamp } from "../lib/modelOptions";
 import { pickForPrompt } from "../lib/routing";
+import { costLabel, formatTokens, usageOf } from "../lib/usage";
 import { getChat, useChatStore } from "../store/chatStore";
 import { ModelPicker } from "./ModelSelector";
 
@@ -499,6 +500,28 @@ export function ResponseActions({
         <HugeiconsIcon icon={RepeatIcon} size={13} strokeWidth={1.75} />
       </ActionButton>
     </MessageToolbar>
+  );
+}
+
+/** What the reply used, in small print, priced by Rust (usage.rs). */
+export function ReplyUsage({ message }: { message: UIMessage }) {
+  const u = usageOf(message.metadata);
+  if (!u) return null;
+  const about = u.estimated ? "~" : "";
+  const title = [
+    `${u.input.toLocaleString()} input tokens${u.cached ? `, ${u.cached.toLocaleString()} read from cache` : ""}`,
+    `${u.output.toLocaleString()} output tokens${u.reasoning ? `, ${u.reasoning.toLocaleString()} reasoning` : ""}`,
+    u.estimated ? "Estimated by Maurf: the provider did not report every count." : null,
+    u.unpriced ? "Price unknown: set one in Usage → Prices." : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return (
+    <p title={title} className="-mt-1 text-[10.5px] text-muted-foreground/70 tabular-nums">
+      {about}
+      {formatTokens(u.input)} in · {about}
+      {formatTokens(u.output)} out · {costLabel(u.cost, u.unpriced)}
+    </p>
   );
 }
 

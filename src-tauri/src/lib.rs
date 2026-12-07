@@ -241,6 +241,7 @@ pub fn run() {
             modules::bench::guard(_app.handle())?;
             #[cfg(target_os = "macos")]
             modules::window_presentation::macos::install(_app.handle());
+            modules::usage::init(_app.handle());
             if let Err(error) = control::start(_app.handle().clone(), control_for_setup.clone()) {
                 log::warn!("could not start Maurf control server: {error}");
             }
@@ -457,6 +458,15 @@ pub fn run() {
             net::ai_http_ack,
             modules::ai_providers::ai_model_stream,
             modules::ai_providers::ai_provider_check,
+            modules::usage::usage_summary,
+            modules::usage::usage_spend,
+            modules::usage::usage_settings,
+            modules::usage::usage_settings_save,
+            modules::usage::usage_prices,
+            modules::usage::usage_price_set,
+            modules::usage::usage_prices_refresh,
+            modules::usage::usage_export,
+            modules::usage::usage_clear,
             modules::ai_sessions::ai_session_load,
             modules::ai_sessions::ai_session_save,
             modules::ai_sessions::ai_session_delete,

@@ -44,6 +44,10 @@ export type TaskRun = {
   tools: ToolRun[];
   /** Specialist role acting in this task (agent_roles.rs), if any. */
   role?: string | null;
+  /** Why the task is paused at a hard budget limit (usage.rs). */
+  budgetHold?: string | null;
+  /** What its model requests cost so far, as Rust priced them. */
+  spent?: { cost: number; unpriced: boolean; tokens: number };
 };
 
 export type ToolRun = {

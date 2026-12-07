@@ -32,6 +32,7 @@ pub mod pty;
 pub mod runtime;
 pub mod secrets;
 pub mod shell;
+pub mod usage;
 pub mod vibrancy;
 pub mod window_presentation;
 pub mod workspace;

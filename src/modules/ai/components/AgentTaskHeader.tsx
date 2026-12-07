@@ -22,7 +22,8 @@ import {
 } from "../store/taskStore";
 import { useTodosStore } from "../store/todoStore";
 import { CheckpointTimeline, useCheckpoints } from "./CheckpointTimeline";
-import { pauseTask, resumeTask } from "../lib/taskRuntime";
+import { overrideBudget, pauseTask, resumeTask } from "../lib/taskRuntime";
+import { costLabel } from "../lib/usage";
 import { toast } from "sonner";
 import type { FileDrift } from "../lib/native";
 import { checkBeforeResume, RESUMABLE } from "../lib/taskResume";
@@ -129,6 +130,14 @@ function TaskHeader({ task }: { task: TaskRun }) {
           {detail(task, step)}
         </span>
         <Elapsed task={task} />
+        {task.spent ? (
+          <span
+            className="shrink-0 tabular-nums text-muted-foreground"
+            title={`What this task's model requests cost so far (${task.spent.tokens.toLocaleString()} tokens)`}
+          >
+            {costLabel(task.spent.cost, task.spent.unpriced)}
+          </span>
+        ) : null}
         <span
           className="hidden max-w-28 shrink-0 truncate text-muted-foreground @min-[22rem]:inline"
           title="Model in use"
@@ -189,6 +198,9 @@ function TaskHeader({ task }: { task: TaskRun }) {
           onCancel={() => setDrift(null)}
         />
       ) : null}
+      {task.budgetHold && task.state === "paused" ? (
+        <BudgetNotice reason={task.budgetHold} onOverride={() => overrideBudget(sessionId)} />
+      ) : null}
       {section === "files" && files.length > 0 ? <FilesChanged files={files} /> : null}
       {section === "checkpoints" ? (
         <CheckpointTimeline
@@ -198,6 +210,34 @@ function TaskHeader({ task }: { task: TaskRun }) {
           onRestored={() => setRestored((n) => n + 1)}
         />
       ) : null}
+    </div>
+  );
+}
+
+/** A hard budget limit paused the task before its next model request. */
+function BudgetNotice({ reason, onOverride }: { reason: string; onOverride: () => void }) {
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-border/40 px-3 py-2" role="alert">
+      <p className="text-foreground">{reason}</p>
+      <p className="text-muted-foreground">
+        Paused before the next request. Raise the limit and resume, or let this task go on.
+      </p>
+      <div className="flex justify-end gap-1">
+        <button
+          type="button"
+          onClick={() => useChatStore.getState().openUsage()}
+          className="rounded px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        >
+          Open usage
+        </button>
+        <button
+          type="button"
+          onClick={onOverride}
+          className="rounded bg-primary px-2 py-0.5 font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        >
+          Override for this task
+        </button>
+      </div>
     </div>
   );
 }

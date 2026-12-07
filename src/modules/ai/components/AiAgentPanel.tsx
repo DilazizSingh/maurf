@@ -31,7 +31,9 @@ import { ModelSelector } from "./ModelSelector";
 import { PlanBoard } from "./PlanBoard";
 import { PlanDiffReview } from "./PlanDiffReview";
 import { ScoreboardView } from "./ScoreboardView";
+import { SpendIndicator } from "./SpendIndicator";
 import { TaskIndicator } from "./TaskIndicator";
+import { UsageView } from "./UsageView";
 
 type Props = {
   /** A provider key or local model is configured, so the agent can run. */
@@ -52,6 +54,7 @@ export function AiAgentPanel({ hasComposer }: Props) {
   const history = view === "history";
   const memory = view === "memory";
   const scores = view === "scores";
+  const usage = view === "usage";
   const chat = view === "chat";
 
   return (
@@ -61,16 +64,18 @@ export function AiAgentPanel({ hasComposer }: Props) {
           <button
             type="button"
             onClick={() => setView("chat")}
-            className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[12.5px] font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-7 min-w-0 cursor-pointer items-center gap-1.5 truncate whitespace-nowrap rounded-md px-1.5 text-[12.5px] font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.75} />
+            <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.75} className="shrink-0" />
             {settings
               ? "AI settings"
               : memory
                 ? "Project memory"
                 : scores
                   ? "Model scoreboard"
-                  : "Agent history"}
+                  : usage
+                    ? "Usage and costs"
+                    : "Agent history"}
           </button>
         ) : (
           // The composer carries the agent switcher; the header carries the model.
@@ -89,6 +94,7 @@ export function AiAgentPanel({ hasComposer }: Props) {
           </div>
         )}
         {!chat ? <span className="flex-1" /> : null}
+        {chat && hasComposer ? <SpendIndicator /> : null}
         {chat && hasComposer ? <TaskIndicator /> : null}
         {chat && hasComposer ? (
           <div className="flex min-w-0">
@@ -149,6 +155,8 @@ export function AiAgentPanel({ hasComposer }: Props) {
         <MemoryView />
       ) : scores ? (
         <ScoreboardView />
+      ) : usage ? (
+        <UsageView />
       ) : settings ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
           <div className="flex flex-col gap-10">

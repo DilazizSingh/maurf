@@ -113,9 +113,9 @@ type ApprovalResponder = (
   approved: boolean,
 ) => void;
 
-/** The AI panel's view: the conversation, past tasks, the model scoreboard, or
- *  AI settings. */
-export type AiView = "chat" | "history" | "memory" | "scores" | "settings";
+/** The AI panel's view: the conversation, past tasks, the model scoreboard,
+ *  token usage and costs, or AI settings. */
+export type AiView = "chat" | "history" | "memory" | "scores" | "usage" | "settings";
 
 type StoreState = {
   live: Live;
@@ -160,6 +160,7 @@ type StoreState = {
   openAiSettings: () => void;
   openMemory: () => void;
   openScores: () => void;
+  openUsage: () => void;
   openPanel: () => void;
   closePanel: () => void;
   togglePanel: () => void;
@@ -382,6 +383,8 @@ export const useChatStore = create<StoreState>((set, get) => ({
     set({ panelOpen: true, aiView: "memory", mini: { open: false } }),
   openScores: () =>
     set({ panelOpen: true, aiView: "scores", mini: { open: false } }),
+  openUsage: () =>
+    set({ panelOpen: true, aiView: "usage", mini: { open: false } }),
   openPanel: () => set({ panelOpen: true }),
   closePanel: () => set({ panelOpen: false }),
   togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),

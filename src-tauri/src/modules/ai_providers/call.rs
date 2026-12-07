@@ -26,6 +26,37 @@ impl Call {
         caps.nearest(asked)
     }
 
+    /// Everything the model reads as text, for counting tokens when the
+    /// provider doesn't. Images are left out.
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        let mut add = |text: &str| {
+            out.push_str(text);
+            out.push('\n');
+        };
+        for message in &self.prompt {
+            let parts = match message {
+                Message::System { content, .. } => {
+                    add(content);
+                    continue;
+                }
+                Message::User { content, .. } | Message::Assistant { content, .. } | Message::Tool { content, .. } => content,
+            };
+            for part in parts {
+                match part {
+                    Part::Text { text, .. } | Part::Reasoning { text, .. } => add(text),
+                    Part::ToolCall { tool_name, input, .. } => add(&format!("{tool_name} {input}")),
+                    Part::ToolResult { output, .. } => add(&output.text()),
+                    Part::File { .. } | Part::Other => {}
+                }
+            }
+        }
+        for tool in &self.tools {
+            add(&format!("{} {} {}", tool.name, tool.description, tool.input_schema));
+        }
+        out
+    }
+
     /// Whether somebody reads the model's thinking as it is written.
     pub fn shows_thinking(&self) -> bool {
         self.provider_options["maurf"]["thoughts"] == true

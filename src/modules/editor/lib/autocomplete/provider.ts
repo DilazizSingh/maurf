@@ -79,7 +79,7 @@ export async function requestCompletion(
     abortSignal: signal,
     // Left out, like the effort, for models that don't take it.
     temperature: 0.1,
-    providerOptions: { maurf: { effort: "off" } },
+    providerOptions: { maurf: { effort: "off", usage: { mode: "autocomplete" } } },
   });
 
   return cleanCompletion(text);

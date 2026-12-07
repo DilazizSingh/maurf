@@ -90,6 +90,7 @@ postcard = { version = "1", default-features = false, features = ["use-std"] }
 sha2 = "0.10"
 # Token counts for the context budget (modules/ai_budget).
 bpe-openai = "0.3"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 
 [dev-dependencies]
 maurf-cli = { path = "crates/maurf-cli" }

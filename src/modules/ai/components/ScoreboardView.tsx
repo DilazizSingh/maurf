@@ -8,6 +8,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useChatStore } from "../store/chatStore";
+import { formatCost } from "../lib/usage";
 import { useCompareStore } from "../store/compareStore";
 
 type Tally = { passed: number; run: number };
@@ -32,11 +33,7 @@ type Row = {
 export const formatTime = (ms: number): string =>
   ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
 
-export function formatCost(dollars: number): string {
-  if (dollars === 0) return "$0";
-  if (dollars < 0.0001) return "<$0.0001";
-  return `$${dollars.toFixed(dollars < 0.01 ? 4 : dollars < 1 ? 3 : 2)}`;
-}
+export { formatCost };
 
 async function exportCsv() {
   try {

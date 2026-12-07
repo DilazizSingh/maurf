@@ -300,6 +300,46 @@ async function waitIfPaused(sessionId: string | null, signal?: AbortSignal) {
   if (signal?.aborted) throw abortError();
 }
 
+// ---- budget limits ---------------------------------------------------------
+
+/** Tasks (by id) the user let go past a hard budget limit. */
+const budgetOverrides = new Set<string>();
+
+export function budgetOverridden(sessionId: string): boolean {
+  const t = getTask(sessionId);
+  return !!t && budgetOverrides.has(t.id);
+}
+
+/**
+ * Pauses a task whose next model request a hard budget limit refused, until
+ * the user resumes it (true: override the limit for this task; false: try
+ * again as is). Null when there is no running task to hold. Stop rejects.
+ */
+export async function holdForBudget(
+  sessionId: string,
+  reason: string,
+  signal?: AbortSignal,
+): Promise<boolean | null> {
+  const t = getTask(sessionId);
+  if (!t || !isTaskActive(t)) return null;
+  pauseTask(sessionId);
+  useTaskStore.getState().patch(sessionId, { budgetHold: reason || "Budget limit reached." });
+  try {
+    await waitIfPaused(sessionId, signal);
+  } finally {
+    useTaskStore.getState().patch(sessionId, { budgetHold: null });
+  }
+  return budgetOverrides.has(t.id);
+}
+
+/** Lets this task go past hard budget limits, and resumes it. */
+export function overrideBudget(sessionId: string): void {
+  const t = getTask(sessionId);
+  if (!t) return;
+  budgetOverrides.add(t.id);
+  resumeTask(sessionId);
+}
+
 const resumes = new Set<string>();
 
 /** The next user message in `sessionId` resumes its task instead of starting one. */

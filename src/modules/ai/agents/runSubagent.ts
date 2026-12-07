@@ -9,6 +9,9 @@ import { fitEveryStep } from "../lib/contextFit";
 import type { CustomEndpointKeys, ProviderKeys } from "../lib/keyring";
 import { fetchCaps, reasoningOptions } from "../lib/modelCaps";
 import { type ModelPrefs, modelRef } from "../lib/modelOptions";
+import { withUsage } from "../lib/nativeModel";
+import { budgetOverridden } from "../lib/taskRuntime";
+import { getTask } from "../store/taskStore";
 import type { ToolContext } from "../tools/context";
 import { buildFsTools } from "../tools/fs";
 import { buildSearchTools } from "../tools/search";
@@ -32,6 +35,17 @@ type RunResult = {
   stepCount: number;
   durationMs: number;
 };
+
+/** A subagent works for its parent's task: its cost is that task's. */
+function usageTag(ctx: ToolContext) {
+  const session = ctx.getSessionId() ?? undefined;
+  return {
+    mode: "subagent",
+    session,
+    task: session ? getTask(session)?.id : undefined,
+    override: session ? budgetOverridden(session) : false,
+  };
+}
 
 export async function runSubagent({
   type,
@@ -70,7 +84,7 @@ export async function runSubagent({
     prompt,
     tools: tools as Parameters<typeof generateText>[0]["tools"],
     stopWhen: stepCountIs(SUBAGENT_MAX_STEPS),
-    providerOptions: reasoningOptions(ref, false),
+    providerOptions: withUsage(reasoningOptions(ref, false), usageTag(toolContext)),
     prepareStep: fitEveryStep({
       window: caps.contextWindow,
       maxOutput: (custom && maxOutputFor(custom)) ?? caps.outputLimit ?? undefined,

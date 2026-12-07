@@ -9,6 +9,7 @@ import { lastModelOf } from "./modelSwitch";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 import { native } from "./native";
 import { checkReadable } from "./security";
+import { addStep, type MessageUsage, type UsageTag, usageOf } from "./usage";
 import type { ToolContext } from "../tools/tools";
 import type { AgentMode } from "../store/planStore";
 
@@ -61,6 +62,8 @@ type Deps = {
   getCustomEndpointKeys?: () => CustomEndpointKeys;
   onStep?: (step: string | null) => void;
   onUsage?: (delta: AgentUsageDelta) => void;
+  /** Who each request is for, in the usage records. */
+  getUsageTag?: () => UsageTag;
   onFit?: RunAgentOptions["onFit"];
   /** Code and memory picked for the prompt being answered. */
   getContext?: (messages: UIMessage[]) => Promise<string | null>;
@@ -135,6 +138,7 @@ export function createContextAwareTransport(deps: Deps) {
       toolContext: deps.toolContext,
       onStep: deps.onStep,
       onUsage: deps.onUsage,
+      usage: deps.getUsageTag,
       onFit: deps.onFit,
       nextModel: async (step) => {
         if (!(await deps.onNextStep?.(options.messages))) return null;
@@ -152,11 +156,18 @@ export function createContextAwareTransport(deps: Deps) {
     });
     const last = options.messages[options.messages.length - 1];
     const before = last?.role === "assistant" ? lastModelOf(last) : null;
+    /** What the reply used so far; a continued reply goes on from its own. */
+    let used: MessageUsage | undefined =
+      last?.role === "assistant" ? usageOf(last.metadata) : undefined;
     const stream = result.toUIMessageStream({
       originalMessages: options.messages,
       onError: formatAiError,
-      messageMetadata: ({ part }) =>
-        part.type === "start" && model && !before ? { model } : undefined,
+      messageMetadata: ({ part }) => {
+        if (part.type === "start") return model && !before ? { model } : undefined;
+        if (part.type !== "finish-step") return undefined;
+        used = addStep(used, part.usage, part.providerMetadata);
+        return { usage: used };
+      },
     });
     if (model && before && before.id !== model.id) took.set(0, model);
     return took.size > 0 || deps.onNextStep ? stream.pipeThrough(markSwitches(took)) : stream;

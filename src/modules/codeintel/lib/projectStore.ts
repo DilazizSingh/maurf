@@ -68,6 +68,7 @@ async function askModel(job: SummaryJob, key: string, abortSignal: AbortSignal):
     prompt: job.prompt,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
     abortSignal,
+    providerOptions: { maurf: { usage: { mode: "project-summary" } } },
   });
   if (finishReason === "length") {
     throw new Error("The model ran out of room before finishing. Try another model.");

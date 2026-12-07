@@ -106,7 +106,7 @@ pub async fn ai_judge(
         Ok((answers, text))
     })
     .await?;
-    let reply = ai_providers::ask(&target, QUESTION, text, REPLY_TOKENS).await?;
+    let reply = ai_providers::ask(&target, "judge", QUESTION, text, REPLY_TOKENS).await?;
     let verdict = parse(&reply.text, &answers).ok_or("The judge's reply could not be read. Try another judge model.")?;
     Ok(Verdict { usage: reply.usage, ..verdict })
 }

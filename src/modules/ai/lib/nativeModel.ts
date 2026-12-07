@@ -1,6 +1,8 @@
 import { APICallError, type LanguageModel } from "ai";
 import type { ModelTarget } from "./modelTarget";
 import { nativeResponse } from "./proxyFetch";
+import { useChatStore } from "../store/chatStore";
+import type { UsageTag } from "./usage";
 
 type Model = Extract<LanguageModel, { specificationVersion: "v3" }>;
 type CallOptions = Parameters<Model["doStream"]>[0];
@@ -10,7 +12,32 @@ type StreamPart =
     ? P
     : never;
 
-type Failure = { error?: { message?: string }; retryable?: boolean };
+type Failure = { error?: { code?: string; message?: string }; retryable?: boolean };
+
+/** What a request says about itself when its caller doesn't: the project open now. */
+const usageDefaults = (): UsageTag => ({
+  project: useChatStore.getState().live.getWorkspaceRoot() ?? undefined,
+});
+
+/**
+ * Holds a task a hard budget limit stopped, until the user decides: true to
+ * override the limit for the task, false to try again as is (the limit may
+ * have been raised), null when the request belongs to no task that can wait.
+ * Stop rejects.
+ */
+type BudgetHold = (sessionId: string, message: string, signal?: AbortSignal) => Promise<boolean | null>;
+let budgetHold: BudgetHold | null = null;
+export function setBudgetHold(fn: BudgetHold): void {
+  budgetHold = fn;
+}
+
+type Options = CallOptions["providerOptions"];
+
+/** `options` with who the request is for, next to Maurf's other options. */
+export function withUsage(options: Options, tag: UsageTag): Options {
+  const maurf = options?.maurf ?? {};
+  return { ...options, maurf: { ...maurf, usage: { ...(maurf.usage as UsageTag | undefined), ...tag } } } as Options;
+}
 
 function toBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -65,17 +92,28 @@ export function nativeModel(target: ModelTarget): Model {
     });
 
   const doStream = async ({ abortSignal, prompt, ...call }: CallOptions) => {
-    const body = JSON.stringify({
-      target,
-      call: { ...call, prompt: encodeFiles(prompt) },
-    });
-    const res = await nativeResponse(
-      "ai_model_stream",
-      {},
-      new TextEncoder().encode(body),
-      abortSignal,
-    );
-    if (!res.ok || !res.body) throw failed(await res.json().catch(() => ({})), res);
+    const encoded = encodeFiles(prompt);
+    let usage = { ...usageDefaults(), ...(call.providerOptions?.maurf?.usage as UsageTag | undefined) };
+    let res: Response;
+    for (;;) {
+      const providerOptions = withUsage(call.providerOptions, usage);
+      const body = JSON.stringify({ target, call: { ...call, providerOptions, prompt: encoded } });
+      res = await nativeResponse(
+        "ai_model_stream",
+        {},
+        new TextEncoder().encode(body),
+        abortSignal,
+      );
+      if (res.ok && res.body) break;
+      const failure: Failure = await res.json().catch(() => ({}));
+      const held =
+        failure.error?.code === "budget_exceeded" && !usage.override && usage.session && budgetHold
+          ? await budgetHold(usage.session, failure.error.message ?? "", abortSignal)
+          : null;
+      if (held === null) throw failed(failure, res);
+      if (held) usage = { ...usage, override: true };
+    }
+    if (!res.body) throw failed({}, res);
     const text = res.body.pipeThrough(
       new TextDecoderStream() as ReadableWritablePair<string, Uint8Array>,
     );

@@ -24,6 +24,7 @@ import {
   TerminalIcon,
   ViewIcon,
 } from "@hugeicons/core-free-icons";
+import { useChatStore } from "@/modules/ai/store/chatStore";
 import type { PaletteItem } from "./types";
 
 export const COMMAND_GROUPS = [
@@ -344,6 +345,14 @@ export function createCommandItems(
       keywords: ["compare", "models", "side by side", "judge", "answers"],
       icon: LayoutThreeColumnIcon,
       run: ctx.compareModels,
+    },
+    {
+      id: "ai.usage",
+      title: "Open usage and costs",
+      group: "AI",
+      keywords: ["tokens", "cost", "spend", "budget", "billing", "usage", "price", "dashboard"],
+      icon: DashboardSquare01Icon,
+      run: () => useChatStore.getState().openUsage(),
     },
     {
       id: "ai.askSelection",

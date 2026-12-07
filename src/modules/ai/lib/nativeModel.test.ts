@@ -5,7 +5,8 @@ const nativeResponse = vi.hoisted(() => vi.fn());
 vi.mock("./proxyFetch", () => ({ nativeResponse }));
 
 import { formatAiError } from "./errors";
-import { nativeModel } from "./nativeModel";
+import { nativeModel, setBudgetHold } from "./nativeModel";
+import { addStep, costLabel } from "./usage";
 
 const model = nativeModel({ provider: "openai", model: "m", label: "OpenAI", apiKey: "sk-x" });
 const usage = {
@@ -86,4 +87,47 @@ it("reports the provider's own explanation, and whether to try again", async () 
 it("fails a whole reply that breaks off", async () => {
   nativeResponse.mockResolvedValue(reply([...PARTS.slice(0, 6), { type: "error", error: { message: "The connection dropped." } }]));
   await expect(model.doGenerate({ prompt: [] })).rejects.toThrow("The connection dropped.");
+});
+
+it("tells Rust who the request is for, and holds a task at a hard budget limit", async () => {
+  const refused = () =>
+    Response.json({ error: { code: "budget_exceeded", message: "Budget reached" }, retryable: false }, { status: 402 });
+  const decisions = [false, true];
+  const hold = vi.fn(async () => decisions.shift() ?? null);
+  setBudgetHold(hold);
+  nativeResponse
+    .mockResolvedValueOnce(refused())
+    .mockResolvedValueOnce(refused())
+    .mockResolvedValueOnce(reply(PARTS));
+  const result = streamText({
+    model,
+    prompt: "hi",
+    providerOptions: { maurf: { usage: { session: "s1", task: "t1", mode: "agent" } } },
+  });
+  expect(await result.text).toBe("héllo wörld");
+  // Resumed as is, then overridden for the task.
+  expect(hold).toHaveBeenCalledTimes(2);
+  expect(hold).toHaveBeenLastCalledWith("s1", "Budget reached", undefined);
+  expect(sent().call.providerOptions.maurf.usage).toMatchObject({ session: "s1", task: "t1", mode: "agent", override: true });
+});
+
+it("fails a request at a hard budget limit when no task can wait", async () => {
+  setBudgetHold(async () => null);
+  nativeResponse.mockResolvedValue(
+    Response.json({ error: { code: "budget_exceeded", message: "Budget reached" }, retryable: false }, { status: 402 }),
+  );
+  const failure = await model.doStream({ prompt: [] }).then(
+    () => null,
+    (e) => e,
+  );
+  expect(failure?.message).toBe("Budget reached");
+});
+
+it("adds up a reply's steps and says when a price is unknown", () => {
+  const step = { inputTokens: 100, outputTokens: 20, totalTokens: 120, inputTokenDetails: { cacheReadTokens: 40 } };
+  const one = addStep(undefined, step as never, { maurf: { usage: { cost: 0.01, estimated: false } } });
+  const two = addStep(one, step as never, { maurf: { usage: { cost: null, estimated: true } } });
+  expect(two).toMatchObject({ input: 200, output: 40, cached: 80, cost: 0.01, unpriced: true, estimated: true });
+  expect(costLabel(two.cost, two.unpriced)).toBe("$0.010 + price unknown");
+  expect(costLabel(0, true)).toBe("price unknown");
 });

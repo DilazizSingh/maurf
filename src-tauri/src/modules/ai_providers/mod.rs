@@ -31,6 +31,7 @@ use tauri::{Manager, State, WebviewWindow};
 
 use super::ai_models::{self, Caps, ModelRef};
 use super::net::{self, AiStreamState, Reach};
+use super::{ai_budget, usage};
 use call::{Call, Message, Part};
 use repair::Fix;
 use stream::{scrub, Emitter, Sse};
@@ -196,6 +197,11 @@ impl Failure {
         Self { status: Some(400), code: None, message, wait: Headers::new() }
     }
 
+    /// A hard budget limit (usage.rs) stopped the request before it was sent.
+    fn over_budget(message: String) -> Self {
+        Self { status: Some(402), code: Some("budget_exceeded".into()), message, wait: Headers::new() }
+    }
+
     fn unreachable(target: &Target, cause: &str) -> Self {
         let label = &target.label;
         let message = if target.built_in() {
@@ -357,6 +363,46 @@ async fn open(target: &Target, call: &Call) -> Result<reqwest::Response, Failure
     }
 }
 
+/// A request being counted, and what it sent for estimating the tokens the
+/// provider doesn't report.
+pub struct Metered {
+    meter: usage::Meter,
+    call: Call,
+}
+
+impl Metered {
+    fn new(target: &Target, call: Call) -> Self {
+        let meter = usage::Meter::start(&target.provider, &target.model, target.caps().local, &call.provider_options);
+        Self { meter, call }
+    }
+
+    /// The meter, and the call back for sending.
+    async fn admit(self) -> Result<Self, Failure> {
+        let call = &self.call;
+        match self.meter.admit(|| call.text()).await {
+            Ok(()) => Ok(self),
+            Err(message) => Err(Failure::over_budget(message)),
+        }
+    }
+
+    fn settle(self, out: &Emitter, ok: bool) -> Value {
+        let usage = &out.usage;
+        let estimated = usage.input.is_none() || usage.output.is_none();
+        let counts = usage::Counts {
+            input: usage.input.unwrap_or_else(|| ai_budget::count(&self.call.text()) as u64),
+            output: usage.output.unwrap_or_else(|| ai_budget::count(&out.said) as u64),
+            cached: usage.cache_read.unwrap_or(0),
+            reasoning: usage.reasoning.unwrap_or(0),
+        };
+        self.meter.finish(counts, estimated, ok)
+    }
+
+    /// Sent and refused, or never answered: nothing was used.
+    fn failed(self) {
+        self.meter.finish(usage::Counts::default(), false, false);
+    }
+}
+
 struct Reading<S> {
     body: S,
     sse: Sse,
@@ -365,6 +411,17 @@ struct Reading<S> {
     seen: bool,
     done: bool,
     label: String,
+    metered: Option<Metered>,
+}
+
+/// A reply dropped before its end (stopped, or the connection went) still
+/// used tokens.
+impl<S> Drop for Reading<S> {
+    fn drop(&mut self) {
+        if let Some(metered) = self.metered.take() {
+            metered.settle(&self.out, false);
+        }
+    }
 }
 
 impl<S> Reading<S> {
@@ -387,12 +444,13 @@ impl<S> Reading<S> {
 }
 
 /// A provider's event stream as one stream part per line.
-fn decode<S, E>(body: S, decoder: Box<dyn Decoder>, target: &Target) -> net::ReplyBody
+fn decode<S, E>(body: S, decoder: Box<dyn Decoder>, target: &Target, metered: Option<Metered>) -> net::ReplyBody
 where
     S: futures_util::Stream<Item = Result<Bytes, E>> + Send + Unpin + 'static,
 {
     let out = Emitter::new(target.stamp(), target.secrets());
-    let reading = Reading { body, sse: Sse::default(), decoder, out, seen: false, done: false, label: target.label.clone() };
+    let label = target.label.clone();
+    let reading = Reading { body, sse: Sse::default(), decoder, out, seen: false, done: false, label, metered };
     futures_util::stream::unfold(reading, |mut r| async move {
         loop {
             let ready = r.out.take();
@@ -420,6 +478,10 @@ where
                     if !r.seen {
                         let message = format!("{} sent an empty reply.", r.label);
                         r.out.error(None, &message);
+                    }
+                    if let Some(metered) = r.metered.take() {
+                        let ok = r.out.finish.0 != "error";
+                        r.out.cost = Some(metered.settle(&r.out, ok));
                     }
                     r.out.end();
                     r.done = true;
@@ -460,16 +522,23 @@ pub async fn ai_model_stream(
     ai_models::adapt(&target.model_ref(), &target.caps(), &mut call);
     call.without_tools();
     net::deliver(&window, &state, &request_id, on_event, async move {
-        Ok(match open(&target, &call).await {
+        let metered = match Metered::new(&target, call).admit().await {
+            Ok(metered) => metered,
+            Err(failure) => return Ok(failure.reply()),
+        };
+        Ok(match open(&target, &metered.call).await {
             Ok(response) => {
                 let decoder = target.provider()?.decoder();
                 net::Reply {
                     status: 200,
                     headers: Headers::from([("content-type".into(), "application/x-ndjson".into())]),
-                    body: decode(response.bytes_stream(), decoder, &target),
+                    body: decode(response.bytes_stream(), decoder, &target, Some(metered)),
                 }
             }
-            Err(failure) => failure.reply(),
+            Err(failure) => {
+                metered.failed();
+                failure.reply()
+            }
         })
     })
 }
@@ -481,18 +550,26 @@ pub struct Answer {
 }
 
 /// A short answer for a question of Maurf's own, without tools or thinking.
-pub async fn ask(target: &Target, question: &str, text: String, max_output_tokens: u64) -> Result<Answer, String> {
+/// `mode` says what for, in the usage records.
+pub async fn ask(target: &Target, mode: &str, question: &str, text: String, max_output_tokens: u64) -> Result<Answer, String> {
     let call = Call {
         prompt: vec![
             Message::System { content: question.into(), options: Value::Null },
             Message::User { content: vec![Part::Text { text, options: Value::Null }], options: Value::Null },
         ],
         max_output_tokens: Some(max_output_tokens),
-        provider_options: json!({ "maurf": { "effort": "off" } }),
+        provider_options: json!({ "maurf": { "effort": "off", "usage": { "mode": mode } } }),
         ..Default::default()
     };
-    let response = open(target, &call).await.map_err(|failure| failure.message)?;
-    let mut parts = decode(response.bytes_stream(), target.provider()?.decoder(), target);
+    let metered = Metered::new(target, call).admit().await.map_err(|failure| failure.message)?;
+    let response = match open(target, &metered.call).await {
+        Ok(response) => response,
+        Err(failure) => {
+            metered.failed();
+            return Err(failure.message);
+        }
+    };
+    let mut parts = decode(response.bytes_stream(), target.provider()?.decoder(), target, Some(metered));
     let mut answer = Answer { text: String::new(), usage: Value::Null };
     while let Some(lines) = parts.next().await {
         for mut part in lines?.split(|b| *b == b'\n').filter_map(|line| serde_json::from_slice::<Value>(line).ok()) {
@@ -617,7 +694,7 @@ pub mod tests {
     }
 
     /// Answers one connection per reply and hands back what it was sent.
-    fn serve(replies: Vec<(u16, &'static str)>) -> (String, mpsc::Receiver<String>) {
+    pub fn serve(replies: Vec<(u16, &'static str)>) -> (String, mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}/v1", listener.local_addr().unwrap());
         let (tx, rx) = mpsc::channel();
@@ -714,7 +791,7 @@ pub mod tests {
         assert!(first.starts_with("POST /v1/chat/completions"));
         assert!(first.to_lowercase().contains("authorization: bearer sk-local-1") && first.contains("stream_options"));
         assert!(!requests.recv().unwrap().contains("stream_options"));
-        let chunks: Vec<_> = decode(response.bytes_stream(), target.provider().unwrap().decoder(), &target).collect().await;
+        let chunks: Vec<_> = decode(response.bytes_stream(), target.provider().unwrap().decoder(), &target, None).collect().await;
         let bytes: Vec<u8> = chunks.into_iter().flat_map(|c| c.unwrap()).collect();
         let parts = lines(&bytes);
         assert_eq!(parts[0]["type"], "stream-start");
@@ -728,7 +805,7 @@ pub mod tests {
         let (base, _requests) = serve(vec![(200, whole)]);
         let target = custom(&base, "whole-test");
         let response = open(&target, &history()).await.unwrap_or_else(|f| panic!("{}", f.message));
-        let chunks: Vec<_> = decode(response.bytes_stream(), target.provider().unwrap().decoder(), &target).collect().await;
+        let chunks: Vec<_> = decode(response.bytes_stream(), target.provider().unwrap().decoder(), &target, None).collect().await;
         let parts = lines(&chunks.into_iter().flat_map(|c| c.unwrap()).collect::<Vec<u8>>());
         assert_eq!(joined(&parts, "text-delta"), "Hi");
         assert_eq!(of(&parts, "tool-call")[0]["toolName"], "grep");
@@ -754,7 +831,7 @@ pub mod tests {
     async fn an_empty_reply_and_a_dropped_connection_are_errors() {
         let target = target("groq", "m");
         let read = |chunks: Vec<Result<Bytes, String>>| {
-            decode(futures_util::stream::iter(chunks), target.provider().unwrap().decoder(), &target).collect::<Vec<_>>()
+            decode(futures_util::stream::iter(chunks), target.provider().unwrap().decoder(), &target, None).collect::<Vec<_>>()
         };
         let empty: Vec<u8> = read(vec![]).await.into_iter().flat_map(|c| c.unwrap()).collect();
         assert_eq!(of(&lines(&empty), "error")[0]["error"]["message"], "groq sent an empty reply.");
@@ -762,5 +839,23 @@ pub mod tests {
         let dropped = read(vec![Ok(text), Err("reset".into())]).await;
         assert!(String::from_utf8_lossy(dropped[1].as_ref().unwrap()).contains("Hel"));
         assert!(dropped.last().unwrap().is_err());
+    }
+
+    #[tokio::test]
+    async fn the_finish_part_carries_the_cost_and_estimates_what_was_not_reported() {
+        let target = target("deepseek", "deepseek-flash");
+        let call = Call {
+            prompt: vec![Message::User { content: vec![Part::Text { text: "hello there".into(), options: Value::Null }], options: Value::Null }],
+            ..Default::default()
+        };
+        let text = Bytes::from_static(b"data: {\"choices\":[{\"delta\":{\"content\":\"Hello back\"}}]}\n\n");
+        let metered = Some(Metered::new(&target, call));
+        let decoder = target.provider().unwrap().decoder();
+        let chunks: Vec<_> = decode(futures_util::stream::iter(vec![Ok::<_, String>(text)]), decoder, &target, metered).collect().await;
+        let parts = lines(&chunks.into_iter().flat_map(|c| c.unwrap()).collect::<Vec<u8>>());
+        let finish = of(&parts, "finish")[0];
+        let usage = &finish["providerMetadata"]["maurf"]["usage"];
+        assert_eq!(usage["estimated"], true);
+        assert!(usage["cost"].as_f64().unwrap() > 0.0, "{finish}");
     }
 }

@@ -32,8 +32,9 @@ import type { ProviderKeys, CustomEndpointKeys } from "./keyring";
 import { fetchProfile, reasoningOptions } from "./modelCaps";
 import { modelRef } from "./modelOptions";
 import { endpointTarget } from "./modelTarget";
-import { nativeModel } from "./nativeModel";
+import { nativeModel, withUsage } from "./nativeModel";
 import { prepareAgentPrompt } from "./prompt";
+import { stepCost, type UsageTag } from "./usage";
 
 const TOOL_LABELS: Record<string, (input: Record<string, unknown>) => string> =
   {
@@ -265,6 +266,8 @@ export type AgentUsageDelta = AgentUsage & {
   modelId: string;
   lastInputTokens: number;
   lastCachedTokens: number;
+  /** Dollars, as Rust priced the step; null when the price is unknown. */
+  cost: number | null;
 };
 
 export type RunAgentOptions = {
@@ -275,6 +278,8 @@ export type RunAgentOptions = {
   toolContext: ToolContext;
   onStep?: (step: string | null) => void;
   onUsage?: (delta: AgentUsageDelta) => void;
+  /** Who each request is for, read anew every step (usage.rs). */
+  usage?: () => UsageTag;
   /** Before each step: where the window goes and what was shortened. */
   onFit?: (fit: ContextFit) => void;
   /** Between steps: the model to go on with, when another takes over. */
@@ -369,7 +374,8 @@ export async function runAgentStream(opts: RunAgentOptions) {
       ran[stepNumber] = now;
       const { messages: fitted } = await now.fit({ messages });
       // Given per step: options given for the whole run would be mixed in.
-      const { model, providerOptions } = now;
+      const { model } = now;
+      const providerOptions = opts.usage ? withUsage(now.providerOptions, opts.usage()) : now.providerOptions;
       return now === first
         ? { providerOptions, messages: fitted }
         : { model, providerOptions, ...now.prepare(fitted) };
@@ -399,6 +405,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
           reasoningTokens: u.outputTokenDetails?.reasoningTokens ?? 0,
           lastInputTokens: stepInput,
           lastCachedTokens: stepCached,
+          cost: stepCost(step.providerMetadata)?.cost ?? null,
         });
       }
     },

@@ -121,6 +121,10 @@ pub struct Emitter {
     pub usage: Usage,
     pub finish: (&'static str, Option<String>),
     pub called_tool: bool,
+    /// What the model wrote, for counting tokens when the provider doesn't.
+    pub said: String,
+    /// What the request cost (usage.rs), sent with the finish part.
+    pub cost: Option<Value>,
 }
 
 impl Emitter {
@@ -135,6 +139,8 @@ impl Emitter {
             usage: Usage::default(),
             finish: ("other", None),
             called_tool: false,
+            said: String::new(),
+            cost: None,
         };
         emitter.push(&json!({ "type": "stream-start", "warnings": [] }));
         emitter
@@ -164,6 +170,7 @@ impl Emitter {
             return;
         }
         self.enter(block);
+        self.said.push_str(delta);
         self.push(&json!({ "type": format!("{}-delta", block.name()), "id": self.blocks.to_string(), "delta": delta }));
     }
 
@@ -217,6 +224,8 @@ impl Emitter {
     pub fn tool_call(&mut self, id: &str, name: &str, input: &str, note: Option<(&str, Value)>) {
         self.called_tool = true;
         let input = if input.trim().is_empty() { "{}" } else { input };
+        self.said.push_str(name);
+        self.said.push_str(input);
         self.push(&json!({ "type": "tool-input-end", "id": id }));
         let mut call = json!({ "type": "tool-call", "toolCallId": id, "toolName": name, "input": input });
         if let Some((provider, value)) = note {
@@ -239,7 +248,11 @@ impl Emitter {
             reason["raw"] = raw.into();
         }
         let usage = self.usage.json();
-        self.push(&json!({ "type": "finish", "finishReason": reason, "usage": usage }));
+        let mut part = json!({ "type": "finish", "finishReason": reason, "usage": usage });
+        if let Some(cost) = self.cost.take() {
+            part["providerMetadata"] = json!({ "maurf": { "usage": cost } });
+        }
+        self.push(&part);
     }
 }
 

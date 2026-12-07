@@ -20,6 +20,7 @@ import { setUpModel } from "./agent";
 import { openSession } from "./backgroundTasks";
 import { formatAiError } from "./errors";
 import { fetchCaps } from "./modelCaps";
+import { withUsage } from "./nativeModel";
 import {
   choiceOf,
   describeModel,
@@ -113,7 +114,7 @@ async function answer(
       system: prepare([]).system,
       messages,
       allowSystemInMessages: false,
-      providerOptions,
+      providerOptions: withUsage(providerOptions, { mode: "compare" }),
       abortSignal,
       onError: () => {},
     });

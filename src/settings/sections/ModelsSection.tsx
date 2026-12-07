@@ -592,6 +592,18 @@ export function ModelsSection({
           Open
         </Button>
       </SettingRow>
+      <SettingRow
+        title="Usage and costs"
+        description="Tokens and cost per model, project and task, budgets with alerts, and the prices Maurf uses."
+      >
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => useChatStore.getState().openUsage()}
+        >
+          Open
+        </Button>
+      </SettingRow>
       <ModelCapabilitiesBlock />
 
       <ModelAdaptersBlock />

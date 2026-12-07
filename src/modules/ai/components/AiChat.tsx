@@ -61,6 +61,7 @@ import {
   ACTION_FRAME,
   PromptActions,
   PromptEditor,
+  ReplyUsage,
   ResponseActions,
   RoutedModel,
 } from "./MessageActions";
@@ -588,6 +589,7 @@ const RenderedMessage = memo(function RenderedMessage({
           })}
         </div>
       </MessageContent>
+      <ReplyUsage message={message} />
       <ResponseActions message={message} streaming={streaming} busy={busy} />
     </Message>
   );

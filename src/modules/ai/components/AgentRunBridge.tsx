@@ -14,6 +14,7 @@ import { installCoordinator } from "../lib/coordinator";
 import { watchHistory } from "../lib/history";
 import { setWorkspaceDiffOpener } from "../lib/workspaceReview";
 import { watchTaskPersistence } from "../lib/taskResume";
+import { watchUsageAlerts } from "../lib/usage";
 
 /**
  * Headless bridge that mirrors chat lifecycle into the store, so the status
@@ -49,6 +50,7 @@ export function AgentRunBridge(props: AgentRunBridgeProps) {
     watchTaskPersistence();
     watchHistory();
     installCoordinator();
+    watchUsageAlerts();
   }, []);
   // Agent workspace reviews open the same AI diff tabs as agent edits.
   useEffect(() => {

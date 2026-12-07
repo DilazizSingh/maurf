@@ -240,7 +240,7 @@ const COLUMNS: [&str; 16] = [
 ];
 
 /// Quoted where needed, and never read as a formula by a spreadsheet.
-fn cell(text: &str) -> String {
+pub(crate) fn cell(text: &str) -> String {
     let text = if text.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{text}") } else { text.to_owned() };
     if text.contains([',', '"', '\n', '\r']) {
         return format!("\"{}\"", text.replace('"', "\"\""));
@@ -275,10 +275,10 @@ fn csv(rows: &[Row]) -> String {
     out
 }
 
-/// Writes a new file in `dir`; an earlier export stays.
-fn export(dir: &Path, text: &str) -> Result<PathBuf, String> {
+/// Writes a new file `<stem>.csv` in `dir`; an earlier export stays.
+pub(crate) fn export(dir: &Path, stem: &str, text: &str) -> Result<PathBuf, String> {
     for n in 1..1_000 {
-        let name = if n == 1 { "maurf-model-scores.csv".into() } else { format!("maurf-model-scores ({n}).csv") };
+        let name = if n == 1 { format!("{stem}.csv") } else { format!("{stem} ({n}).csv") };
         let path = dir.join(name);
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut file) => return file.write_all(text.as_bytes()).map(|()| path).map_err(|e| e.to_string()),
@@ -317,7 +317,7 @@ pub async fn ai_scores(app: AppHandle) -> Result<Vec<Row>, String> {
 pub async fn ai_scores_export(app: AppHandle) -> Result<PathBuf, String> {
     let path = file(&app)?;
     let dir = app.path().download_dir().or_else(|_| app.path().home_dir()).map_err(|e| e.to_string())?;
-    blocking(move || export(&dir, &csv(&board(&load_json(&path))))).await
+    blocking(move || export(&dir, "maurf-model-scores", &csv(&board(&load_json(&path))))).await
 }
 
 #[cfg(test)]
@@ -399,8 +399,8 @@ mod tests {
         let line = text.lines().nth(1).unwrap();
         assert!(line.starts_with(r#""'=HYPERLINK(""x""),y",openai,0,0,4.00,0,"#), "{line}");
         let tmp = tempfile::tempdir().unwrap();
-        let first = export(tmp.path(), "1").unwrap();
-        assert_ne!(first, export(tmp.path(), "2").unwrap());
+        let first = export(tmp.path(), "maurf-model-scores", "1").unwrap();
+        assert_ne!(first, export(tmp.path(), "maurf-model-scores", "2").unwrap());
         assert_eq!(std::fs::read_to_string(first).unwrap(), "1");
     }
 }

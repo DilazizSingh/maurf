@@ -458,6 +458,7 @@ pub async fn ai_model_stream(
     drop(body);
     ai_models::ensure_loaded(window.app_handle());
     ai_models::adapt(&target.model_ref(), &target.caps(), &mut call);
+    call.without_tools();
     net::deliver(&window, &state, &request_id, on_event, async move {
         Ok(match open(&target, &call).await {
             Ok(response) => {
@@ -473,29 +474,37 @@ pub async fn ai_model_stream(
     })
 }
 
+pub struct Answer {
+    pub text: String,
+    /// As in a `finish` part.
+    pub usage: Value,
+}
+
 /// A short answer for a question of Maurf's own, without tools or thinking.
-pub async fn ask(target: &Target, question: &str, text: String) -> Option<String> {
+pub async fn ask(target: &Target, question: &str, text: String, max_output_tokens: u64) -> Result<Answer, String> {
     let call = Call {
         prompt: vec![
             Message::System { content: question.into(), options: Value::Null },
             Message::User { content: vec![Part::Text { text, options: Value::Null }], options: Value::Null },
         ],
-        // Some models think a little whatever they are told.
-        max_output_tokens: Some(400),
+        max_output_tokens: Some(max_output_tokens),
         provider_options: json!({ "maurf": { "effort": "off" } }),
         ..Default::default()
     };
-    let response = open(target, &call).await.ok()?;
-    let mut parts = decode(response.bytes_stream(), target.provider().ok()?.decoder(), target);
-    let mut answer = String::new();
-    while let Some(Ok(lines)) = parts.next().await {
-        for part in lines.split(|b| *b == b'\n').filter_map(|line| serde_json::from_slice::<Value>(line).ok()) {
-            if part["type"] == "text-delta" {
-                answer.push_str(part["delta"].as_str().unwrap_or_default());
+    let response = open(target, &call).await.map_err(|failure| failure.message)?;
+    let mut parts = decode(response.bytes_stream(), target.provider()?.decoder(), target);
+    let mut answer = Answer { text: String::new(), usage: Value::Null };
+    while let Some(lines) = parts.next().await {
+        for mut part in lines?.split(|b| *b == b'\n').filter_map(|line| serde_json::from_slice::<Value>(line).ok()) {
+            match part["type"].as_str() {
+                Some("text-delta") => answer.text.push_str(part["delta"].as_str().unwrap_or_default()),
+                Some("error") => return Err(part["error"]["message"].as_str().unwrap_or("The model returned an error.").to_owned()),
+                Some("finish") => answer.usage = part["usage"].take(),
+                _ => {}
             }
         }
     }
-    Some(answer)
+    Ok(answer)
 }
 
 #[derive(Serialize, Debug, PartialEq)]

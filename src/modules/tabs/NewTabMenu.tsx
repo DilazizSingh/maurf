@@ -20,6 +20,7 @@ import {
   GitBranchIcon,
   Globe02Icon,
   IncognitoIcon,
+  LayoutThreeColumnIcon,
   PencilEdit02Icon,
   PlusSignIcon,
 } from "@hugeicons/core-free-icons";
@@ -33,6 +34,7 @@ type Props = {
   onNewPreview: () => void;
   onNewEditor: () => void;
   onNewGitGraph: () => void;
+  onCompare: () => void;
   onLaunchAgents: (request: AgentLaunchRequest) => void;
 };
 
@@ -43,6 +45,7 @@ export function NewTabMenu({
   onNewPreview,
   onNewEditor,
   onNewGitGraph,
+  onCompare,
   onLaunchAgents,
 }: Props) {
   const terminalHint = useShortcutHint("tab.new");
@@ -174,6 +177,14 @@ export function NewTabMenu({
                   strokeWidth={1.75}
                 />
                 <span className="flex-1">Git Graph</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onCompare}>
+                <HugeiconsIcon
+                  icon={LayoutThreeColumnIcon}
+                  size={14}
+                  strokeWidth={1.75}
+                />
+                <span className="flex-1">Compare Models</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

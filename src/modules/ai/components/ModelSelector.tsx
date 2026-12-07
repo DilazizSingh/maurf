@@ -16,6 +16,7 @@ import { ProviderLogo } from "@/settings/components/ProviderLogo";
 import {
   Add01Icon,
   ArrowDown01Icon,
+  LayoutThreeColumnIcon,
   MagicWand01Icon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
@@ -85,6 +86,7 @@ export function ModelPicker({
   anchorRef,
   align = "end",
   onClosed,
+  onCompare,
 }: {
   trigger: React.ReactElement;
   selectedKey: string | null;
@@ -94,11 +96,14 @@ export function ModelPicker({
   align?: "start" | "end";
   /** Where the focus goes after a choice, instead of back to the trigger. */
   onClosed?: () => void;
+  /** Sends the prompt to several models instead. */
+  onCompare?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [lists, setLists] = useState<RemoteLists>({});
   const groups = useModelGroups(lists);
   const picked = useRef(false);
+  const comparing = useRef(false);
 
   // Gateway lists load when the menu first opens and are cached for the session.
   const requested = useRef(new Set<RemoteProvider>());
@@ -134,6 +139,11 @@ export function ModelPicker({
           anchorRef ? "w-(--radix-popover-trigger-width)" : "w-72",
         )}
         onCloseAutoFocus={(e) => {
+          // The Compare tab has the focus then.
+          if (comparing.current) {
+            comparing.current = false;
+            return e.preventDefault();
+          }
           if (!picked.current || !onClosed) return;
           picked.current = false;
           e.preventDefault();
@@ -146,6 +156,14 @@ export function ModelPicker({
           selectedKey={selectedKey}
           top={top && { ...top, onPick: () => close(top.onPick) }}
           onPick={(o) => close(() => onPick(o))}
+          onCompare={
+            onCompare &&
+            (() => {
+              comparing.current = true;
+              setOpen(false);
+              onCompare();
+            })
+          }
           onAddModels={() => {
             setOpen(false);
             useChatStore.getState().openAiSettings();
@@ -165,8 +183,10 @@ export const AUTO_DETAIL = "Chosen for each prompt";
  */
 export function ModelSelector({
   anchorRef,
+  onCompare,
 }: {
   anchorRef?: React.RefObject<HTMLElement | null>;
+  onCompare?: () => void;
 }) {
   const connected = useModelGroups().length > 0;
   const prefs = useModelPrefs();
@@ -206,6 +226,7 @@ export function ModelSelector({
         onPick: () => useChatStore.getState().setAutoModel(true),
       }}
       onClosed={() => useChatStore.getState().focusInput()}
+      onCompare={onCompare}
       trigger={
         <button
           type="button"
@@ -241,6 +262,7 @@ function ModelMenu({
   selectedKey,
   top,
   onPick,
+  onCompare,
   onAddModels,
 }: {
   groups: ModelGroup[];
@@ -248,6 +270,7 @@ function ModelMenu({
   selectedKey: string | null;
   top?: TopChoice;
   onPick: (o: ModelOption) => void;
+  onCompare?: () => void;
   onAddModels: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -422,6 +445,15 @@ function ModelMenu({
         ) : null}
         <CommandSeparator className="my-1" />
         <CommandGroup className={groupClass}>
+          {onCompare ? (
+            <CommandItem value="__compare" onSelect={onCompare} className={rowClass}>
+              <HugeiconsIcon icon={LayoutThreeColumnIcon} size={13} strokeWidth={1.75} />
+              <span className="shrink-0">Compare models</span>
+              <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
+                Answers side by side
+              </span>
+            </CommandItem>
+          ) : null}
           <CommandItem
             value="__add-models"
             onSelect={onAddModels}

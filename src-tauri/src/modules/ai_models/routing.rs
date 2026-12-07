@@ -381,9 +381,10 @@ pub async fn ai_route_classify(app: AppHandle, target: Target, prompt: String) -
         Ok(())
     })
     .await?;
-    let asked = ai_providers::ask(&target, tasks::QUESTION, tasks::excerpt(&prompt));
-    let answer = tokio::time::timeout(PATIENCE, asked).await.ok().flatten();
-    Ok(answer.and_then(|a| tasks::parse_answer(&a)))
+    // Some models think a little whatever they are told.
+    let asked = ai_providers::ask(&target, tasks::QUESTION, tasks::excerpt(&prompt), 400);
+    let answer = tokio::time::timeout(PATIENCE, asked).await.ok().and_then(Result::ok);
+    Ok(answer.and_then(|a| tasks::parse_answer(&a.text)))
 }
 
 #[cfg(test)]

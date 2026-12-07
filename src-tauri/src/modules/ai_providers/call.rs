@@ -30,6 +30,50 @@ impl Call {
     pub fn shows_thinking(&self) -> bool {
         self.provider_options["maurf"]["thoughts"] == true
     }
+
+    /// Providers refuse tool calls in the history of a request that offers no
+    /// tools, so there they are told as text.
+    pub fn without_tools(&mut self) {
+        let used = |m: &Message| match m {
+            Message::Assistant { content, .. } => content.iter().any(|p| matches!(p, Part::ToolCall { .. })),
+            m => matches!(m, Message::Tool { .. }),
+        };
+        if !self.tools.is_empty() || !self.prompt.iter().any(used) {
+            return;
+        }
+        let say = |text: String| Part::Text { text, options: Value::Null };
+        for message in std::mem::take(&mut self.prompt) {
+            let message = match message {
+                Message::Assistant { content, options } => {
+                    let told = content.into_iter().filter_map(|part| match part {
+                        // Signed for the calls that followed it.
+                        Part::Reasoning { .. } => None,
+                        Part::ToolCall { tool_name, input, .. } => Some(say(format!("[Used {tool_name} with {input}]"))),
+                        part => Some(part),
+                    });
+                    Message::Assistant { content: told.collect(), options }
+                }
+                Message::Tool { content, options } => {
+                    let told = content.into_iter().filter_map(|part| match part {
+                        Part::ToolResult { tool_name, output, .. } => {
+                            Some(say(format!("<tool_result tool=\"{tool_name}\">\n{}\n</tool_result>", output.text())))
+                        }
+                        _ => None,
+                    });
+                    Message::User { content: told.collect(), options }
+                }
+                message => message,
+            };
+            match (self.prompt.last_mut(), message) {
+                // Some servers insist that the roles take turns.
+                (Some(Message::User { content, options }), Message::User { content: more, options: newer }) => {
+                    content.extend(more);
+                    *options = newer;
+                }
+                (_, message) => self.prompt.push(message),
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -170,6 +214,34 @@ pub fn new_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn without_tools_the_history_tells_what_they_did() {
+        let mut call = crate::modules::ai_providers::tests::history();
+        call.without_tools();
+        assert!(call.prompt.iter().any(|m| matches!(m, Message::Tool { .. })), "a request with tools keeps its calls");
+        call.tools.clear();
+        call.without_tools();
+        let (mut told, mut last) = (String::new(), "");
+        for message in &call.prompt {
+            let (role, content) = match message {
+                Message::System { .. } => continue,
+                Message::User { content, .. } => ("user", content),
+                Message::Assistant { content, .. } => ("assistant", content),
+                Message::Tool { .. } => panic!("a tool message is left"),
+            };
+            assert_ne!(std::mem::replace(&mut last, role), role, "roles take turns");
+            for part in content {
+                match part {
+                    Part::Text { text, .. } => told += text,
+                    Part::File { .. } => {}
+                    _ => panic!("only text and images are left"),
+                }
+            }
+        }
+        assert!(told.contains(r#"[Used read_file with {"path":"a.rs"}]"#), "{told}");
+        assert!(told.contains("<tool_result tool=\"read_file\">\nfn main() {}\n</tool_result>") && told.contains("Not now"), "{told}");
+    }
 
     #[test]
     fn foreign_tool_ids_become_legal_and_stay_paired() {

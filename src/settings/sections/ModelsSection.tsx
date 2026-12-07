@@ -108,6 +108,7 @@ import { ProviderIcon } from "../components/ProviderIcon";
 import { ProviderKeyCard } from "../components/ProviderKeyCard";
 import { ProviderLogo } from "../components/ProviderLogo";
 import { SectionHeader } from "../components/SectionHeader";
+import { SettingRow } from "../components/SettingRow";
 import { ModelAdaptersBlock, ModelCapabilitiesBlock } from "./ModelTuningBlocks";
 import { RoutingBlock } from "./RoutingBlock";
 
@@ -579,6 +580,18 @@ export function ModelsSection({
       />
 
       <RoutingBlock />
+      <SettingRow
+        title="Model scoreboard"
+        description="Wins, ratings, speed and cost of the models you compared, and how their agent tasks went."
+      >
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => useChatStore.getState().openScores()}
+        >
+          Open
+        </Button>
+      </SettingRow>
       <ModelCapabilitiesBlock />
 
       <ModelAdaptersBlock />

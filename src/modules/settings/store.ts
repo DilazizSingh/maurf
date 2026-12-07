@@ -35,6 +35,13 @@ import {
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { LazyStore } from "@tauri-apps/plugin-store";
 
+/** The models last compared (`ModelOption.key`), and who judges their answers. */
+export type ComparePrefs = {
+  models: string[];
+  judge: boolean;
+  judgeModel: string | null;
+};
+
 /** How Auto picks models (ai_models/routing.rs). */
 export type RoutingPrefs = {
   /** Option keys (`ModelOption.key`) by kind of work; the rest is automatic. */
@@ -183,6 +190,7 @@ export type Preferences = {
   /** The effort picked for each model, by `effortKey`. */
   reasoningEfforts: Record<string, Effort>;
   routing: RoutingPrefs;
+  compare: ComparePrefs;
   favoriteModelIds: string[];
   recentModelIds: string[];
   vimMode: boolean;
@@ -292,6 +300,7 @@ const KEY_GROQ_STT_MODEL = "groqSttModel";
 const KEY_WHISPERCPP_BASE_URL = "whispercppBaseURL";
 const KEY_REASONING_EFFORTS = "reasoningEfforts";
 const KEY_ROUTING = "routing";
+const KEY_COMPARE = "compare";
 const KEY_FAVORITE_MODELS = "favoriteModelIds";
 const KEY_RECENT_MODELS = "recentModelIds";
 const KEY_VIM_MODE = "vimMode";
@@ -398,6 +407,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   whispercppBaseURL: WHISPERCPP_DEFAULT_BASE_URL,
   reasoningEfforts: {},
   routing: { rules: {}, localOnly: false, perStep: true, classifier: false },
+  compare: { models: [], judge: false, judgeModel: null },
   favoriteModelIds: [],
   recentModelIds: [],
   vimMode: false,
@@ -572,6 +582,7 @@ export async function loadPreferences(): Promise<Preferences> {
       get<Record<string, Effort>>(KEY_REASONING_EFFORTS) ??
       DEFAULT_PREFERENCES.reasoningEfforts,
     routing: { ...DEFAULT_PREFERENCES.routing, ...get<RoutingPrefs>(KEY_ROUTING) },
+    compare: { ...DEFAULT_PREFERENCES.compare, ...get<ComparePrefs>(KEY_COMPARE) },
     favoriteModelIds: (
       get<string[]>(KEY_FAVORITE_MODELS) ?? DEFAULT_PREFERENCES.favoriteModelIds
     ).filter((id) => isCompatModelId(id) || isKnownModelId(id)),
@@ -888,6 +899,10 @@ export async function setRouting(value: RoutingPrefs): Promise<void> {
   await writePref(KEY_ROUTING, value);
 }
 
+export async function setCompare(value: ComparePrefs): Promise<void> {
+  await writePref(KEY_COMPARE, value);
+}
+
 export async function setFavoriteModelIds(value: string[]): Promise<void> {
   await writePref(KEY_FAVORITE_MODELS, value);
 }
@@ -1167,6 +1182,7 @@ export async function onPreferencesChange(
     [KEY_WHISPERCPP_BASE_URL]: "whispercppBaseURL",
     [KEY_REASONING_EFFORTS]: "reasoningEfforts",
     [KEY_ROUTING]: "routing",
+    [KEY_COMPARE]: "compare",
     [KEY_FAVORITE_MODELS]: "favoriteModelIds",
     [KEY_RECENT_MODELS]: "recentModelIds",
     [KEY_VIM_MODE]: "vimMode",

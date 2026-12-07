@@ -36,6 +36,7 @@ type Params = {
   launchCwd: string | null;
   home: string | null;
   openPreviewTab: (url: string) => void;
+  openCompareTab: () => void;
   openFileAt: (path: string, line: number) => void;
   newAgentTab: (
     cwd: string | undefined,
@@ -57,7 +58,13 @@ type Params = {
 export function useAiLiveBridge(params: Params) {
   const { setLive, terminalRefs, editorRefs } = params;
   const ref = useRef(params);
-  ref.current = params;
+  // A Compare tab asks about what was on screen before it.
+  const comparing = params.tabs.some(
+    (t) => t.id === params.activeId && t.kind === "compare",
+  );
+  ref.current = comparing
+    ? { ...params, activeId: ref.current.activeId }
+    : params;
 
   useEffect(() => {
     const findCwd = () => {
@@ -138,6 +145,7 @@ export function useAiLiveBridge(params: Params) {
         ref.current.openPreviewTab(url);
         return true;
       },
+      openCompare: () => ref.current.openCompareTab(),
       spawnManagedAgent: (prompt: string, sessionId: string) => {
         const trimmed = prompt.trim();
         if (!trimmed) return null;

@@ -1,6 +1,8 @@
 import { getToolName, isToolUIPart, type UIMessage } from "ai";
 import { chats } from "../store/chatStore";
 import { getTask, type TaskRun, type TaskState, useTaskStore } from "../store/taskStore";
+import type { ModelStamp } from "./modelOptions";
+import { modelOf } from "./modelSwitch";
 import type { HistoryEntryInput, HistoryEvent } from "./native";
 import { native } from "./native";
 
@@ -11,6 +13,7 @@ const RECORDED: ReadonlySet<TaskState> = new Set([
   "stopped",
   "awaiting-approval",
 ]);
+const EDITS: ReadonlySet<string> = new Set(["edit", "multi_edit", "write_file"]);
 const MAX_STRING = 300;
 const MAX_JSON = 1500;
 
@@ -43,9 +46,12 @@ export function buildHistoryEntry(t: TaskRun, messages: UIMessage[]): HistoryEnt
   const timing = new Map(t.tools.filter((r) => r.callId).map((r) => [r.callId, r]));
   const events: HistoryEvent[] = [];
   let outcome: string | null = null;
+  let changedBy: ModelStamp | null = null;
   for (const m of start === -1 ? [] : messages.slice(start + 1)) {
     if (m.role !== "assistant") continue;
+    let model = modelOf(m);
     for (const p of m.parts) {
+      if (p.type === "data-model") model = p.data as ModelStamp;
       if (p.type === "text") {
         if (!p.text.trim()) continue;
         events.push({ kind: "text", text: p.text });
@@ -55,6 +61,7 @@ export function buildHistoryEntry(t: TaskRun, messages: UIMessage[]): HistoryEnt
       if (!isToolUIPart(p)) continue;
       const out = p.state === "output-available" ? (p.output as Record<string, unknown> | null) : null;
       const failed = !!out && typeof out === "object" && !!out.error;
+      if (out && !failed && EDITS.has(getToolName(p))) changedBy = model;
       const approved = (p.approval as { approved?: boolean } | undefined)?.approved;
       const exit = out && typeof out === "object" ? out.exit_code : undefined;
       events.push({
@@ -91,6 +98,7 @@ export function buildHistoryEntry(t: TaskRun, messages: UIMessage[]): HistoryEnt
     events,
     files_changed: t.filesChanged,
     checkpoints: t.checkpoints,
+    changed_by: changedBy,
   };
 }
 

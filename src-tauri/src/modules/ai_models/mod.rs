@@ -10,7 +10,9 @@
 //! be right here.
 
 mod adapters;
+pub mod judge;
 pub mod routing;
+pub mod scores;
 mod tasks;
 
 use std::collections::{BTreeMap, HashMap};

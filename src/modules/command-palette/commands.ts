@@ -12,6 +12,7 @@ import {
   Globe02Icon,
   IncognitoIcon,
   KeyboardIcon,
+  LayoutThreeColumnIcon,
   LayoutTwoColumnIcon,
   LayoutTwoRowIcon,
   PaintBoardIcon,
@@ -48,6 +49,7 @@ export type CommandPaletteActionContext = {
   openNewEditor: () => void;
   openNewPreview: () => void;
   openGitGraph: () => void;
+  compareModels: () => void;
   toggleSourceControl: () => void;
   closeActiveTabOrPane: () => void;
   splitPaneRight: () => void;
@@ -334,6 +336,14 @@ export function createCommandItems(
       icon: SparklesIcon,
       shortcutId: "ai.toggle",
       run: ctx.toggleAi,
+    },
+    {
+      id: "ai.compare",
+      title: "Compare models",
+      group: "AI",
+      keywords: ["compare", "models", "side by side", "judge", "answers"],
+      icon: LayoutThreeColumnIcon,
+      run: ctx.compareModels,
     },
     {
       id: "ai.askSelection",

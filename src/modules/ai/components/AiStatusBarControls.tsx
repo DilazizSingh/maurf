@@ -151,7 +151,7 @@ export function ComposerActions() {
       <span className="flex-1" />
       <ModeSwitcher />
       <ReasoningEffort />
-      <ModelSelector anchorRef={rowRef} />
+      <ModelSelector anchorRef={rowRef} onCompare={c.compare} />
       {c.isBusy || awaiting ? (
         <Button
           type="button"

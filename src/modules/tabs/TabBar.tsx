@@ -37,6 +37,7 @@ import {
   GitCompareIcon,
   Globe02Icon,
   IncognitoIcon,
+  LayoutThreeColumnIcon,
   Message02Icon,
   PencilEdit02Icon,
   Tick02Icon,
@@ -72,6 +73,7 @@ type Props = {
   onNewPreview: () => void;
   onNewEditor: () => void;
   onNewGitGraph: () => void;
+  onCompare: () => void;
   onLaunchAgents: (request: AgentLaunchRequest) => void;
   onClose: (id: number) => void;
   /** Chrome-style: close every tab to the right of the given tab. */
@@ -100,6 +102,7 @@ export function TabBar({
   onNewPreview,
   onNewEditor,
   onNewGitGraph,
+  onCompare,
   onLaunchAgents,
   onClose,
   onCloseTabsToRight,
@@ -601,6 +604,7 @@ export function TabBar({
           onNewPreview={onNewPreview}
           onNewEditor={onNewEditor}
           onNewGitGraph={onNewGitGraph}
+          onCompare={onCompare}
           onLaunchAgents={onLaunchAgents}
         />
       </div>
@@ -732,6 +736,16 @@ export function TabIcon({ tab }: { tab: Tab }) {
     return (
       <HugeiconsIcon
         icon={Clock01Icon}
+        size={14}
+        strokeWidth={2}
+        className="shrink-0"
+      />
+    );
+  }
+  if (tab.kind === "compare") {
+    return (
+      <HugeiconsIcon
+        icon={LayoutThreeColumnIcon}
         size={14}
         strokeWidth={2}
         className="shrink-0"

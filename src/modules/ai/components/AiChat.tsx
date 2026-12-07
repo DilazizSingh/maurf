@@ -780,7 +780,7 @@ const aiStreamdownComponents = {
   code: MarkdownCode,
 };
 
-function AiMessageResponse(props: Omit<MessageResponseProps, "components">) {
+export function AiMessageResponse(props: Omit<MessageResponseProps, "components">) {
   return (
     <MessageResponse
       {...props}

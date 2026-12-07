@@ -33,7 +33,7 @@ import { routeChat, routeNextStep, routeOf } from "../lib/routing";
 import { useAgentsStore } from "./agentsStore";
 import { useContextStore } from "./contextStore";
 import { type AgentMode, usePlanStore } from "./planStore";
-import { createContextAwareTransport } from "../lib/transport";
+import { createContextAwareTransport, type LiveSnapshot } from "../lib/transport";
 import { native } from "../lib/native";
 import type { ToolContext } from "../tools/tools";
 import {
@@ -89,7 +89,7 @@ function findRole(id: string | null | undefined): AgentRole | undefined {
 }
 
 /** The role a new task in `sessionId` starts with: a delegated chat's, else the picked specialist. */
-function roleForNewTask(sessionId: string): string | null {
+export function roleForNewTask(sessionId: string): string | null {
   const child = childRoles.get(sessionId);
   if (child) return child;
   const active = useAgentsStore.getState().activeId;
@@ -138,6 +138,27 @@ function modelForChat(sessionId: string): ModelChoice<Preferences> {
   return choiceOf(route.key, prefs);
 }
 
+/** The instructions of a role, else of the agent picked in the composer. */
+export function personaOf(roleId: string | null | undefined) {
+  const role = findRole(roleId);
+  if (role) return { name: `${role.name} specialist`, instructions: role.instructions };
+  const { activeId, customAgents } = useAgentsStore.getState();
+  const all = [...BUILTIN_AGENTS, ...customAgents];
+  const a = all.find((x) => x.id === activeId) ?? BUILTIN_AGENTS[0];
+  return { name: a.name, instructions: a.instructions };
+}
+
+/** What is on screen now, as requests tell it. */
+export function liveSnapshot(): LiveSnapshot {
+  const { live } = useChatStore.getState();
+  return {
+    cwd: live.getCwd(),
+    terminalPrivate: live.isActiveTerminalPrivate(),
+    workspaceRoot: live.getWorkspaceRoot(),
+    activeFile: live.getActiveFile(),
+  };
+}
+
 const modeOf = (sessionId: string): AgentMode =>
   // A subtask was approved to make changes: switching the panel's mode later does not stop it.
   childRoles.has(sessionId) ? "agent" : usePlanStore.getState().mode;
@@ -181,26 +202,13 @@ function makeChat(sessionId: string): Chat<UIMessage> {
     getCustomInstructions: () =>
       usePreferencesStore.getState().customInstructions,
     getAllowedTools: () => findRole(getTask(sessionId)?.role)?.tools ?? null,
-    getAgentPersona: () => {
-      // A task keeps the role it started with, whatever is picked later.
-      const role = findRole(getTask(sessionId)?.role);
-      if (role) return { name: `${role.name} specialist`, instructions: role.instructions };
-      const { activeId, customAgents } = useAgentsStore.getState();
-      const all = [...BUILTIN_AGENTS, ...customAgents];
-      const a = all.find((x) => x.id === activeId) ?? BUILTIN_AGENTS[0];
-      return { name: a.name, instructions: a.instructions };
-    },
+    // A task keeps the role it started with, whatever is picked later.
+    getAgentPersona: () => personaOf(getTask(sessionId)?.role),
     getLive: () => {
-      const live = useChatStore.getState().live;
       const root = childRoot();
-      if (root)
-        return { cwd: root, terminalPrivate: false, workspaceRoot: root, activeFile: null };
-      return {
-        cwd: live.getCwd(),
-        terminalPrivate: live.isActiveTerminalPrivate(),
-        workspaceRoot: live.getWorkspaceRoot(),
-        activeFile: live.getActiveFile(),
-      };
+      return root
+        ? { cwd: root, terminalPrivate: false, workspaceRoot: root, activeFile: null }
+        : liveSnapshot();
     },
     getMode: () => modeOf(sessionId),
     getLmstudioBaseURL: () => usePreferencesStore.getState().lmstudioBaseURL,

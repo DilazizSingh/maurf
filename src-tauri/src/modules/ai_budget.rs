@@ -254,7 +254,7 @@ fn one_line(text: &str, chars: usize) -> String {
 }
 
 /// The start and end of `text` in at most `max` tokens.
-fn clip(text: &str, max: usize) -> String {
+pub fn clip(text: &str, max: usize) -> String {
     let tokens = count(text);
     if tokens <= max {
         return text.to_string();

@@ -76,6 +76,28 @@ describe("buildHistoryEntry", () => {
     expect(edit).toMatchObject({ ok: false, result: "boom" });
   });
 
+  it("names the model that made the last change, not the one that ended the task", () => {
+    const stamp = (id: string) => ({ id, label: id, provider: "openai" });
+    const edit = (state: string) => ({ type: "tool-edit", toolCallId: state, state, input: {}, output: {} });
+    const reply = {
+      id: "a1",
+      role: "assistant",
+      metadata: { model: stamp("planner") },
+      parts: [
+        { type: "data-model", data: stamp("coder") },
+        edit("output-available"),
+        { type: "data-model", data: stamp("checker") },
+        edit("output-error"),
+      ],
+    };
+    const prompt = { id: "u1", role: "user", parts: [] };
+    const by = (parts: unknown[]) =>
+      buildHistoryEntry(task, [prompt, { ...reply, parts }] as unknown as UIMessage[]).changed_by;
+    expect(by(reply.parts)?.id).toBe("coder");
+    expect(by([edit("output-available")])?.id).toBe("planner");
+    expect(by([edit("output-denied")])).toBeNull();
+  });
+
   it("makes ids safe for the Rust store", () => {
     expect(historyId({ ...task, sessionId: "s/../x", id: "a b" })).toBe("s____x_a_b");
   });

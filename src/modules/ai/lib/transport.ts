@@ -27,7 +27,7 @@ async function readMaurfMd(
   }
 }
 
-type LiveSnapshot = {
+export type LiveSnapshot = {
   cwd: string | null;
   terminalPrivate: boolean;
   workspaceRoot: string | null;
@@ -80,6 +80,23 @@ type SendOptions = {
   [k: string]: unknown;
 };
 
+/** The project's own rules, and the messages with what goes with the prompt. */
+export async function withContext(
+  live: LiveSnapshot,
+  messages: UIMessage[],
+  picked: Promise<string | null> | undefined,
+): Promise<{ projectMemory: string | null; messages: UIMessage[] }> {
+  const [projectMemory, context] = await Promise.all([
+    readMaurfMd(live.workspaceRoot),
+    picked,
+  ]);
+  const blocks = [formatEnvBlock(live), context].filter(Boolean).join("\n\n");
+  return {
+    projectMemory,
+    messages: blocks ? injectIntoLastUser(messages, blocks) : messages,
+  };
+}
+
 export function createContextAwareTransport(deps: Deps) {
   /** The settings of the model to run, read anew when Auto changes it. */
   const settings = () => ({
@@ -101,15 +118,11 @@ export function createContextAwareTransport(deps: Deps) {
 
   const run = async (options: SendOptions) => {
     await deps.onRequestStart?.(options.messages, options.abortSignal);
-    const live = deps.getLive();
-    const [projectMemory, context] = await Promise.all([
-      readMaurfMd(live.workspaceRoot),
+    const { projectMemory, messages: messagesForRun } = await withContext(
+      deps.getLive(),
+      options.messages,
       deps.getContext?.(options.messages),
-    ]);
-    const blocks = [formatEnvBlock(live), context].filter(Boolean).join("\n\n");
-    const messagesForRun = blocks
-      ? injectIntoLastUser(options.messages, blocks)
-      : options.messages;
+    );
     const modelId = deps.getModelId();
     const model = deps.describeModel?.(modelId);
     /** The models that took over between steps, by step. */

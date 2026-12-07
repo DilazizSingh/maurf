@@ -30,6 +30,7 @@ import { MemoryView } from "./MemoryView";
 import { ModelSelector } from "./ModelSelector";
 import { PlanBoard } from "./PlanBoard";
 import { PlanDiffReview } from "./PlanDiffReview";
+import { ScoreboardView } from "./ScoreboardView";
 import { TaskIndicator } from "./TaskIndicator";
 
 type Props = {
@@ -50,6 +51,7 @@ export function AiAgentPanel({ hasComposer }: Props) {
   const settings = view === "settings";
   const history = view === "history";
   const memory = view === "memory";
+  const scores = view === "scores";
   const chat = view === "chat";
 
   return (
@@ -62,7 +64,13 @@ export function AiAgentPanel({ hasComposer }: Props) {
             className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[12.5px] font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           >
             <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.75} />
-            {settings ? "AI settings" : memory ? "Project memory" : "Agent history"}
+            {settings
+              ? "AI settings"
+              : memory
+                ? "Project memory"
+                : scores
+                  ? "Model scoreboard"
+                  : "Agent history"}
           </button>
         ) : (
           // The composer carries the agent switcher; the header carries the model.
@@ -139,6 +147,8 @@ export function AiAgentPanel({ hasComposer }: Props) {
         <HistoryView />
       ) : memory ? (
         <MemoryView />
+      ) : scores ? (
+        <ScoreboardView />
       ) : settings ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
           <div className="flex flex-col gap-10">

@@ -16,6 +16,7 @@ import { codeIntel, type SymbolHit } from "@/modules/codeintel/lib/native";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 import { checkReadable } from "./security";
 import { refreshSent, snapshot, track } from "./contextFreshness";
+import { useCompareStore } from "../store/compareStore";
 
 export type FileAttachment = {
   id: string;
@@ -88,6 +89,8 @@ type ComposerCtx = {
   removeCommand: (name: string) => void;
   isBusy: boolean;
   submit: () => void;
+  /** Moves the draft to the Compare tab, where several models answer it. */
+  compare: () => void;
   stop: () => void;
   voice: Voice;
   canSend: boolean;
@@ -302,6 +305,92 @@ export function AiComposerProvider({ children }: ProviderProps) {
     }
   };
 
+  /** The draft as it would go out now. Attachments of earlier prompts that
+   *  changed since go out again with `resend`. */
+  const gather = async (text: string, resend: string | null) => {
+    const textFiles = files.filter((f) => f.kind === "text");
+    const selections = files.filter((f) => f.kind === "selection");
+    const root = useChatStore.getState().live.getWorkspaceRoot();
+    const { body, blocks: snippetBlocks } = expandSnippetTokens(
+      text,
+      useSnippetsStore.getState().snippets,
+    );
+    const seenHandles = new Set<string>();
+    const allSnippetBlocks: string[] = [];
+    for (const s of pickedSnippets) {
+      if (seenHandles.has(s.handle)) continue;
+      seenHandles.add(s.handle);
+      allSnippetBlocks.push(
+        `<snippet name="${s.handle}">\n${s.content}\n</snippet>`,
+      );
+    }
+    for (const block of snippetBlocks) {
+      const m = block.match(/^<snippet name="([^"]+)"/);
+      if (m && seenHandles.has(m[1])) continue;
+      if (m) seenHandles.add(m[1]);
+      allSnippetBlocks.push(block);
+    }
+    const tracked = textFiles.filter((f) => f.path && f.hash);
+    const now = await snapshot(tracked.map((f) => f.path as string));
+    const current = [...now.values()];
+    const sentNow = tracked.map((f) => {
+      const snap = current.find((s) => s.path === f.path);
+      return snap?.hash && snap.text !== null
+        ? { ...f, text: snap.text, hash: snap.hash }
+        : f;
+    });
+    const refreshed = resend
+      ? await refreshSent(
+          resend,
+          sentNow.map((f) => ({
+            path: f.path as string,
+            name: f.name,
+            hash: f.hash as string,
+          })),
+        )
+      : [];
+    const fresh = new Map(sentNow.map((f) => [f.id, f]));
+    const fileBlocks = await Promise.all(
+      textFiles.map(async (f) => {
+        if (!f.symbol || !root) return fileBlock(fresh.get(f.id) ?? f);
+        const now = await codeIntel.readSymbol(root, f.symbol).catch(() => null);
+        return fileBlock(now ? { ...f, text: now.text, lines: `${now.start}-${now.end}` } : f);
+      }),
+    );
+    const selectionBlocks = await Promise.all(
+      selections.map(async (f) =>
+        selectionBlock({ ...f, text: await codeIntel.redact(f.text ?? "") }),
+      ),
+    );
+    return {
+      body,
+      attached: [...allSnippetBlocks, ...selectionBlocks, ...refreshed, ...fileBlocks].join("\n\n"),
+      images: files.flatMap((f) =>
+        f.kind === "image" && f.url
+          ? [{ type: "file" as const, mediaType: f.mediaType, url: f.url, filename: f.name }]
+          : [],
+      ),
+    };
+  };
+
+  const clear = () => {
+    setValue("");
+    setFiles([]);
+    setPickedSnippets([]);
+    setPickedCommands([]);
+  };
+
+  const compare = () => {
+    const names = [...files.map((f) => f.name), ...pickedSnippets.map((s) => `#${s.handle}`)];
+    if (value.trim() || names.length > 0) {
+      void gather(value.trim(), null).then(({ body, attached, images }) =>
+        useCompareStore.setState({ draft: { text: body, attached, images, names } }),
+      );
+      clear();
+    }
+    useChatStore.getState().live.openCompare();
+  };
+
   const submit = () => {
     if (isBusy) return;
     const trimmed = value.trim();
@@ -336,96 +425,21 @@ export function AiComposerProvider({ children }: ProviderProps) {
       }
     }
 
-    const store = useChatStore.getState();
-    const textFiles = files.filter((f) => f.kind === "text");
-    const selections = files.filter((f) => f.kind === "selection");
-    const root = store.live.getWorkspaceRoot();
-    const { body: bodyAfterTokens, blocks: snippetBlocks } = expandSnippetTokens(
-      effectiveText,
-      useSnippetsStore.getState().snippets,
-    );
-    const seenHandles = new Set<string>();
-    const allSnippetBlocks: string[] = [];
-    for (const s of pickedSnippets) {
-      if (seenHandles.has(s.handle)) continue;
-      seenHandles.add(s.handle);
-      allSnippetBlocks.push(
-        `<snippet name="${s.handle}">\n${s.content}\n</snippet>`,
-      );
-    }
-    for (const block of snippetBlocks) {
-      const m = block.match(/^<snippet name="([^"]+)"/);
-      if (m && seenHandles.has(m[1])) continue;
-      if (m) seenHandles.add(m[1]);
-      allSnippetBlocks.push(block);
-    }
     if (!sessionId) return;
-    store.patchAgentMeta({ hitStepCap: false, compactionNotice: null });
+    useChatStore.getState().patchAgentMeta({ hitStepCap: false, compactionNotice: null });
     void (async () => {
-      // Attachments go out as they are now; earlier ones that changed since
-      // they were sent go out again.
-      const tracked = textFiles.filter((f) => f.path && f.hash);
-      const now = await snapshot(tracked.map((f) => f.path as string));
-      const current = [...now.values()];
-      const sentNow = tracked.map((f) => {
-        const snap = current.find((s) => s.path === f.path);
-        return snap?.hash && snap.text !== null
-          ? { ...f, text: snap.text, hash: snap.hash }
-          : f;
-      });
-      const refreshed = await refreshSent(
-        sessionId,
-        sentNow.map((f) => ({
-          path: f.path as string,
-          name: f.name,
-          hash: f.hash as string,
-        })),
-      );
-      const fresh = new Map(sentNow.map((f) => [f.id, f]));
-      const fileBlocks = await Promise.all(
-        textFiles.map(async (f) => {
-          if (!f.symbol || !root) return fileBlock(fresh.get(f.id) ?? f);
-          const now = await codeIntel.readSymbol(root, f.symbol).catch(() => null);
-          return fileBlock(now ? { ...f, text: now.text, lines: `${now.start}-${now.end}` } : f);
-        }),
-      );
-      const selectionBlocks = await Promise.all(
-        selections.map(async (f) =>
-          selectionBlock({ ...f, text: await codeIntel.redact(f.text ?? "") }),
-        ),
-      );
-      const composed = [
-        commandMarker ?? "",
-        allSnippetBlocks.join("\n\n"),
-        selectionBlocks.join("\n\n"),
-        refreshed.join("\n\n"),
-        fileBlocks.join("\n\n"),
-        bodyAfterTokens,
-      ]
-        .filter(Boolean)
-        .join("\n\n");
-      const parts: MessagePart[] = [];
-      if (composed) parts.push({ type: "text", text: composed });
-      for (const f of files) {
-        if (f.kind === "image" && f.url) {
-          parts.push({
-            type: "file",
-            mediaType: f.mediaType,
-            url: f.url,
-            filename: f.name,
-          });
-        }
-      }
+      const { body, attached, images } = await gather(effectiveText, sessionId);
+      const composed = [commandMarker, attached, body].filter(Boolean).join("\n\n");
+      const parts: MessagePart[] = composed
+        ? [{ type: "text", text: composed }, ...images]
+        : images;
       const { getOrCreateChat } = await import("../store/chatRuntime");
       const chat = getOrCreateChat(sessionId);
       void chat.sendMessage({ role: "user", parts } as Parameters<
         typeof chat.sendMessage
       >[0]);
     })();
-    setValue("");
-    setFiles([]);
-    setPickedSnippets([]);
-    setPickedCommands([]);
+    clear();
     // Re-focus immediately after submit so the user can type a follow-up
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
@@ -460,6 +474,7 @@ export function AiComposerProvider({ children }: ProviderProps) {
     removeCommand,
     isBusy,
     submit,
+    compare,
     stop,
     voice,
     canSend,

@@ -302,8 +302,13 @@ export type RunAgentOptions = {
   abortSignal?: AbortSignal;
 };
 
+type SetUpOptions = Omit<RunAgentOptions, "toolContext" | "uiMessages"> & {
+  /** Replaces the instructions that suit the model. */
+  instructions?: string;
+};
+
 /** What a run needs to know about the model it uses. */
-async function setUpModel(opts: RunAgentOptions, modelId: string, tools: ToolSet) {
+export async function setUpModel(opts: SetUpOptions, modelId: string, tools: ToolSet) {
   const endpoints = opts.customEndpoints ?? [];
   const custom = customEndpointOf(modelId, endpoints);
   const provider = formatProvider(modelId, endpoints);
@@ -311,7 +316,7 @@ async function setUpModel(opts: RunAgentOptions, modelId: string, tools: ToolSet
   const ref = modelRef(modelId, opts);
   const { caps, prompt: instructions } = await fetchProfile(ref);
   const stableSystem = buildStableSystem(
-    custom?.systemPrompt?.trim() || instructions,
+    opts.instructions ?? (custom?.systemPrompt?.trim() || instructions),
     opts.agentPersona ?? null,
     opts.customInstructions,
     opts.projectMemory ?? null,
@@ -321,6 +326,7 @@ async function setUpModel(opts: RunAgentOptions, modelId: string, tools: ToolSet
   return {
     modelId,
     model,
+    caps,
     prepare,
     keepsReasoning: keepsReasoning(resolveModel(modelId, endpoints).provider, caps.reasoning),
     providerOptions: reasoningOptions(ref, true),

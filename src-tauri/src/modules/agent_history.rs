@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
 use crate::modules::agent_checkpoints::original_before;
+use crate::modules::ai_models::scores;
 use crate::modules::fs::file::write_atomic;
 use crate::modules::fs::read_policy::readable;
 use crate::modules::line_diff::unified;
@@ -100,6 +101,9 @@ pub struct Entry {
     pub files_changed: Vec<String>,
     #[serde(default, skip_serializing)]
     pub checkpoints: Vec<String>,
+    /// Input only: the model that changed files last, for the scoreboard.
+    #[serde(default, skip_serializing)]
+    pub changed_by: Option<scores::Model>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -306,10 +310,18 @@ fn data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-pub async fn agent_history_save(app: tauri::AppHandle, entry: Entry, workspace: Option<WorkspaceEnv>) -> Result<(), String> {
+pub async fn agent_history_save(app: tauri::AppHandle, mut entry: Entry, workspace: Option<WorkspaceEnv>) -> Result<(), String> {
     let data = data_root(&app)?;
     let ws = WorkspaceEnv::from_option(workspace);
-    crate::modules::fs::blocking(move || save(&data, entry, &|p: &str| resolve_path(p, &ws))).await
+    crate::modules::fs::blocking(move || {
+        if let Some(model) = entry.changed_by.take() {
+            if let Err(e) = scores::record_task(&data, &entry.id, model, &entry.events) {
+                log::warn!("could not update the model scoreboard: {e}");
+            }
+        }
+        save(&data, entry, &|p: &str| resolve_path(p, &ws))
+    })
+    .await
 }
 
 #[tauri::command]

@@ -40,6 +40,8 @@ export type Live = {
   /** Open files, selection and recent terminal output, for picking context. */
   getContextSignals: () => ContextSignals;
   openPreview: (url: string) => boolean;
+  /** Shows the Compare tab (compareStore). */
+  openCompare: () => void;
   spawnManagedAgent: (
     prompt: string,
     sessionId: string,
@@ -111,8 +113,9 @@ type ApprovalResponder = (
   approved: boolean,
 ) => void;
 
-/** The AI panel's view: the conversation, past tasks, or AI settings. */
-export type AiView = "chat" | "history" | "memory" | "settings";
+/** The AI panel's view: the conversation, past tasks, the model scoreboard, or
+ *  AI settings. */
+export type AiView = "chat" | "history" | "memory" | "scores" | "settings";
 
 type StoreState = {
   live: Live;
@@ -156,6 +159,7 @@ type StoreState = {
   /** Opens the docked AI panel on Models & API Keys. */
   openAiSettings: () => void;
   openMemory: () => void;
+  openScores: () => void;
   openPanel: () => void;
   closePanel: () => void;
   togglePanel: () => void;
@@ -201,6 +205,7 @@ const NOOP_LIVE: Live = {
   getActiveFile: () => null,
   getContextSignals: () => ({ active: null, open: [], selection: null, terminal: null, cwd: null }),
   openPreview: () => false,
+  openCompare: () => {},
   spawnManagedAgent: () => null,
   readLeafBuffer: () => null,
   openFileAt: () => {},
@@ -375,6 +380,8 @@ export const useChatStore = create<StoreState>((set, get) => ({
     set({ panelOpen: true, aiView: "settings", mini: { open: false } }),
   openMemory: () =>
     set({ panelOpen: true, aiView: "memory", mini: { open: false } }),
+  openScores: () =>
+    set({ panelOpen: true, aiView: "scores", mini: { open: false } }),
   openPanel: () => set({ panelOpen: true }),
   closePanel: () => set({ panelOpen: false }),
   togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),

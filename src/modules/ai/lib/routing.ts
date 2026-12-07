@@ -122,7 +122,7 @@ export function routingSetup(pick?: string) {
   };
 }
 
-function targetOf({ modelId, prefs }: ModelChoice): ModelTarget {
+export function targetOf({ modelId, prefs }: ModelChoice): ModelTarget {
   const { apiKeys, customEndpointKeys } = useChatStore.getState();
   const endpoint = customEndpointOf(modelId, prefs.customEndpoints);
   if (endpoint) return endpointTarget(endpoint, customEndpointKeys, apiKeys["openai-compatible"]);

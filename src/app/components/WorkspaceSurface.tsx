@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
+import { ComparePane } from "@/modules/ai/components/ComparePaneLazy";
 import { AiDiffStack, EditorStack, GitDiffStack } from "@/modules/editor";
 import { GitHistoryStack } from "@/modules/git-history";
 import { MarkdownStack } from "@/modules/markdown";
@@ -170,6 +171,11 @@ export function WorkspaceSurface({
           onSearchHandle={onGitHistorySearchHandle}
         />
       </div>
+      {kind === "compare" ? (
+        <div className={LAYER}>
+          <ComparePane />
+        </div>
+      ) : null}
     </div>
   );
 }

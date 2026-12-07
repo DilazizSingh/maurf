@@ -126,6 +126,13 @@ export type GitCommitFileDiffTab = TabBase & {
   originalPath: string | null;
 };
 
+/** Several models answering one prompt; what it shows is in compareStore. */
+export type CompareTab = TabBase & {
+  id: number;
+  kind: "compare";
+  title: string;
+};
+
 export type Tab =
   | TerminalTab
   | EditorTab
@@ -134,7 +141,8 @@ export type Tab =
   | AiDiffTab
   | GitDiffTab
   | GitHistoryTab
-  | GitCommitFileDiffTab;
+  | GitCommitFileDiffTab
+  | CompareTab;
 
 export type TabPatch = Partial<{
   title: string;
@@ -468,12 +476,17 @@ export function planCloseOtherTabs(
   };
 }
 
-// A space keeps at least one tab, so closing its last Git graph or terminal
-// swaps in a cold shell: it spawns nothing until the terminal panel shows it.
+// A space keeps at least one tab, so closing its last Git graph, comparison or
+// terminal swaps in a cold shell: it spawns nothing until the terminal panel
+// shows it.
 export function canReplaceLastTab(
   tab: Tab,
-): tab is GitHistoryTab | TerminalTab {
-  return tab.kind === "git-history" || tab.kind === "terminal";
+): tab is GitHistoryTab | CompareTab | TerminalTab {
+  return (
+    tab.kind === "git-history" ||
+    tab.kind === "compare" ||
+    tab.kind === "terminal"
+  );
 }
 
 /**
@@ -514,7 +527,11 @@ export function planSingleTabClose(
       allocId(),
       allocId(),
       closing.spaceId,
-      terminal ? closing.cwd : closing.repoRoot,
+      terminal
+        ? closing.cwd
+        : closing.kind === "git-history"
+          ? closing.repoRoot
+          : undefined,
     );
     return {
       tabs: tabs.map((tab) => (tab.id === closingId ? replacement : tab)),
@@ -1259,6 +1276,20 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     [setTabs, setActiveId],
   );
 
+  const openCompareTab = useCallback(() => {
+    const spaceId = activeSpaceIdRef.current;
+    const open = tabsRef.current.find(
+      (t) => t.kind === "compare" && t.spaceId === spaceId,
+    );
+    const id = open?.id ?? nextIdRef.current++;
+    if (!open) {
+      const tab: CompareTab = { id, kind: "compare", spaceId, title: "Compare models" };
+      tabsRef.current = [...tabsRef.current, tab];
+      setTabs(tabsRef.current);
+    }
+    setActiveId(id);
+  }, [setTabs, setActiveId]);
+
   const openCommitFileDiffTab = useCallback(
     (input: {
       repoRoot: string;
@@ -1650,6 +1681,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     openAiDiffTab,
     openGitDiffTab,
     openCommitHistoryTab,
+    openCompareTab,
     openCommitFileDiffTab,
     setAiDiffStatus,
     settleAiDiffTab,

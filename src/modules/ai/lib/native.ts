@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { currentWorkspaceEnv, type WorkspaceEnv } from "@/modules/workspace";
+import type { ModelStamp } from "./modelOptions";
 
 export type ReadResult =
   | { kind: "text"; content: string; size: number }
@@ -160,6 +161,8 @@ export type HistoryEntry = HistoryBase & {
 export type HistoryEntryInput = Omit<HistoryEntry, "files"> & {
   files_changed: string[];
   checkpoints: string[];
+  /** The model that changed files last, for the scoreboard. */
+  changed_by: ModelStamp | null;
 };
 
 export type HistorySummary = HistoryBase & {

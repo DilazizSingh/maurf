@@ -18,6 +18,7 @@ export {
   type AiDiffTab,
   type GitDiffTab,
   type GitHistoryTab,
+  type CompareTab,
   type GitCommitFileDiffTab,
   type AiDiffStatus,
 } from "./lib/useTabs";

@@ -109,6 +109,7 @@ import { ProviderKeyCard } from "../components/ProviderKeyCard";
 import { ProviderLogo } from "../components/ProviderLogo";
 import { SectionHeader } from "../components/SectionHeader";
 import { ModelAdaptersBlock, ModelCapabilitiesBlock } from "./ModelTuningBlocks";
+import { RoutingBlock } from "./RoutingBlock";
 
 type KeysMap = Record<ProviderId, string | null>;
 
@@ -577,6 +578,7 @@ export function ModelsSection({
         customEndpoints={customEndpoints}
       />
 
+      <RoutingBlock />
       <ModelCapabilitiesBlock />
 
       <ModelAdaptersBlock />

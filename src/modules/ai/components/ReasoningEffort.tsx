@@ -25,14 +25,15 @@ const LABELS: Record<Effort, string> = {
 };
 
 /** How long the chat's model thinks. Remembered per model; hidden for models
- *  without a choice. */
+ *  without a choice, and while Auto picks another one for each prompt. */
 export function ReasoningEffort() {
   const selected = useChatStore((s) => s.selectedModelId);
+  const auto = useChatStore((s) => s.autoModel);
   const ref = modelRef(selected, useModelPrefs());
   const key = effortKey(ref);
   const caps = useModelCaps(ref);
   const picked = usePreferencesStore((s) => s.reasoningEfforts[key]);
-  if (!caps || caps.efforts.length < 2) return null;
+  if (auto || !caps || caps.efforts.length < 2) return null;
   const effort = picked && caps.efforts.includes(picked) ? picked : caps.defaultEffort;
   if (!effort) return null;
 

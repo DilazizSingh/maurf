@@ -380,6 +380,7 @@ export function trackTools(tools: ToolSet, getSessionId: () => string | null): T
         if (sid && isTaskActive(getTask(sid)))
           store.patch(sid, { state: "tool", step: label });
         let ok = false;
+        let exit: number | null | undefined;
         const started = Date.now();
         const callId = (options as { toolCallId?: string } | undefined)?.toolCallId;
         try {
@@ -398,6 +399,7 @@ export function trackTools(tools: ToolSet, getSessionId: () => string | null): T
           )
             noteFileChanged(sid, path);
           ok = !(result as { error?: unknown } | null)?.error;
+          exit = (result as { exit_code?: number | null } | null)?.exit_code;
           return result;
         } finally {
           const t = sid ? getTask(sid) : undefined;
@@ -406,7 +408,7 @@ export function trackTools(tools: ToolSet, getSessionId: () => string | null): T
               ...(t.state === "tool" ? { state: "thinking" as const } : {}),
               tools: [
                 ...t.tools,
-                { name, label, ok, ms: Date.now() - started, callId },
+                { name, label, ok, exit, ms: Date.now() - started, callId },
               ].slice(-MAX_TOOL_RUNS),
             });
         }

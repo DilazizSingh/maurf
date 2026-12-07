@@ -14,6 +14,7 @@ import {
   OLLAMA_DEFAULT_BASE_URL,
   OPENAI_COMPATIBLE_DEFAULT_BASE_URL,
   type SttProvider,
+  type TaskType,
   WHISPERCPP_DEFAULT_BASE_URL,
 } from "@/modules/ai/config";
 import {
@@ -33,6 +34,17 @@ import {
 } from "@/modules/terminal/ghostty/input/terminalWheel";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { LazyStore } from "@tauri-apps/plugin-store";
+
+/** How Auto picks models (ai_models/routing.rs). */
+export type RoutingPrefs = {
+  /** Option keys (`ModelOption.key`) by kind of work; the rest is automatic. */
+  rules: Partial<Record<TaskType, string>>;
+  localOnly: boolean;
+  /** Planning, edits and debugging of one agent task may go to different models. */
+  perStep: boolean;
+  /** Ask a small model about prompts that are hard to place. */
+  classifier: boolean;
+};
 
 export type ThemePref = "system" | "light" | "dark";
 
@@ -170,6 +182,7 @@ export type Preferences = {
   whispercppBaseURL: string;
   /** The effort picked for each model, by `effortKey`. */
   reasoningEfforts: Record<string, Effort>;
+  routing: RoutingPrefs;
   favoriteModelIds: string[];
   recentModelIds: string[];
   vimMode: boolean;
@@ -278,6 +291,7 @@ const KEY_STT_PROVIDER = "sttProvider";
 const KEY_GROQ_STT_MODEL = "groqSttModel";
 const KEY_WHISPERCPP_BASE_URL = "whispercppBaseURL";
 const KEY_REASONING_EFFORTS = "reasoningEfforts";
+const KEY_ROUTING = "routing";
 const KEY_FAVORITE_MODELS = "favoriteModelIds";
 const KEY_RECENT_MODELS = "recentModelIds";
 const KEY_VIM_MODE = "vimMode";
@@ -383,6 +397,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   groqSttModel: "whisper-large-v3-turbo",
   whispercppBaseURL: WHISPERCPP_DEFAULT_BASE_URL,
   reasoningEfforts: {},
+  routing: { rules: {}, localOnly: false, perStep: true, classifier: false },
   favoriteModelIds: [],
   recentModelIds: [],
   vimMode: false,
@@ -556,6 +571,7 @@ export async function loadPreferences(): Promise<Preferences> {
     reasoningEfforts:
       get<Record<string, Effort>>(KEY_REASONING_EFFORTS) ??
       DEFAULT_PREFERENCES.reasoningEfforts,
+    routing: { ...DEFAULT_PREFERENCES.routing, ...get<RoutingPrefs>(KEY_ROUTING) },
     favoriteModelIds: (
       get<string[]>(KEY_FAVORITE_MODELS) ?? DEFAULT_PREFERENCES.favoriteModelIds
     ).filter((id) => isCompatModelId(id) || isKnownModelId(id)),
@@ -868,6 +884,10 @@ export async function setReasoningEfforts(
   await writePref(KEY_REASONING_EFFORTS, value);
 }
 
+export async function setRouting(value: RoutingPrefs): Promise<void> {
+  await writePref(KEY_ROUTING, value);
+}
+
 export async function setFavoriteModelIds(value: string[]): Promise<void> {
   await writePref(KEY_FAVORITE_MODELS, value);
 }
@@ -1146,6 +1166,7 @@ export async function onPreferencesChange(
     [KEY_GROQ_STT_MODEL]: "groqSttModel",
     [KEY_WHISPERCPP_BASE_URL]: "whispercppBaseURL",
     [KEY_REASONING_EFFORTS]: "reasoningEfforts",
+    [KEY_ROUTING]: "routing",
     [KEY_FAVORITE_MODELS]: "favoriteModelIds",
     [KEY_RECENT_MODELS]: "recentModelIds",
     [KEY_VIM_MODE]: "vimMode",

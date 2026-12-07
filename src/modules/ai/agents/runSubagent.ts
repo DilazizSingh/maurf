@@ -1,5 +1,4 @@
 import { generateText, stepCountIs, type ToolSet } from "ai";
-import { usePreferencesStore } from "@/modules/settings/preferences";
 import {
   customEndpointOf,
   formatProvider,
@@ -9,7 +8,7 @@ import { buildConfiguredLanguageModel } from "../lib/agent";
 import { fitEveryStep } from "../lib/contextFit";
 import type { CustomEndpointKeys, ProviderKeys } from "../lib/keyring";
 import { fetchCaps, reasoningOptions } from "../lib/modelCaps";
-import { modelRef } from "../lib/modelOptions";
+import { type ModelPrefs, modelRef } from "../lib/modelOptions";
 import type { ToolContext } from "../tools/context";
 import { buildFsTools } from "../tools/fs";
 import { buildSearchTools } from "../tools/search";
@@ -23,6 +22,7 @@ type Args = {
   keys: ProviderKeys;
   customEndpointKeys: CustomEndpointKeys;
   modelId: string;
+  prefs: ModelPrefs;
   toolContext: ToolContext;
   onStep?: (label: string) => void;
 };
@@ -39,6 +39,7 @@ export async function runSubagent({
   keys,
   customEndpointKeys,
   modelId,
+  prefs,
   toolContext,
   onStep,
 }: Args): Promise<RunResult> {
@@ -54,7 +55,6 @@ export async function runSubagent({
     if (t in readOnly) tools[t] = readOnly[t];
   }
 
-  const prefs = usePreferencesStore.getState();
   const model = buildConfiguredLanguageModel(modelId, keys, {
     ...prefs,
     customEndpointKeys,

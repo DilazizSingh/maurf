@@ -16,11 +16,12 @@ export function lastModelOf(message: UIMessage): ModelStamp | null {
 /**
  * Where the chat shows "Switched to <model>": message id -> the new model, shown
  * above that message, and `end` when `next` (the model picked now) has not
- * answered yet.
+ * answered yet. Auto's choices are told on each reply instead, and `next` is null
+ * while it is on.
  */
 export function modelSwitches(
   messages: readonly UIMessage[],
-  next: ModelStamp,
+  next: ModelStamp | null,
 ): { before: Map<string, ModelStamp>; end: ModelStamp | null } {
   const before = new Map<string, ModelStamp>();
   let current: ModelStamp | null = null;
@@ -31,11 +32,11 @@ export function modelSwitches(
       continue;
     }
     const model = modelOf(m);
-    if (model && current && model.id !== current.id) before.set(prompt ?? m.id, model);
+    if (model && !model.reason && current && model.id !== current.id) before.set(prompt ?? m.id, model);
     current = lastModelOf(m) ?? current;
     prompt = null;
   }
-  if (!current || next.id === current.id) return { before, end: null };
+  if (!current || !next || next.id === current.id) return { before, end: null };
   if (!prompt) return { before, end: next };
   before.set(prompt, next);
   return { before, end: null };

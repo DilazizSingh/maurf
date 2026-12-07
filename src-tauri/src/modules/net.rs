@@ -93,6 +93,18 @@ fn validate_url(url: &str, allow_private: bool) -> Result<reqwest::Url, String> 
     Ok(parsed)
 }
 
+/// Whether an address is this computer or one of the user's own network, as far
+/// as its name says: nothing is looked up.
+pub(crate) fn on_own_network(url: &reqwest::Url) -> bool {
+    let Some(host) = url.host_str() else { return false };
+    let host = host.trim_matches(['[', ']']);
+    match host.parse() {
+        Ok(ip) => matches!(ip_kind(ip), IpKind::Loopback | IpKind::Private),
+        // A name without a dot only means something on the local network.
+        Err(_) => !host.contains('.') || [".localhost", ".local", ".lan", ".home.arpa"].iter().any(|end| host.ends_with(end)),
+    }
+}
+
 /// Classify the host AND return safe IPs to pin reqwest's resolver to.
 /// Defeats DNS rebinding (second-lookup-returns-different-IP) by reusing
 /// exactly the addresses that passed `ip_kind`.

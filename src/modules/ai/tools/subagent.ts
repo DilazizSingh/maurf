@@ -29,15 +29,14 @@ Auto-executes (no approval) — subagents are read-only by design.`,
           .describe("Short label shown in the chat UI for the spawn card."),
       }),
       execute: async ({ type, prompt, description }) => {
-        const { apiKeys, customEndpointKeys, selectedModelId, patchAgentMeta } =
-          useChatStore.getState();
+        const { apiKeys, customEndpointKeys, patchAgentMeta } = useChatStore.getState();
         try {
           const r = await runSubagent({
             type,
             prompt,
             keys: apiKeys,
             customEndpointKeys,
-            modelId: selectedModelId,
+            ...ctx.getModel(),
             toolContext: ctx,
             onStep: (label) => patchAgentMeta({ step: label }),
           });

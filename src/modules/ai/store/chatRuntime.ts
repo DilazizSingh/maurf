@@ -7,27 +7,32 @@ import {
   lastAssistantMessageIsCompleteWithApprovalResponses,
 } from "ai";
 import {
+  estimateCost,
   getModel,
   isCompatModelId,
   isKnownModelId,
   providerNeedsKey,
 } from "../config";
 import { usePreferencesStore } from "@/modules/settings/preferences";
+import type { Preferences } from "@/modules/settings/store";
 import { BUILTIN_AGENTS, ROLE_PREFIX } from "../lib/agents";
 import type { AgentRole } from "../lib/native";
 import { isCategory, type ModelCategory, refKey, useCapsStore } from "../lib/modelCaps";
 import {
   buildModelGroups,
+  choiceOf,
   describeModel,
+  type ModelChoice,
   type ModelRef,
   modelRef,
   optionRef,
   providerOfModel,
 } from "../lib/modelOptions";
 import { contextForRequest } from "../lib/promptContext";
+import { routeChat, routeNextStep, routeOf } from "../lib/routing";
 import { useAgentsStore } from "./agentsStore";
 import { useContextStore } from "./contextStore";
-import { usePlanStore } from "./planStore";
+import { type AgentMode, usePlanStore } from "./planStore";
 import { createContextAwareTransport } from "../lib/transport";
 import { native } from "../lib/native";
 import type { ToolContext } from "../tools/tools";
@@ -93,10 +98,15 @@ function roleForNewTask(sessionId: string): string | null {
 
 /** A model of this kind that can run now, the selected one first. */
 export function connectedModel(category: ModelCategory): string | null {
-  const { apiKeys, invalidProviders: invalid, selectedModelId } = useChatStore.getState();
+  const { apiKeys, invalidProviders: invalid, selectedModelId, autoModel } =
+    useChatStore.getState();
   const prefs = usePreferencesStore.getState();
   const { caps } = useCapsStore.getState();
-  const fits = (r: ModelRef) => caps[refKey(r)]?.category === category;
+  const localOnly = autoModel && prefs.routing.localOnly;
+  const fits = (r: ModelRef) => {
+    const known = caps[refKey(r)];
+    return known?.category === category && (known.local || !localOnly);
+  };
   if (fits(modelRef(selectedModelId, prefs))) return selectedModelId;
   const options = buildModelGroups({ apiKeys, invalid, prefs }).flatMap((g) => g.options);
   return options.find((o) => fits(optionRef(o, prefs)))?.modelId ?? null;
@@ -117,13 +127,20 @@ export function roleModel(
   return providerNeedsKey(provider) && !apiKeys[provider] ? null : id;
 }
 
-/** The model a chat's next request uses: its task's specialist may pin one. */
-function modelForChat(sessionId: string): string {
-  return (
-    roleModel(findRole(getTask(sessionId)?.role)) ??
-    useChatStore.getState().selectedModelId
-  );
+/** The model a chat's next request uses: its task's specialist may pin one, and
+ *  Auto chooses one for each prompt. */
+function modelForChat(sessionId: string): ModelChoice<Preferences> {
+  const prefs = usePreferencesStore.getState();
+  const pinned = roleModel(findRole(getTask(sessionId)?.role));
+  const route = routeOf(sessionId);
+  if (pinned || !route)
+    return { modelId: pinned ?? useChatStore.getState().selectedModelId, prefs };
+  return choiceOf(route.key, prefs);
 }
+
+const modeOf = (sessionId: string): AgentMode =>
+  // A subtask was approved to make changes: switching the panel's mode later does not stop it.
+  childRoles.has(sessionId) ? "agent" : usePlanStore.getState().mode;
 
 function makeChat(sessionId: string): Chat<UIMessage> {
   const isActive = () => useChatStore.getState().activeSessionId === sessionId;
@@ -144,6 +161,7 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       useChatStore.getState().live.readLeafBuffer(leafId),
     readCache,
     getSessionId: () => sessionId,
+    getModel: () => modelForChat(sessionId),
     // One level of delegation: a subtask's chat never gets the coordinator's tools.
     extraTools: () =>
       coordinatorTools && !childRoles.has(sessionId) ? coordinatorTools(sessionId, toolContext) : {},
@@ -152,8 +170,14 @@ function makeChat(sessionId: string): Chat<UIMessage> {
   const transport = createContextAwareTransport({
     getKeys: () => useChatStore.getState().apiKeys,
     toolContext,
-    getModelId: () => modelForChat(sessionId),
-    describeModel: (id) => describeModel(id, usePreferencesStore.getState()),
+    getModelId: () => modelForChat(sessionId).modelId,
+    describeModel: (id) => {
+      const { task, reason } = routeOf(sessionId) ?? {};
+      const stamp = describeModel(id, modelForChat(sessionId).prefs);
+      return reason ? { ...stamp, task, reason } : stamp;
+    },
+    onNextStep: async (messages) =>
+      modeOf(sessionId) === "agent" && routeNextStep(sessionId, messages),
     getCustomInstructions: () =>
       usePreferencesStore.getState().customInstructions,
     getAllowedTools: () => findRole(getTask(sessionId)?.role)?.tools ?? null,
@@ -178,8 +202,7 @@ function makeChat(sessionId: string): Chat<UIMessage> {
         activeFile: live.getActiveFile(),
       };
     },
-    // A subtask was approved to make changes: switching the panel's mode later does not stop it.
-    getMode: () => (childRoles.has(sessionId) ? "agent" : usePlanStore.getState().mode),
+    getMode: () => modeOf(sessionId),
     getLmstudioBaseURL: () => usePreferencesStore.getState().lmstudioBaseURL,
     getLmstudioModelId: () => usePreferencesStore.getState().lmstudioModelId,
     getMlxBaseURL: () => usePreferencesStore.getState().mlxBaseURL,
@@ -192,27 +215,27 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       usePreferencesStore.getState().openaiCompatibleModelId,
     getOpenaiCompatibleContextLimit: () =>
       usePreferencesStore.getState().openaiCompatibleContextLimit,
-    getOpenrouterModelId: () =>
-      usePreferencesStore.getState().openrouterModelId,
-    getOpenrouterContextLimit: () =>
-      usePreferencesStore.getState().openrouterContextLimit,
-    getNvidiaModelId: () => usePreferencesStore.getState().nvidiaModelId,
+    getOpenrouterModelId: () => modelForChat(sessionId).prefs.openrouterModelId,
+    getOpenrouterContextLimit: () => modelForChat(sessionId).prefs.openrouterContextLimit,
+    getNvidiaModelId: () => modelForChat(sessionId).prefs.nvidiaModelId,
     getCustomEndpoints: () => usePreferencesStore.getState().customEndpoints,
     getCustomEndpointKeys: () => useChatStore.getState().customEndpointKeys,
-    onRequestStart: (messages, abortSignal) =>
-      startRequest(
+    onRequestStart: async (messages, abortSignal) => {
+      const role = roleForNewTask(sessionId);
+      await startRequest(
         sessionId,
         messages,
         {
-          modelId:
-            roleModel(findRole(roleForNewTask(sessionId))) ??
-            useChatStore.getState().selectedModelId,
+          modelId: roleModel(findRole(role)) ?? useChatStore.getState().selectedModelId,
           root: childRoot() ?? useChatStore.getState().live.getWorkspaceRoot(),
           maxActive: usePreferencesStore.getState().maxActiveAgents,
-          role: roleForNewTask(sessionId),
+          role,
         },
         abortSignal,
-      ),
+      );
+      const pinned = roleModel(findRole(getTask(sessionId)?.role));
+      await routeChat(sessionId, messages, modeOf(sessionId), !!pinned);
+    },
     onStep: (step) => {
       if (step) useTaskStore.getState().patch(sessionId, { step });
       // agentMeta mirrors the visible chat only; a background chat keeps quiet.
@@ -226,7 +249,7 @@ function makeChat(sessionId: string): Chat<UIMessage> {
         {
           sessionId,
           root,
-          modelId: modelForChat(sessionId),
+          ...modelForChat(sessionId),
           signals: childRoot() ? null : live.getContextSignals(),
         },
         messages,
@@ -242,8 +265,10 @@ function makeChat(sessionId: string): Chat<UIMessage> {
     },
     onUsage: (delta) => {
       if (!isActive()) return;
-      const cur = useChatStore.getState().agentMeta.tokens;
+      const { tokens: cur, cost } = useChatStore.getState().agentMeta;
+      const added = estimateCost(delta.modelId, delta);
       useChatStore.getState().patchAgentMeta({
+        cost: cost === null || added === null ? null : cost + added,
         tokens: {
           inputTokens: cur.inputTokens + delta.inputTokens,
           outputTokens: cur.outputTokens + delta.outputTokens,
@@ -283,7 +308,7 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       // formatAiError's prefix for 401 / invalid_api_key: hide that provider
       // until its key is saved again.
       if (message.startsWith("Authentication failed")) {
-        const provider = providerOfModel(modelForChat(sessionId));
+        const provider = providerOfModel(modelForChat(sessionId).modelId);
         if (provider && providerNeedsKey(provider))
           store.markProviderInvalid(provider);
       }

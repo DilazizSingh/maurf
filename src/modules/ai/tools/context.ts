@@ -1,3 +1,4 @@
+import type { ModelChoice } from "../lib/modelOptions";
 import { native } from "../lib/native";
 import { isInsideDir } from "../lib/security";
 
@@ -23,6 +24,8 @@ export type ToolContext = {
   readCache: Map<string, { size: number; hash: number }>;
   /** Active chat session id — used by tools that persist per-session state (todos). */
   getSessionId: () => string | null;
+  /** The model the chat runs on now. */
+  getModel: () => ModelChoice;
   /** Tools only some chats get (the coordinator's `delegate_tasks`). */
   extraTools?: () => import("ai").ToolSet;
 };

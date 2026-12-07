@@ -373,7 +373,8 @@ export function modelLabel(id: string): string {
   try {
     return getModel(id as ModelId).label;
   } catch {
-    return id;
+    // Auto's choice at a gateway: "openrouter:vendor/model".
+    return id.slice(id.lastIndexOf("/") + 1);
   }
 }
 

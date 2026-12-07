@@ -4,6 +4,8 @@ import {
   stepCountIs,
   streamText,
   type LanguageModel,
+  type ModelMessage,
+  type ToolSet,
   type UIMessage,
 } from "ai";
 import {
@@ -260,6 +262,7 @@ export type AgentUsage = {
 };
 
 export type AgentUsageDelta = AgentUsage & {
+  modelId: string;
   lastInputTokens: number;
   lastCachedTokens: number;
 };
@@ -274,6 +277,8 @@ export type RunAgentOptions = {
   onUsage?: (delta: AgentUsageDelta) => void;
   /** Before each step: where the window goes and what was shortened. */
   onFit?: (fit: ContextFit) => void;
+  /** Between steps: the model to go on with, when another takes over. */
+  nextModel?: (step: number) => Promise<(LocalProviderConfig & { modelId: string }) | null>;
   onFinishMeta?: (info: { hitStepCap: boolean; finishReason: string }) => void;
   lmstudioBaseURL?: string;
   lmstudioModelId?: string;
@@ -297,72 +302,76 @@ export type RunAgentOptions = {
   abortSignal?: AbortSignal;
 };
 
-export async function runAgentStream(opts: RunAgentOptions) {
-  const modelId = opts.modelId ?? DEFAULT_MODEL_ID;
-  const model = buildConfiguredLanguageModel(modelId, opts.keys, {
-    lmstudioBaseURL: opts.lmstudioBaseURL,
-    lmstudioModelId: opts.lmstudioModelId,
-    mlxBaseURL: opts.mlxBaseURL,
-    mlxModelId: opts.mlxModelId,
-    ollamaBaseURL: opts.ollamaBaseURL,
-    ollamaModelId: opts.ollamaModelId,
-    openaiCompatibleBaseURL: opts.openaiCompatibleBaseURL,
-    openaiCompatibleModelId: opts.openaiCompatibleModelId,
-    openrouterModelId: opts.openrouterModelId,
-    nvidiaModelId: opts.nvidiaModelId,
-    customEndpoints: opts.customEndpoints,
-    customEndpointKeys: opts.customEndpointKeys,
-  });
+/** What a run needs to know about the model it uses. */
+async function setUpModel(opts: RunAgentOptions, modelId: string, tools: ToolSet) {
   const endpoints = opts.customEndpoints ?? [];
-  const info = resolveModel(modelId, endpoints);
-  const provider = formatProvider(modelId, endpoints);
   const custom = customEndpointOf(modelId, endpoints);
+  const provider = formatProvider(modelId, endpoints);
+  const model = buildConfiguredLanguageModel(modelId, opts.keys, opts);
   const ref = modelRef(modelId, opts);
-  const profile = await fetchProfile(ref);
-
+  const { caps, prompt: instructions } = await fetchProfile(ref);
   const stableSystem = buildStableSystem(
-    custom?.systemPrompt?.trim() || profile.prompt,
+    custom?.systemPrompt?.trim() || instructions,
     opts.agentPersona ?? null,
     opts.customInstructions,
     opts.projectMemory ?? null,
   );
+  const prepare = (messages: ModelMessage[]) =>
+    prepareAgentPrompt(stableSystem, MODE_PROMPTS[opts.mode ?? "agent"], messages, provider);
+  return {
+    modelId,
+    model,
+    prepare,
+    keepsReasoning: keepsReasoning(resolveModel(modelId, endpoints).provider, caps.reasoning),
+    providerOptions: reasoningOptions(ref, true),
+    fit: fitEveryStep({
+      window: caps.contextWindow,
+      maxOutput: (custom && maxOutputFor(custom)) ?? caps.outputLimit ?? undefined,
+      provider,
+      system: prepare([]).system.map((m) => m.content).join("\n\n"),
+      tools,
+      onFit: opts.onFit,
+    }),
+  };
+}
 
+export async function runAgentStream(opts: RunAgentOptions) {
+  const tools = buildTools(opts.toolContext, opts.mode ?? "agent", opts.allowedTools);
+  const first = await setUpModel(opts, opts.modelId ?? DEFAULT_MODEL_ID, tools);
   const history = await convertToModelMessages(opts.uiMessages);
   const prunedHistory = pruneMessages({
     messages: history,
-    reasoning: keepsReasoning(info.provider, profile.caps.reasoning)
-      ? "none"
-      : "before-last-message",
+    reasoning: first.keepsReasoning ? "none" : "before-last-message",
     emptyMessages: "remove",
   });
-  const mode = opts.mode ?? "agent";
-  const prompt = prepareAgentPrompt(
-    stableSystem,
-    MODE_PROMPTS[mode],
-    prunedHistory,
-    provider,
-  );
-  const tools = buildTools(opts.toolContext, mode, opts.allowedTools);
+  const prompt = first.prepare(prunedHistory);
 
+  /** The model of each step so far. */
+  const ran = [first];
   let stepsSeen = 0;
   return streamText({
-    model,
+    model: first.model,
     system: prompt.system,
     messages: prompt.messages,
     allowSystemInMessages: false,
     tools,
-    prepareStep: fitEveryStep({
-      window: profile.caps.contextWindow,
-      maxOutput: (custom && maxOutputFor(custom)) ?? profile.caps.outputLimit ?? undefined,
-      provider,
-      system: prompt.system.map((m) => m.content).join("\n\n"),
-      tools,
-      onFit: opts.onFit,
-    }),
+    prepareStep: async ({ messages, stepNumber }) => {
+      const next = stepNumber > 0 ? await opts.nextModel?.(stepNumber) : null;
+      const now = next
+        ? await setUpModel({ ...opts, ...next }, next.modelId, tools)
+        : ran[ran.length - 1];
+      ran[stepNumber] = now;
+      const { messages: fitted } = await now.fit({ messages });
+      // Given per step: options given for the whole run would be mixed in.
+      const { model, providerOptions } = now;
+      return now === first
+        ? { providerOptions, messages: fitted }
+        : { model, providerOptions, ...now.prepare(fitted) };
+    },
     stopWhen: stepCountIs(MAX_AGENT_STEPS),
     abortSignal: opts.abortSignal,
-    providerOptions: reasoningOptions(ref, true),
     onStepFinish: (step) => {
+      const { modelId } = ran[stepsSeen] ?? first;
       stepsSeen++;
       if (opts.onStep) {
         const last = step.toolCalls?.[step.toolCalls.length - 1];
@@ -377,6 +386,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
         const stepInput = u.inputTokens ?? 0;
         const stepCached = u.inputTokenDetails?.cacheReadTokens ?? 0;
         opts.onUsage({
+          modelId,
           inputTokens: stepInput,
           outputTokens: u.outputTokens ?? 0,
           cachedInputTokens: stepCached,

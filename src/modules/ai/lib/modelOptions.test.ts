@@ -3,6 +3,7 @@ import { compatModelIdForEndpoint } from "../config";
 import { EMPTY_PROVIDER_KEYS } from "./keyring";
 import {
   buildModelGroups,
+  choiceOf,
   describeModel,
   type ModelPrefs,
   modelLabel,
@@ -122,4 +123,14 @@ it("names a model the way its server does", () => {
     baseUrl: "http://box/v1",
     contextWindow: 9_000,
   });
+});
+
+it("runs another of a gateway's models without saving it", () => {
+  const saved = { ...prefs, openrouterContextLimit: 1_000 };
+  const { modelId, prefs: own } = choiceOf("openrouter:deepseek/deepseek-v4-pro", saved);
+  expect(modelRef(modelId, own)).toEqual({ provider: "openrouter", model: "deepseek/deepseek-v4-pro" });
+  expect(describeModel(modelId, own)).toMatchObject({ label: "deepseek-v4-pro", provider: "openrouter" });
+  expect(saved.openrouterModelId).toBe("anthropic/claude-sonnet-5");
+  expect(choiceOf("openrouter:anthropic/claude-sonnet-5", saved).prefs).toBe(saved);
+  expect(choiceOf("openai/gpt-oss-20b", saved)).toEqual({ modelId: "openai/gpt-oss-20b", prefs: saved });
 });

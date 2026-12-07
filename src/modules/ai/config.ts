@@ -195,6 +195,18 @@ export type ModelCapabilities = {
 /** How long a model may think; "off" is the least it accepts. */
 export type Effort = "off" | "low" | "medium" | "high";
 
+/** The kinds of work Auto tells apart (`Task` in ai_models/tasks.rs). */
+export type TaskType =
+  | "question"
+  | "code"
+  | "refactor"
+  | "debug"
+  | "plan"
+  | "review"
+  | "summary"
+  | "commit"
+  | "other";
+
 type ModelTag = "vision" | "reasoning" | "tools" | "coding";
 
 export type ModelInfo = {

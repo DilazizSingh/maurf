@@ -50,6 +50,8 @@ export type ToolRun = {
   name: string;
   label: string;
   ok: boolean;
+  /** A command's exit code. */
+  exit?: number | null;
   /** How long it ran, and which call it was (joins the chat's tool part). */
   ms?: number;
   callId?: string;

@@ -28,6 +28,7 @@ import {
   GoogleGeminiIcon,
   GpuIcon,
   Grok02Icon,
+  MagicWand01Icon,
   MistralIcon,
   Mic01Icon,
   PlugIcon,
@@ -62,7 +63,7 @@ import { toggleFavoriteModel } from "../lib/modelPrefs";
 import { useChatStore } from "../store/chatStore";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { ModeSwitcher, RunStatus } from "./AgentModeControls";
-import { CodingBadge, ModelSelector } from "./ModelSelector";
+import { AUTO_DETAIL, CodingBadge, ModelSelector } from "./ModelSelector";
 import { ReasoningEffort } from "./ReasoningEffort";
 
 const PROVIDER_ICON = {
@@ -186,12 +187,14 @@ export function ModelDropdown() {
   const selected = useChatStore((s) => s.selectedModelId);
   const apiKeys = useChatStore((s) => s.apiKeys);
   const setSelected = useChatStore((s) => s.setSelectedModelId);
+  const auto = useChatStore((s) => s.autoModel);
+  const setAuto = useChatStore((s) => s.setAutoModel);
   const favoriteIds = usePreferencesStore((s) => s.favoriteModelIds);
   const recentIds = usePreferencesStore((s) => s.recentModelIds);
   const customEndpoints = usePreferencesStore((s) => s.customEndpoints);
   // Same name as the prompt input's selector (gateways show their model).
   const prefs = useModelPrefs();
-  const currentLabel = modelLabel(selected, prefs);
+  const currentLabel = auto ? "Auto" : modelLabel(selected, prefs);
   const current = isCompatModelId(selected)
     ? getCompatModelInfo(selected, customEndpoints)
     : getModel(selected as ModelId);
@@ -419,6 +422,31 @@ export function ModelDropdown() {
             !hasKeyFor(activeProvider as ProviderId) ? (
               <ProviderConfigureCTA providerId={activeProvider as ProviderId} />
             ) : null}
+            {tab === "all" &&
+            activeProvider === null &&
+            "auto".includes(search.trim().toLowerCase()) ? (
+              <DropdownMenuItem
+                onSelect={(e) => {
+                  e.preventDefault();
+                  setAuto(true);
+                }}
+                className={cn(
+                  "mx-1 my-0.5 flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5",
+                  auto ? "bg-accent/60 text-foreground" : "text-foreground/85",
+                )}
+              >
+                <HugeiconsIcon
+                  icon={MagicWand01Icon}
+                  size={14}
+                  strokeWidth={1.75}
+                  className="shrink-0"
+                />
+                <span className="text-[12px] font-medium leading-none">Auto</span>
+                <span className="truncate text-[10.5px] leading-none text-muted-foreground">
+                  {AUTO_DETAIL}
+                </span>
+              </DropdownMenuItem>
+            ) : null}
             {filtered.length === 0 ? (
               <div className="flex items-center justify-center px-4 py-10 text-xs text-muted-foreground/70">
                 {tab === "favorites"
@@ -432,7 +460,7 @@ export function ModelDropdown() {
                 <ModelRow
                   key={m.id}
                   model={m}
-                  selected={m.id === selected}
+                  selected={!auto && m.id === selected}
                   hasKey={
                     isCompatModelId(m.id) ||
                     hasKeyFor(m.provider)
@@ -446,6 +474,7 @@ export function ModelDropdown() {
                       return;
                     }
                     setSelected(m.id);
+                    setAuto(false);
                   }}
                   onToggleFavorite={() => void toggleFavoriteModel(m.id)}
                 />

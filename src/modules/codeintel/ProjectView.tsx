@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useModelGroups, useModelPrefs } from "@/modules/ai/hooks/useModelOptions";
+import { useRoutePlan } from "@/modules/ai/hooks/useRoutePlan";
 import { modelLabel, selectedOptionKey } from "@/modules/ai/lib/modelOptions";
 import { useChatStore } from "@/modules/ai/store/chatStore";
 import { FileIcon } from "@/modules/explorer/FileIcon";
@@ -29,7 +30,7 @@ import {
   type ProjectArchitecture,
   type ProjectSummary,
 } from "./lib/native";
-import { generatesWithoutAsking, rememberGenerate, useProjectStore } from "./lib/projectStore";
+import { generatesWithoutAsking, rememberGenerate, useProjectStore, type SummaryModel } from "./lib/projectStore";
 import { useCodeIntelStore } from "./lib/store";
 import { APPROX_HINT, IndexFooter, moveFocus, PanelCenter, PanelTabs, plural } from "./ReferencesView";
 
@@ -215,19 +216,25 @@ function tokens(n: number): string {
   return n < 1000 ? `~${Math.ceil(n / 100) * 100} tokens` : `~${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k tokens`;
 }
 
-function useSelectedModel(): string | null {
+/** The model a summary is written with: the chat's, or Auto's for summaries. */
+function useSummaryModel(): SummaryModel | null {
   const selected = useChatStore((s) => s.selectedModelId);
+  const auto = useChatStore((s) => s.autoModel);
   const prefs = useModelPrefs();
   const key = selectedOptionKey(selected, prefs);
   const usable = useModelGroups().some((g) => g.options.some((o) => o.key === key));
-  return usable ? modelLabel(selected, prefs) : null;
+  const { plan } = useRoutePlan(auto);
+  if (!auto) return usable ? { key, label: modelLabel(selected, prefs) } : null;
+  const chosen = plan?.tasks.find((t) => t.task === "summary")?.used;
+  return chosen ? { key: chosen, label: modelLabel(chosen, prefs) } : null;
 }
 
 function SummaryCard({ root, summary, open }: { root: string; summary: ProjectSummary; open: Open }) {
   const run = useProjectStore((s) => s.run);
   const runError = useProjectStore((s) => s.runError);
   const generate = useProjectStore((s) => s.generate);
-  const model = useSelectedModel();
+  const writer = useSummaryModel();
+  const model = writer?.label;
   // What the open question is about: this scope, or everything out of date.
   const [asking, setAsking] = useState<"scope" | "all" | null>(null);
   const [remember, setRemember] = useState(false);
@@ -235,7 +242,7 @@ function SummaryCard({ root, summary, open }: { root: string; summary: ProjectSu
 
   const start = (what: "scope" | "all") => {
     setAsking(null);
-    if (model) void generate(root, what === "all" ? null : summary.scope, model);
+    if (writer) void generate(root, what === "all" ? null : summary.scope, writer);
   };
   const request = (what: "scope" | "all") => (generatesWithoutAsking() ? start(what) : setAsking(what));
   const cost = asking === "all" ? summary.pending.tokens : summary.tokens;

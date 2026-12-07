@@ -26,6 +26,8 @@ export type ModelCaps = {
   defaultEffort: Effort | null;
   /** The output limit the user set; it is sent with every request. */
   outputLimit: number | null;
+  /** Runs on this computer or the user's own network. */
+  local: boolean;
 };
 
 /** What the user set for a model; the rest is detected. */

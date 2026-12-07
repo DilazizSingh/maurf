@@ -40,6 +40,8 @@ type Deps = {
   getModelId: () => string;
   /** Saved with each reply, to show which model wrote it. */
   describeModel?: (modelId: string) => ModelStamp;
+  /** Auto, between the steps of a run: true when `getModelId` changed. */
+  onNextStep?: (messages: UIMessage[]) => Promise<boolean>;
   getCustomInstructions: () => string;
   getAgentPersona: () => { name: string; instructions: string } | null;
   getLive: () => LiveSnapshot;
@@ -79,6 +81,24 @@ type SendOptions = {
 };
 
 export function createContextAwareTransport(deps: Deps) {
+  /** The settings of the model to run, read anew when Auto changes it. */
+  const settings = () => ({
+    lmstudioBaseURL: deps.getLmstudioBaseURL?.(),
+    lmstudioModelId: deps.getLmstudioModelId?.(),
+    mlxBaseURL: deps.getMlxBaseURL?.(),
+    mlxModelId: deps.getMlxModelId?.(),
+    ollamaBaseURL: deps.getOllamaBaseURL?.(),
+    ollamaModelId: deps.getOllamaModelId?.(),
+    openaiCompatibleBaseURL: deps.getOpenaiCompatibleBaseURL?.(),
+    openaiCompatibleModelId: deps.getOpenaiCompatibleModelId?.(),
+    openaiCompatibleContextLimit: deps.getOpenaiCompatibleContextLimit?.(),
+    openrouterModelId: deps.getOpenrouterModelId?.(),
+    openrouterContextLimit: deps.getOpenrouterContextLimit?.(),
+    nvidiaModelId: deps.getNvidiaModelId?.(),
+    customEndpoints: deps.getCustomEndpoints?.(),
+    customEndpointKeys: deps.getCustomEndpointKeys?.(),
+  });
+
   const run = async (options: SendOptions) => {
     await deps.onRequestStart?.(options.messages, options.abortSignal);
     const live = deps.getLive();
@@ -92,6 +112,8 @@ export function createContextAwareTransport(deps: Deps) {
       : options.messages;
     const modelId = deps.getModelId();
     const model = deps.describeModel?.(modelId);
+    /** The models that took over between steps, by step. */
+    const took = new Map<number, ModelStamp | undefined>();
     const result = await runAgentStream({
       keys: deps.getKeys(),
       modelId,
@@ -101,21 +123,14 @@ export function createContextAwareTransport(deps: Deps) {
       onStep: deps.onStep,
       onUsage: deps.onUsage,
       onFit: deps.onFit,
+      nextModel: async (step) => {
+        if (!(await deps.onNextStep?.(options.messages))) return null;
+        const modelId = deps.getModelId();
+        took.set(step, deps.describeModel?.(modelId));
+        return { modelId, ...settings() };
+      },
       onFinishMeta: deps.onFinishMeta,
-      lmstudioBaseURL: deps.getLmstudioBaseURL?.(),
-      lmstudioModelId: deps.getLmstudioModelId?.(),
-      mlxBaseURL: deps.getMlxBaseURL?.(),
-      mlxModelId: deps.getMlxModelId?.(),
-      ollamaBaseURL: deps.getOllamaBaseURL?.(),
-      ollamaModelId: deps.getOllamaModelId?.(),
-      openaiCompatibleBaseURL: deps.getOpenaiCompatibleBaseURL?.(),
-      openaiCompatibleModelId: deps.getOpenaiCompatibleModelId?.(),
-      openaiCompatibleContextLimit: deps.getOpenaiCompatibleContextLimit?.(),
-      openrouterModelId: deps.getOpenrouterModelId?.(),
-      openrouterContextLimit: deps.getOpenrouterContextLimit?.(),
-      nvidiaModelId: deps.getNvidiaModelId?.(),
-      customEndpoints: deps.getCustomEndpoints?.(),
-      customEndpointKeys: deps.getCustomEndpointKeys?.(),
+      ...settings(),
       mode: deps.getMode?.(),
       allowedTools: deps.getAllowedTools?.() ?? null,
       projectMemory,
@@ -130,9 +145,8 @@ export function createContextAwareTransport(deps: Deps) {
       messageMetadata: ({ part }) =>
         part.type === "start" && model && !before ? { model } : undefined,
     });
-    return model && before && before.id !== model.id
-      ? stream.pipeThrough(markSwitch(model))
-      : stream;
+    if (model && before && before.id !== model.id) took.set(0, model);
+    return took.size > 0 || deps.onNextStep ? stream.pipeThrough(markSwitches(took)) : stream;
   };
 
   return {
@@ -143,13 +157,17 @@ export function createContextAwareTransport(deps: Deps) {
   };
 }
 
-/** Notes inside a reply that another model carries it on from here. */
-function markSwitch(model: ModelStamp) {
+/** Notes inside a reply where another model carries it on. */
+function markSwitches(took: ReadonlyMap<number, ModelStamp | undefined>) {
+  let step = 0;
   return new TransformStream<UIMessageChunk, UIMessageChunk>({
     transform(chunk, controller) {
+      if (chunk.type === "start-step") {
+        const model = took.get(step);
+        if (model) controller.enqueue({ type: "data-model", data: model });
+        step += 1;
+      }
       controller.enqueue(chunk);
-      if (chunk.type === "start")
-        controller.enqueue({ type: "data-model", data: model });
     },
   });
 }

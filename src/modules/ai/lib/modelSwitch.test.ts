@@ -12,7 +12,7 @@ const reply = (id: string, model?: ModelStamp, then?: ModelStamp): UIMessage => 
   metadata: model && { model },
   parts: then ? [{ type: "data-model", data: then }] : [],
 });
-const marks = (messages: UIMessage[], next: ModelStamp) => {
+const marks = (messages: UIMessage[], next: ModelStamp | null) => {
   const { before, end } = modelSwitches(messages, next);
   return { before: [...before].map(([id, m]) => `${id}:${m.id}`), end: end?.id ?? null };
 };
@@ -38,4 +38,11 @@ it("goes by the model that finished a reply", () => {
 it("says nothing about replies from before models were saved", () => {
   expect(marks([user("1"), reply("2")], b)).toEqual({ before: [], end: null });
   expect(marks([user("1"), reply("2"), user("3"), reply("4", a)], a)).toEqual({ before: [], end: null });
+});
+
+it("leaves Auto's choices to the replies they were made for", () => {
+  const chosen = { ...b, reason: "Debugging" };
+  const chat = [user("1"), reply("2", a), user("3"), reply("4", chosen)];
+  expect(marks(chat, null)).toEqual({ before: [], end: null });
+  expect(marks([...chat, user("5"), reply("6", a)], a)).toEqual({ before: ["5:a"], end: null });
 });

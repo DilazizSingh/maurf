@@ -9,7 +9,6 @@ vi.mock("../store/chatStore", () => ({
   useChatStore: {
     getState: () => ({
       apiKeys: {},
-      selectedModelId: "model",
       patchAgentMeta: vi.fn(),
     }),
   },
@@ -34,6 +33,7 @@ function makeContext(): ToolContext {
     readAgentOutput: () => null,
     readCache: new Map(),
     getSessionId: () => "session",
+    getModel: () => ({ modelId: "model", prefs: {} }),
   } as unknown as ToolContext;
 }
 

@@ -25,6 +25,7 @@ const context: ToolContext = {
   readAgentOutput: () => null,
   readCache: new Map(),
   getSessionId: () => "session",
+  getModel: () => ({ modelId: "model", prefs: {} as never }),
 };
 
 async function queueWrite() {

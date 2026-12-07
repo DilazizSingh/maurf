@@ -64,6 +64,8 @@ export type AgentMeta = {
   approvalsPending: number;
   error: string | null;
   tokens: AgentUsage;
+  /** Of those tokens, in dollars; null once a model without a known price ran. */
+  cost: number | null;
   lastInputTokens: number;
   lastCachedTokens: number;
   hitStepCap: boolean;
@@ -86,6 +88,7 @@ const IDLE_META: AgentMeta = {
   approvalsPending: 0,
   error: null,
   tokens: ZERO_USAGE,
+  cost: 0,
   lastInputTokens: 0,
   lastCachedTokens: 0,
   hitStepCap: false,
@@ -135,6 +138,10 @@ type StoreState = {
   setCustomEndpointKeys: (keys: CustomEndpointKeys) => void;
 
   selectedModelId: string;
+  /** Maurf picks the model for each prompt; `selectedModelId` is what it falls
+   *  back to. */
+  autoModel: boolean;
+  setAutoModel: (on: boolean) => void;
   setSelectedModelId: (id: string) => void;
 
   mini: MiniState;
@@ -270,6 +277,15 @@ export function flushPersist(id?: string): void {
 
 const PANEL_OPEN_KEY = "maurf.aiPanel.open";
 const SELECTED_MODEL_KEY = "maurf.ai.selectedModel";
+const AUTO_MODEL_KEY = "maurf.ai.autoModel";
+
+function readAutoModel(): boolean {
+  try {
+    return localStorage.getItem(AUTO_MODEL_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 /** The model last picked in chat, restored at launch (Settings' default is the fallback). */
 export function readStoredModelId(): string | null {
@@ -332,6 +348,16 @@ export const useChatStore = create<StoreState>((set, get) => ({
     void pushRecentModel(id);
     try {
       localStorage.setItem(SELECTED_MODEL_KEY, id);
+    } catch {
+      // storage may fail in private mode
+    }
+  },
+
+  autoModel: readAutoModel(),
+  setAutoModel: (on) => {
+    set({ autoModel: on });
+    try {
+      localStorage.setItem(AUTO_MODEL_KEY, on ? "1" : "0");
     } catch {
       // storage may fail in private mode
     }

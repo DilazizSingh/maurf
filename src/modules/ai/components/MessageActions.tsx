@@ -5,7 +5,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { ProviderLogo } from "@/settings/components/ProviderLogo";
 import {
+  ArrowDown01Icon,
   CheckmarkCircle01Icon,
   CopyIcon,
   Delete02Icon,
@@ -21,7 +23,10 @@ import {
   replaceVisibleText,
   turnEnd,
 } from "../lib/messageActions";
+import type { ModelStamp } from "../lib/modelOptions";
+import { pickForPrompt } from "../lib/routing";
 import { getChat, useChatStore } from "../store/chatStore";
+import { ModelPicker } from "./ModelSelector";
 
 /**
  * Message frame: the toolbar sits in reserved bottom padding that the negative
@@ -494,5 +499,89 @@ export function ResponseActions({
         <HugeiconsIcon icon={RepeatIcon} size={13} strokeWidth={1.75} />
       </ActionButton>
     </MessageToolbar>
+  );
+}
+
+/** Which model Auto chose for a reply and why. Picking another one answers the
+ *  prompt again with it; Auto stays on. */
+export function RoutedModel({
+  message,
+  model,
+  busy,
+}: {
+  message: UIMessage;
+  model: ModelStamp;
+  busy: boolean;
+}) {
+  /** The model waiting for the user to accept losing file-changing replies. */
+  const [pending, setPending] = useState<string | null>(null);
+
+  const answerWith = (key: string) => {
+    const { messages, i } = locate(message.id);
+    const prompt = messages.slice(0, i).filter((m) => m.role === "user").pop();
+    const sessionId = useChatStore.getState().activeSessionId;
+    if (!prompt || !sessionId) return;
+    pickForPrompt(sessionId, prompt.id, key);
+    rerunFrom(message.id);
+  };
+  const pick = (key: string) => {
+    const { messages, i } = locate(message.id);
+    if (i >= 0 && hasFileChangesFrom(messages, i)) setPending(key);
+    else answerWith(key);
+  };
+
+  const content = (
+    <>
+      <ProviderLogo provider={model.provider} size={14} className="rounded-[4px]" />
+      <span className="shrink-0">{model.label}</span>
+      <span className="truncate text-muted-foreground/80">{model.reason}</span>
+    </>
+  );
+  const row = "flex min-w-0 max-w-full items-center gap-1.5 text-[11px] text-muted-foreground";
+  const told = `${model.label}: ${model.reason}`;
+  if (busy)
+    return (
+      <div title={`${told}. ${BUSY} to change it`} className={row}>
+        {content}
+      </div>
+    );
+  return (
+    <>
+      <ModelPicker
+        align="start"
+        selectedKey={model.id}
+        onPick={(o) => pick(o.key)}
+        trigger={
+          <button
+            type="button"
+            title={`${told}. Answer with another model`}
+            aria-label={`${told}. Answer with another model`}
+            className={cn(
+              row,
+              "-mx-1 cursor-pointer rounded-md px-1 outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent data-[state=open]:text-foreground",
+            )}
+          >
+            {content}
+            <HugeiconsIcon
+              icon={ArrowDown01Icon}
+              size={11}
+              strokeWidth={2}
+              className="shrink-0 opacity-70"
+            />
+          </button>
+        }
+      />
+      {pending ? (
+        <InlineConfirm
+          text={DISCARD_NOTE}
+          confirmLabel="Discard & answer again"
+          onCancel={() => setPending(null)}
+          onConfirm={() => {
+            setPending(null);
+            answerWith(pending);
+          }}
+        />
+      ) : null}
+    </>
   );
 }

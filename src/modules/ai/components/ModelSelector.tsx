@@ -16,6 +16,7 @@ import { ProviderLogo } from "@/settings/components/ProviderLogo";
 import {
   Add01Icon,
   ArrowDown01Icon,
+  MagicWand01Icon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -50,6 +51,7 @@ const triggerClass =
 const groupClass =
   "p-1 **:[[cmdk-group-heading]]:flex **:[[cmdk-group-heading]]:items-center **:[[cmdk-group-heading]]:gap-1.5 **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-[11px]";
 const badgeClass = "shrink-0 rounded-full px-1.5 text-[10.5px] font-medium";
+const TOP = "__top";
 const rowClass = "gap-2 rounded-md px-2 py-1.5 text-[12px] font-normal";
 
 export function CodingBadge() {
@@ -63,24 +65,39 @@ export function CodingBadge() {
   );
 }
 
+/** A choice above the models that isn't one. */
+export type TopChoice = {
+  label: string;
+  detail: string;
+  checked: boolean;
+  onPick: () => void;
+};
+
 /**
- * The prompt input's model picker. It reads and writes the same selection as
- * the header's model dropdown (chatStore.selectedModelId), and lists only
- * models from connected providers. `anchorRef` is the composer row: the menu
+ * A menu of the connected models. `anchorRef` is the composer row: the menu
  * opens above it at its width, so it stays inside the panel.
  */
-export function ModelSelector({
+export function ModelPicker({
+  trigger,
+  selectedKey,
+  onPick,
+  top,
   anchorRef,
+  align = "end",
+  onClosed,
 }: {
+  trigger: React.ReactElement;
+  selectedKey: string | null;
+  onPick: (o: ModelOption) => void;
+  top?: TopChoice;
   anchorRef?: React.RefObject<HTMLElement | null>;
+  align?: "start" | "end";
+  /** Where the focus goes after a choice, instead of back to the trigger. */
+  onClosed?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [lists, setLists] = useState<RemoteLists>({});
   const groups = useModelGroups(lists);
-  const prefs = useModelPrefs();
-  const selected = useChatStore((s) => s.selectedModelId);
-  const label = modelLabel(selected, prefs);
-  const provider = providerOfModel(selected);
   const picked = useRef(false);
 
   // Gateway lists load when the menu first opens and are cached for the session.
@@ -97,7 +114,68 @@ export function ModelSelector({
     }
   }, [open, remotes]);
 
-  if (groups.length === 0) {
+  const close = (act: () => void) => {
+    act();
+    picked.current = true;
+    setOpen(false);
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      {anchorRef ? <PopoverAnchor virtualRef={anchorRef} /> : null}
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        side={anchorRef ? "top" : "bottom"}
+        align={align}
+        sideOffset={8}
+        collisionPadding={8}
+        className={cn(
+          "gap-0 overflow-hidden rounded-xl p-0",
+          anchorRef ? "w-(--radix-popover-trigger-width)" : "w-72",
+        )}
+        onCloseAutoFocus={(e) => {
+          if (!picked.current || !onClosed) return;
+          picked.current = false;
+          e.preventDefault();
+          onClosed();
+        }}
+      >
+        <ModelMenu
+          groups={groups}
+          loaded={lists}
+          selectedKey={selectedKey}
+          top={top && { ...top, onPick: () => close(top.onPick) }}
+          onPick={(o) => close(() => onPick(o))}
+          onAddModels={() => {
+            setOpen(false);
+            useChatStore.getState().openAiSettings();
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export const AUTO_DETAIL = "Chosen for each prompt";
+
+/**
+ * The prompt input's model picker. It reads and writes the same selection as
+ * the header's model dropdown (chatStore.selectedModelId and autoModel), and
+ * lists only models from connected providers.
+ */
+export function ModelSelector({
+  anchorRef,
+}: {
+  anchorRef?: React.RefObject<HTMLElement | null>;
+}) {
+  const connected = useModelGroups().length > 0;
+  const prefs = useModelPrefs();
+  const selected = useChatStore((s) => s.selectedModelId);
+  const auto = useChatStore((s) => s.autoModel);
+  const label = auto ? "Auto" : modelLabel(selected, prefs);
+  const provider = providerOfModel(selected);
+
+  if (!connected) {
     return (
       <button
         type="button"
@@ -117,16 +195,27 @@ export function ModelSelector({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      {anchorRef ? <PopoverAnchor virtualRef={anchorRef} /> : null}
-      <PopoverTrigger asChild>
+    <ModelPicker
+      anchorRef={anchorRef}
+      selectedKey={auto ? null : selectedOptionKey(selected, prefs)}
+      onPick={pickModel}
+      top={{
+        label: "Auto",
+        detail: AUTO_DETAIL,
+        checked: auto,
+        onPick: () => useChatStore.getState().setAutoModel(true),
+      }}
+      onClosed={() => useChatStore.getState().focusInput()}
+      trigger={
         <button
           type="button"
-          title={`Model: ${label}`}
+          title={auto ? `Model: Auto. ${AUTO_DETAIL}` : `Model: ${label}`}
           aria-label={`Model: ${label}. Change model`}
           className={triggerClass}
         >
-          {provider ? (
+          {auto ? (
+            <HugeiconsIcon icon={MagicWand01Icon} size={13} strokeWidth={1.75} className="shrink-0" />
+          ) : provider ? (
             <ProviderLogo
               provider={provider}
               size={14}
@@ -141,39 +230,8 @@ export function ModelSelector({
             className="shrink-0 opacity-70"
           />
         </button>
-      </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="end"
-        sideOffset={8}
-        collisionPadding={8}
-        className={cn(
-          "gap-0 overflow-hidden rounded-xl p-0",
-          anchorRef ? "w-(--radix-popover-trigger-width)" : "w-80",
-        )}
-        onCloseAutoFocus={(e) => {
-          if (!picked.current) return;
-          picked.current = false;
-          e.preventDefault();
-          useChatStore.getState().focusInput();
-        }}
-      >
-        <ModelMenu
-          groups={groups}
-          loaded={lists}
-          selectedKey={selectedOptionKey(selected, prefs)}
-          onPick={(o) => {
-            pickModel(o);
-            picked.current = true;
-            setOpen(false);
-          }}
-          onAddModels={() => {
-            setOpen(false);
-            useChatStore.getState().openAiSettings();
-          }}
-        />
-      </PopoverContent>
-    </Popover>
+      }
+    />
   );
 }
 
@@ -181,12 +239,14 @@ function ModelMenu({
   groups,
   loaded,
   selectedKey,
+  top,
   onPick,
   onAddModels,
 }: {
   groups: ModelGroup[];
   loaded: RemoteLists;
-  selectedKey: string;
+  selectedKey: string | null;
+  top?: TopChoice;
   onPick: (o: ModelOption) => void;
   onAddModels: () => void;
 }) {
@@ -256,7 +316,7 @@ function ModelMenu({
     <CommandPrimitive
       shouldFilter={false}
       loop
-      defaultValue={selectedKey}
+      defaultValue={top?.checked || !selectedKey ? TOP : selectedKey}
       label="Models"
     >
       <div
@@ -300,6 +360,22 @@ function ModelMenu({
         ) : null}
       </div>
       <CommandList className="max-h-[min(20rem,calc(var(--radix-popover-content-available-height)-3rem))] py-1">
+        {top && !codingOnly && top.label.toLowerCase().includes(q) ? (
+          <CommandGroup className={groupClass}>
+            <CommandItem
+              value={TOP}
+              onSelect={top.onPick}
+              data-checked={top.checked}
+              className={rowClass}
+            >
+              <HugeiconsIcon icon={MagicWand01Icon} size={14} strokeWidth={1.75} />
+              <span className="shrink-0">{top.label}</span>
+              <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
+                {top.detail}
+              </span>
+            </CommandItem>
+          </CommandGroup>
+        ) : null}
         {pinned.length > 0 ? (
           <CommandGroup heading="Recent" className={groupClass}>
             {pinned.map((o) => row(o, `recent:${o.key}`, true))}

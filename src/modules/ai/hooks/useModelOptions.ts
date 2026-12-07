@@ -55,8 +55,14 @@ export function useModelGroups(remote: RemoteLists = NO_LISTS): ModelGroup[] {
   );
 }
 
-/** The one way a model gets picked: the chat selection, plus a gateway's model. */
+/** The user picks a model for the chat, which ends Auto. */
 export function pickModel(o: ModelOption): void {
+  selectModel(o);
+  useChatStore.getState().setAutoModel(false);
+}
+
+/** The chat selection, plus a gateway's model. */
+function selectModel(o: ModelOption): void {
   if (o.remoteId) {
     const openrouter = o.provider === "openrouter";
     const save = openrouter ? setOpenrouterModelId : setNvidiaModelId;
@@ -133,7 +139,9 @@ export function useModelGuard(keysLoaded: boolean): void {
     const rejected =
       provider !== null &&
       useChatStore.getState().invalidProviders.includes(provider);
-    pickModel(next);
+    selectModel(next);
+    // Auto only falls back to it.
+    if (useChatStore.getState().autoModel) return;
     toast(`Switched to ${next.label}`, {
       id: "model-fallback",
       description: `${modelLabel(selected, prefs)} is unavailable: ${

@@ -473,6 +473,31 @@ pub async fn ai_model_stream(
     })
 }
 
+/// A short answer for a question of Maurf's own, without tools or thinking.
+pub async fn ask(target: &Target, question: &str, text: String) -> Option<String> {
+    let call = Call {
+        prompt: vec![
+            Message::System { content: question.into(), options: Value::Null },
+            Message::User { content: vec![Part::Text { text, options: Value::Null }], options: Value::Null },
+        ],
+        // Some models think a little whatever they are told.
+        max_output_tokens: Some(400),
+        provider_options: json!({ "maurf": { "effort": "off" } }),
+        ..Default::default()
+    };
+    let response = open(target, &call).await.ok()?;
+    let mut parts = decode(response.bytes_stream(), target.provider().ok()?.decoder(), target);
+    let mut answer = String::new();
+    while let Some(Ok(lines)) = parts.next().await {
+        for part in lines.split(|b| *b == b'\n').filter_map(|line| serde_json::from_slice::<Value>(line).ok()) {
+            if part["type"] == "text-delta" {
+                answer.push_str(part["delta"].as_str().unwrap_or_default());
+            }
+        }
+    }
+    Some(answer)
+}
+
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(tag = "status", rename_all = "lowercase", rename_all_fields = "camelCase")]
 pub enum Check {

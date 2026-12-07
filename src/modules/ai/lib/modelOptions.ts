@@ -13,6 +13,7 @@ import {
   PROVIDERS,
   type ProviderId,
   providerNeedsKey,
+  type TaskType,
 } from "../config";
 import type { ProviderKeys } from "./keyring";
 import type { RemoteModel, RemoteProvider } from "./providerModels";
@@ -216,13 +217,32 @@ export function selectedOptionKey(modelId: string, prefs: ModelPrefs): string {
   return modelId;
 }
 
+/** A model to run: its entry, and the settings under which a gateway's one entry
+ *  means the right model. */
+export type ModelChoice<P extends ModelPrefs = ModelPrefs> = { modelId: string; prefs: P };
+
+/** The model behind an option's key. */
+export function choiceOf<P extends ModelPrefs>(key: string, prefs: P): ModelChoice<P> {
+  for (const [provider, { modelId, pref }] of Object.entries(REMOTE)) {
+    if (!key.startsWith(`${provider}:`)) continue;
+    const model = key.slice(provider.length + 1);
+    // The saved window belongs to the saved model.
+    return str(prefs, pref) === model
+      ? { modelId, prefs }
+      : { modelId, prefs: { ...prefs, [pref]: model, openrouterContextLimit: 0 } };
+  }
+  return { modelId: key, prefs };
+}
+
 export function providerOfModel(modelId: string): ProviderId | null {
   if (isCompatModelId(modelId)) return "openai-compatible";
   return isKnownModelId(modelId) ? getModel(modelId).provider : null;
 }
 
-/** Short display name of a model, also when its provider is not connected. */
-export function modelLabel(modelId: string, prefs: ModelPrefs): string {
+/** Short display name of a model or option key, also when its provider is not
+ *  connected. */
+export function modelLabel(key: string, saved: ModelPrefs): string {
+  const { modelId, prefs } = choiceOf(key, saved);
   if (isCompatModelId(modelId))
     return getCompatModelInfo(modelId, prefs.customEndpoints).label;
   if (!isKnownModelId(modelId)) return modelId;
@@ -235,7 +255,14 @@ export function modelLabel(modelId: string, prefs: ModelPrefs): string {
 
 /** The model behind a reply, saved with it: its name stays right after the
  *  model is renamed, replaced or deleted. */
-export type ModelStamp = { id: string; label: string; provider: ProviderId };
+export type ModelStamp = {
+  id: string;
+  label: string;
+  provider: ProviderId;
+  /** Set when Auto chose it: the kind of work, and why this model. */
+  task?: TaskType;
+  reason?: string;
+};
 
 export function describeModel(modelId: string, prefs: ModelPrefs): ModelStamp {
   const provider = providerOfModel(modelId) ?? "openai-compatible";

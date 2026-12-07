@@ -140,4 +140,38 @@ describe("model stamps", () => {
     ]);
     expect(await run([prompt, paused], "a")).toEqual([{ type: "start" }, { type: "start-step" }]);
   });
+
+  it("marks the step where Auto's next model takes over", async () => {
+    let modelId = "a";
+    runAgentStream.mockImplementation(async ({ nextModel }) => ({
+      toUIMessageStream: () =>
+        new ReadableStream({
+          async start(c) {
+            c.enqueue({ type: "start-step" });
+            expect(await nextModel(1)).toMatchObject({ modelId: "b" });
+            c.enqueue({ type: "start-step" });
+            expect(await nextModel(2)).toBeNull();
+            c.enqueue({ type: "start-step" });
+            c.close();
+          },
+        }),
+    }));
+    const stream = await createContextAwareTransport({
+      getKeys: () => ({}) as ProviderKeys,
+      toolContext: {} as ToolContext,
+      getModelId: () => modelId,
+      describeModel: stamp,
+      onNextStep: async () => {
+        const changed = modelId === "a";
+        modelId = "b";
+        return changed;
+      },
+      getCustomInstructions: () => "",
+      getAgentPersona: () => null,
+      getLive: () => ({ cwd: null, workspaceRoot: null, terminalPrivate: false, activeFile: null }),
+    }).sendMessages({ messages: [prompt] });
+    const chunks: { type: string }[] = [];
+    for await (const chunk of stream as unknown as AsyncIterable<{ type: string }>) chunks.push(chunk);
+    expect(chunks.map((c) => c.type)).toEqual(["start-step", "data-model", "start-step", "start-step"]);
+  });
 });

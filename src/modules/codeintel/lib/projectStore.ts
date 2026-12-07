@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { choiceOf } from "@/modules/ai/lib/modelOptions";
 import { useChatStore } from "@/modules/ai/store/chatStore";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { codeIntel, type SummaryJob } from "./native";
@@ -18,6 +19,9 @@ type Run = {
   stop: AbortController;
 };
 
+/** The model the user was told about, by its option key. */
+export type SummaryModel = { key: string; label: string };
+
 type State = {
   tab: "architecture" | "graph";
   /** Folder shown in the Architecture tab; "" is the project. */
@@ -32,7 +36,7 @@ type State = {
   showNode: (id: string) => void;
   back: () => void;
   /** One scope, or (null) every summary that is missing or out of date. */
-  generate: (root: string, scope: string | null, modelName: string) => Promise<void>;
+  generate: (root: string, scope: string | null, model: SummaryModel) => Promise<void>;
 };
 
 export function generatesWithoutAsking(): boolean {
@@ -51,17 +55,15 @@ export function rememberGenerate(): void {
   }
 }
 
-async function askModel(job: SummaryJob, abortSignal: AbortSignal): Promise<string> {
+async function askModel(job: SummaryJob, key: string, abortSignal: AbortSignal): Promise<string> {
   const [{ buildConfiguredLanguageModel }, { generateText }] = await Promise.all([
     import("@/modules/ai/lib/agent"),
     import("ai"),
   ]);
-  const { selectedModelId, apiKeys, customEndpointKeys } = useChatStore.getState();
+  const { apiKeys, customEndpointKeys } = useChatStore.getState();
+  const { modelId, prefs } = choiceOf(key, usePreferencesStore.getState());
   const { text, finishReason } = await generateText({
-    model: buildConfiguredLanguageModel(selectedModelId, apiKeys, {
-      ...usePreferencesStore.getState(),
-      customEndpointKeys,
-    }),
+    model: buildConfiguredLanguageModel(modelId, apiKeys, { ...prefs, customEndpointKeys }),
     system: job.system,
     prompt: job.prompt,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -89,7 +91,7 @@ export const useProjectStore = create<State>((set, get) => ({
     })),
   back: () => set((s) => ({ trail: s.trail.slice(0, -1) })),
 
-  generate: async (root, scope, modelName) => {
+  generate: async (root, scope, model) => {
     if (get().run) return;
     const stop = new AbortController();
     set({ run: { root, scope: scope ?? "", title: "", done: 0, total: 0, stop }, runError: null });
@@ -101,9 +103,9 @@ export const useProjectStore = create<State>((set, get) => ({
         set({ run: { root, scope: job.scope, title: job.title, done: i, total: jobs.length, stop } });
         // The project comes last and reads what was just written about its modules.
         if (job.scope === "" && i > 0) [job] = await codeIntel.summaryPlan(root, "");
-        const text = await askModel(job, stop.signal);
+        const text = await askModel(job, model.key, stop.signal);
         if (stop.signal.aborted) return;
-        await codeIntel.storeSummary(root, job, text, modelName);
+        await codeIntel.storeSummary(root, job, text, model.label);
         set((s) => ({ stored: s.stored + 1 }));
       }
     } catch (e) {

@@ -3,12 +3,15 @@
 //! `caps` answers from three layers, best first: what the user set in Settings,
 //! what the provider's own model list says (`ai_providers::catalog`, kept for a
 //! day), and the built-in table (`models.toml`). `adapters` turns the answer
-//! into a prompt, tool format and parameters for that kind of model.
+//! into a prompt, tool format and parameters for that kind of model, and
+//! `routing` picks a model for a request when the user leaves that to Maurf.
 //!
 //! The provider layer reads this for every request, so a capability only has to
 //! be right here.
 
 mod adapters;
+pub mod routing;
+mod tasks;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -22,6 +25,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::modules::ai_providers::{catalog, Target};
 use crate::modules::fs::{blocking, file::write_atomic};
+use crate::modules::net;
 
 pub use adapters::adapt;
 
@@ -130,6 +134,8 @@ pub struct Caps {
     pub default_effort: Option<Effort>,
     /// The output limit the user set, which is sent; `max_output` is only known.
     pub output_limit: Option<u64>,
+    /// Runs on this computer or the user's own network.
+    pub local: bool,
     /// Known not to take images, rather than not known to.
     #[serde(skip)]
     pub blind: bool,
@@ -175,6 +181,13 @@ impl ModelRef {
 
     fn key(&self) -> String {
         format!("{} {}", self.source(), self.model)
+    }
+
+    fn is_local(&self) -> bool {
+        // Ollama passes these on to its own cloud.
+        let passed_on = self.provider == "ollama" && (self.model.ends_with("-cloud") || self.model.ends_with(":cloud"));
+        let url = self.base_url.as_deref().and_then(|b| reqwest::Url::parse(b.trim()).ok());
+        !passed_on && url.is_some_and(|url| net::on_own_network(&url))
     }
 
     /// The id without its vendor, lower case: `Qwen/Qwen3-Coder` is
@@ -287,6 +300,7 @@ impl Registry {
             default_effort: default_effort.or_else(|| efforts.get(efforts.len() / 2).copied()),
             efforts,
             output_limit,
+            local: model.is_local(),
             blind: known.vision == Some(false),
             size: known.size.or_else(|| size_in(&model.short())),
         }
@@ -496,6 +510,19 @@ pub mod tests {
 
     fn table(provider: &str, id: &str) -> Caps {
         Registry::default().caps(&model(provider, id), true)
+    }
+
+    #[test]
+    fn local_means_the_users_own_machines() {
+        let at = |provider: &str, id: &str, base: &str| ModelRef { base_url: Some(base.into()), ..model(provider, id) }.is_local();
+        for base in ["http://localhost:11434/v1", "http://127.0.0.1:1234", "http://[::1]:80/v1", "http://192.168.1.20:8000/v1", "http://studio.local/v1", "http://nas:8080"] {
+            assert!(at("openai-compatible", "m", base), "{base}");
+        }
+        for base in ["https://api.example.com/v1", "http://8.8.8.8/v1", "http://localhost.example.com", "http://169.254.169.254", ""] {
+            assert!(!at("openai-compatible", "m", base), "{base}");
+        }
+        assert!(!at("ollama", "gpt-oss:120b-cloud", "http://localhost:11434/v1"));
+        assert!(!model("openai", "gpt-5.6").is_local());
     }
 
     #[test]

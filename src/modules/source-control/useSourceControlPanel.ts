@@ -10,6 +10,7 @@ import {
   providerNeedsKey,
   resolveModel,
 } from "@/modules/ai/config";
+import { modelForWork } from "@/modules/ai/lib/routing";
 import {
   invalidateDiff,
   invalidateRepoDiffs,
@@ -872,14 +873,11 @@ export function useSourceControlPanel(
         ]);
       const { text: diffText, truncated } = truncateDiff(diff.diffText);
       const chatState = useChatStore.getState();
-      const model = buildConfiguredLanguageModel(
-        selectedModelId,
-        chatState.apiKeys,
-        {
-          ...usePreferencesStore.getState(),
-          customEndpointKeys: chatState.customEndpointKeys,
-        },
-      );
+      const { modelId, prefs } = await modelForWork("commit", diffText);
+      const model = buildConfiguredLanguageModel(modelId, chatState.apiKeys, {
+        ...prefs,
+        customEndpointKeys: chatState.customEndpointKeys,
+      });
       const result = await generateText({
         model,
         system: COMMIT_MESSAGE_SYSTEM_PROMPT,
@@ -914,7 +912,6 @@ export function useSourceControlPanel(
     aiUnavailableReason,
     aiBusy,
     repo,
-    selectedModelId,
     stagedEntries,
   ]);
 

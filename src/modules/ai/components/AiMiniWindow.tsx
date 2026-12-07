@@ -32,10 +32,10 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { PresenceState } from "@/lib/usePresence";
 import { useEffect, useMemo } from "react";
-import { estimateCost } from "../config";
 import { useModelPrefs } from "../hooks/useModelOptions";
 import { useModelCaps } from "../lib/modelCaps";
-import { modelLabel, modelRef } from "../lib/modelOptions";
+import { choiceOf, modelLabel, modelRef } from "../lib/modelOptions";
+import { useRoutes } from "../lib/routing";
 import type { ResizeDir } from "../lib/miniWindowGeometry";
 import type { SessionMeta } from "../lib/sessions";
 import { useMiniWindowGeometry } from "../lib/useMiniWindowGeometry";
@@ -364,7 +364,10 @@ function formatTokens(n: number): string {
 
 export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
   const activeId = useChatStore((s) => s.activeSessionId);
-  const modelId = useChatStore((s) => s.selectedModelId);
+  const selected = useChatStore((s) => s.selectedModelId);
+  const auto = useChatStore((s) => s.autoModel);
+  const route = useRoutes((s) => s.bySession[activeId ?? ""]);
+  const cost = useChatStore((s) => s.agentMeta.cost);
   const tokens = useChatStore((s) => s.agentMeta.tokens);
   const lastInput = useChatStore((s) => s.agentMeta.lastInputTokens);
   const lastCached = useChatStore((s) => s.agentMeta.lastCachedTokens);
@@ -376,12 +379,12 @@ export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
   );
   const used = lastInput || usage?.total || estimated;
   const reported = tokens.inputTokens + tokens.outputTokens;
-  const prefs = useModelPrefs();
+  const saved = useModelPrefs();
+  const { modelId, prefs } = choiceOf((auto && route?.key) || selected, saved);
   const max = useModelCaps(modelRef(modelId, prefs))?.contextWindow ?? 128_000;
   // The last request went to a model with a larger window than the one picked now.
   const tooBig = used > max * 0.8;
-  const label = modelLabel(modelId, prefs);
-  const cost = estimateCost(modelId, tokens);
+  const label = auto && !route ? "Auto" : modelLabel(modelId, prefs);
   const cacheRate =
     tokens.inputTokens > 0
       ? Math.round((tokens.cachedInputTokens / tokens.inputTokens) * 100)

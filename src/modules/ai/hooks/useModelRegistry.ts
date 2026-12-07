@@ -6,6 +6,7 @@ import type { ProviderId } from "../config";
 import { loadCaps, refreshLists, reloadCaps, useCapsStore } from "../lib/modelCaps";
 import { type ModelRef, modelRef, optionRef } from "../lib/modelOptions";
 import { endpointTarget, type ModelTarget } from "../lib/modelTarget";
+import { loadGatewayModels } from "../lib/routing";
 import { useChatStore } from "../store/chatStore";
 import { useModelGroups, useModelPrefs } from "./useModelOptions";
 
@@ -47,6 +48,12 @@ export function useModelRegistry(keysLoaded: boolean): void {
     });
     return () => void unlisten.then((un) => un());
   }, [ready, groups, prefs]);
+
+  const auto = useChatStore((s) => s.autoModel);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new key may be a gateway's
+  useEffect(() => {
+    if (ready && auto) loadGatewayModels().catch(() => {});
+  }, [ready, auto, apiKeys]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: see `selected`
   useEffect(() => {

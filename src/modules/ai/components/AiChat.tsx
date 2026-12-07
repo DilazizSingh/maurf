@@ -62,6 +62,7 @@ import {
   PromptActions,
   PromptEditor,
   ResponseActions,
+  RoutedModel,
 } from "./MessageActions";
 import { estimateMessageHeight } from "./messageHeightEstimate";
 
@@ -336,14 +337,18 @@ export function AiChatView({
   );
 }
 
-/** `modelForChat` of the visible chat, as a hook. */
-function useNextModel(): ModelStamp {
+/** `modelForChat` of the visible chat, as a hook; null when Auto has yet to
+ *  choose. */
+function useNextModel(): ModelStamp | null {
   const sessionId = useChatStore((s) => s.activeSessionId) ?? "";
   const selected = useChatStore((s) => s.selectedModelId);
   const apiKeys = useChatStore((s) => s.apiKeys);
   const roleId = useTaskStore((s) => s.bySession[sessionId]?.role);
   const role = useAgentsStore((s) => s.roles.find((r) => r.id === roleId));
-  return describeModel(roleModel(role, apiKeys) ?? selected, useModelPrefs());
+  const auto = useChatStore((s) => s.autoModel);
+  const prefs = useModelPrefs();
+  const pinned = roleModel(role, apiKeys);
+  return auto && !pinned ? null : describeModel(pinned ?? selected, prefs);
 }
 
 function ModelSwitch({ model }: { model?: ModelStamp | null }) {
@@ -353,7 +358,10 @@ function ModelSwitch({ model }: { model?: ModelStamp | null }) {
       <span aria-hidden className="h-px flex-1 bg-border/70" />
       <span className="flex min-w-0 items-center gap-1.5">
         <ProviderLogo provider={model.provider} size={14} className="rounded-[4px]" />
-        <span className="truncate">Switched to {model.label}</span>
+        <span className="truncate" title={model.reason}>
+          Switched to {model.label}
+          {model.reason ? ` · ${model.reason}` : null}
+        </span>
       </span>
       <span aria-hidden className="h-px flex-1 bg-border/70" />
     </div>
@@ -527,7 +535,9 @@ const RenderedMessage = memo(function RenderedMessage({
   const model = modelOf(message);
   return (
     <Message from={message.role} className={frameClass} style={frameStyle}>
-      {model ? (
+      {model?.reason ? (
+        <RoutedModel message={message} model={model} busy={busy} />
+      ) : model ? (
         <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
           <ProviderLogo provider={model.provider} size={14} className="rounded-[4px]" />
           <span className="truncate">{model.label}</span>

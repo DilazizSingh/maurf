@@ -4,7 +4,7 @@ import { usePreferencesStore } from "@/modules/settings/preferences";
 import { formatProvider } from "../config";
 import { contextOf, useContextStore } from "../store/contextStore";
 import { fetchCaps } from "./modelCaps";
-import { modelRef } from "./modelOptions";
+import { type ModelPrefs, modelRef } from "./modelOptions";
 
 /** A prompt is sent without code rather than held up longer than this. */
 const PATIENCE_MS = 1_000;
@@ -16,6 +16,8 @@ type Request = {
   sessionId: string;
   root: string;
   modelId: string;
+  /** Where a gateway's entry means another model than the saved one. */
+  prefs?: ModelPrefs;
   /** Null for a subtask: it works in its own copy, not on what is on screen or indexed. */
   signals: ContextSignals | null;
   /** The prompt with its attachments, and the ones before it (oldest first). */
@@ -29,7 +31,7 @@ export async function pickContext(r: Request): Promise<BuiltContext | null> {
   const prefs = usePreferencesStore.getState();
   const { pinned, removed, last, usage } = contextOf(useContextStore.getState(), r.sessionId);
   const late = new Promise<null>((resolve) => setTimeout(resolve, PATIENCE_MS, null));
-  const built = fetchCaps(modelRef(r.modelId, prefs))
+  const built = fetchCaps(modelRef(r.modelId, r.prefs ?? prefs))
     .then(({ contextWindow: window }) => codeIntel.buildContext(r.root, {
       ...(r.signals ?? { active: null, open: [], selection: null, terminal: null, cwd: null }),
       prompt: r.prompt,

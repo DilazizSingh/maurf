@@ -126,6 +126,10 @@ export async function listProviderModels(
   }
 }
 
+/** The live list as far as it was fetched; empty before that. */
+export const knownModels = (provider: RemoteProvider): readonly RemoteModel[] =>
+  cache.get(provider) ?? [];
+
 /** A chat model that exists right now: NVIDIA's models list is public, so
  *  only a real completion can tell whether a key works. */
 export async function nvidiaProbeModel(): Promise<string> {

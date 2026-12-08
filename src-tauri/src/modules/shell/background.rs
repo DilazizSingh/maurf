@@ -18,7 +18,8 @@ use crate::modules::proc::capture::{tree_killer, Killer};
 use crate::modules::workspace::{resolve_path, WorkspaceEnv};
 
 const RING_CAP: usize = 4 * 1024 * 1024;
-const THREAD_STACK: usize = 128 * 1024;
+/// These threads compile regexes, which overflows 128 KiB in debug builds.
+pub(super) const THREAD_STACK: usize = 1024 * 1024;
 const MAX_URLS: usize = 4;
 
 static LOCAL_URL: LazyLock<Regex> = LazyLock::new(|| {
@@ -346,6 +347,23 @@ mod tests {
         while !p.exited.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
             thread::sleep(std::time::Duration::from_millis(50));
         }
+    }
+
+    /// The first output compiles the URL patterns on the small reader thread.
+    #[test]
+    fn reader_threads_survive_the_first_output() {
+        let p = spawn(
+            "echo http://localhost:5173/ 1>&2".into(),
+            None,
+            WorkspaceEnv::Local,
+            None,
+        )
+        .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while p.urls.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(*p.urls.lock().unwrap(), vec!["http://localhost:5173/"]);
     }
 
     #[test]

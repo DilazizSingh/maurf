@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use tauri::ipc::Channel;
 
+use super::background::THREAD_STACK;
 use super::redact::redact;
 use crate::modules::proc::capture::Tap;
 
@@ -34,7 +35,7 @@ impl LiveStream {
         let buf = pending.clone();
         let flusher = thread::Builder::new()
             .name("maurf-live-out".into())
-            .stack_size(128 * 1024)
+            .stack_size(THREAD_STACK)
             .spawn(move || flush_loop(&buf, &stopped, &hide, |text| {
                 let _ = channel.send(text);
             }))
@@ -112,6 +113,14 @@ fn flush_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first output compiles the redact patterns on the flusher thread.
+    #[test]
+    fn flusher_thread_survives_the_first_output() {
+        let stream = LiveStream::start(Channel::new(|_| Ok(())), "__SENTINEL__".into()).unwrap();
+        stream.tap()(b"API_KEY=abc123");
+        drop(stream);
+    }
 
     fn run(feed: impl FnOnce(&Tap), hide: &str) -> Vec<String> {
         let pending = Arc::new(Mutex::new(Vec::new()));

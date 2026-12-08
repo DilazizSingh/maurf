@@ -18,8 +18,10 @@ type Request = {
   modelId: string;
   /** Where a gateway's entry means another model than the saved one. */
   prefs?: ModelPrefs;
-  /** Null for a subtask: it works in its own copy, not on what is on screen or indexed. */
+  /** Null for a subtask: it does not work on what is on screen. */
   signals: ContextSignals | null;
+  /** Where a subtask works. */
+  copy?: string | null;
   /** The prompt with its attachments, and the ones before it (oldest first). */
   prompt: string;
   earlier: string[];
@@ -44,7 +46,7 @@ export async function pickContext(r: Request): Promise<BuiltContext | null> {
       used: usage ? usage.conversation + usage.results : 0,
       preview: r.preview ?? false,
       shareMemory: prefs.memoryInProject,
-      memoryOnly: r.signals === null,
+      copy: r.copy ?? null,
     }))
     .catch(() => null);
   return r.preview ? built : Promise.race([built, late]);

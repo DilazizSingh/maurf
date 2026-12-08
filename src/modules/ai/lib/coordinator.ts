@@ -1,6 +1,7 @@
 import type { UIMessage } from "@ai-sdk/react";
 import { listen } from "@tauri-apps/api/event";
-import { tool, type ToolSet } from "ai";
+import { generateId, tool, type ToolSet } from "ai";
+import { toast } from "sonner";
 import { z } from "zod";
 import { showAgentToast } from "@/modules/agents/components/AgentToast";
 import { usePreferencesStore } from "@/modules/settings/preferences";
@@ -13,9 +14,11 @@ import {
   getOrCreateChat,
   setCoordinatorTools,
   stopRun,
+  targetForChat,
 } from "../store/chatRuntime";
-import { useChatStore } from "../store/chatStore";
+import { getChat, useChatStore } from "../store/chatStore";
 import { getTask, isTaskActive, type TaskRun, useTaskStore } from "../store/taskStore";
+import { useTeamStore } from "../store/teamStore";
 import type { ToolContext } from "../tools/context";
 import { loadGitWorktreeChoice, saveGitWorktreeChoice } from "./agents";
 import { openSession, sessionTitle } from "./backgroundTasks";
@@ -24,18 +27,23 @@ import {
   type Board,
   type BoardAction,
   type BoardStart,
+  type BusChanges,
   type NewSubtask,
   native,
 } from "./native";
+import { loadMessages } from "./sessions";
 import { resumeTask } from "./taskRuntime";
+import { cleanUpPlan, setReviewedListener } from "./workspaceReview";
 
 /**
  * The coordinator: the main agent's `delegate_tasks` tool. Rust
  * (agent_board.rs) validates the plan, decides what may start and enforces the
  * limits; each subtask runs as its own background chat with its agent's tools,
- * in its own isolated working copy (agent_workspace.rs). In the end Rust merges
+ * in its own isolated working copy (agent_workspace.rs). While they run they
+ * message each other and share what they know (agent_bus.rs). In the end Rust merges
  * their work and runs the project's checks on it (agent_merge.rs). Nothing
- * reaches the project until the user applies it from the plan board.
+ * reaches the project until the user accepts it from the plan board. Then the
+ * checks run once more, in the project, and the chat hears how that went.
  *
  * The user works on the plan through `actOnPlan`; no tool leads there.
  */
@@ -91,8 +99,8 @@ async function chooseGitWorktrees(root: string, session: string, signal?: AbortS
   return yes;
 }
 
-/** Resolves when the chat's task settles; an abort stops it. */
-function settled(session: string, signal: AbortSignal): Promise<TaskRun | undefined> {
+/** Resolves when the chat's task, the one after `before`, settles; an abort stops it. */
+function settled(session: string, signal: AbortSignal, before?: string): Promise<TaskRun | undefined> {
   return new Promise((resolve) => {
     let seen = false;
     const end = (t: TaskRun | undefined) => {
@@ -103,7 +111,7 @@ function settled(session: string, signal: AbortSignal): Promise<TaskRun | undefi
     const check = () => {
       const t = getTask(session);
       // Gone after it started: the chat was deleted.
-      if (!t && !seen) return;
+      if ((!t && !seen) || (t && t.id === before)) return;
       seen = true;
       if (!t || !isTaskActive(t)) end(t);
     };
@@ -120,6 +128,9 @@ function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** How often an agent that is done goes on for questions and work it was sent meanwhile. */
+const MAX_FOLLOW_UPS = 3;
+
 /** One attempt at a subtask, from its working copy to its report. */
 async function runSubtask(b: Board, git: boolean, start: BoardStart, signal: AbortSignal): Promise<void> {
   const { set, addWorkspace } = useBoardStore.getState();
@@ -132,7 +143,8 @@ async function runSubtask(b: Board, git: boolean, start: BoardStart, signal: Abo
   let prompt = start.prompt;
   try {
     if (!b.shared) {
-      ws = await native.workspaceCreate(b.root, newId("w"), git, child, start.overlays);
+      const { sharePackages } = usePreferencesStore.getState().agentTeam;
+      ws = await native.workspaceCreate(b.root, newId("w"), git, child, start.overlays, sharePackages);
       addWorkspace(ws);
       if (ws.conflicts.length)
         prompt += `\n\nEarlier agents changed the same lines, so these files hold conflict markers (<<<<<<< other agents). Resolve them as part of your subtask: ${ws.conflicts.join(", ")}`;
@@ -149,10 +161,22 @@ async function runSubtask(b: Board, git: boolean, start: BoardStart, signal: Abo
   try {
     if (signal.aborted) return;
     const chat = getOrCreateChat(child);
-    void chat.sendMessage({ text: prompt });
-    const t = await settled(child, signal);
-    const report = lastAssistantText(chat.messages);
-    const inProject = (t?.filesChanged ?? []).map((f) =>
+    const reports: string[] = [];
+    const changed = new Set<string>();
+    let t: TaskRun | undefined;
+    for (let turn = 0; ; turn++) {
+      void chat.sendMessage({ text: prompt });
+      t = await settled(child, signal, t?.id);
+      const said = lastAssistantText(chat.messages);
+      if (said && said !== reports[reports.length - 1]) reports.push(said);
+      for (const f of t?.filesChanged ?? []) changed.add(f);
+      if (t?.state !== "done" || signal.aborted || turn === MAX_FOLLOW_UPS) break;
+      const open = await native.busInbox(child, true).catch(() => null);
+      if (!open) break;
+      prompt = `${open}\n\nBefore you finish: answer open questions with answer_agent, and do work that was handed over to you if it fits your subtask. Then report only what you added or changed since your last report.`;
+    }
+    const report = reports.join("\n\n");
+    const inProject = [...changed].map((f) =>
       f.startsWith(b.root) ? f.slice(b.root.length).replace(/^[\\/]+/, "") : f,
     );
     const files = ws
@@ -181,9 +205,109 @@ export async function actOnPlan(session: string, action: BoardAction): Promise<v
   const working = new Set(b.subtasks.filter((s) => s.state === "running").map((s) => s.child));
   // Before another agent takes over: without isolated copies they share files.
   await Promise.all(was.map((s) => s.child && !working.has(s.child) && stopRun(s.child)));
-  if (action.kind === "raise")
-    for (const child of working) if (child && getTask(child)?.budgetHold) resumeTask(child);
+  if (action.kind === "raise") release(b);
   wakes.get(session)?.();
+}
+
+/** Lets agents go on that waited for a limit of their plan. */
+function release(b: Board) {
+  for (const s of b.subtasks) if (s.state === "running" && s.child && getTask(s.child)?.budgetHold) resumeTask(s.child);
+}
+
+const strictness = () => usePreferencesStore.getState().approvalStrictness;
+
+/** Has the chat's model propose how agents' overlapping changes go together. */
+export async function resolveConflicts(session: string): Promise<void> {
+  const { set } = useBoardStore.getState();
+  set(await native.boardResolve(session, targetForChat(session), strictness()));
+  wakes.get(session)?.();
+}
+
+/** Adds text to the end of the agent's last answer, once it is through. */
+async function tell(session: string, text: string): Promise<void> {
+  while (isTaskActive(getTask(session)))
+    await new Promise<void>((resolve) => {
+      const unsub = useTaskStore.subscribe(() => {
+        unsub();
+        resolve();
+      });
+    });
+  const add = (messages: UIMessage[]): UIMessage[] => {
+    const part = { type: "text" as const, text };
+    const last = messages[messages.length - 1];
+    return last?.role === "assistant"
+      ? [...messages.slice(0, -1), { ...last, parts: [...last.parts, part] }]
+      : [...messages, { id: generateId(), role: "assistant", parts: [part] }];
+  };
+  const chat = getChat(session);
+  if (chat) {
+    chat.messages = add(chat.messages);
+    return;
+  }
+  const saved = await loadMessages(session);
+  if (saved) useChatStore.getState().persistMessages(session, add(saved));
+}
+
+/** What the chat hears after the user accepted files. */
+export function projectReport(files: string[], v: NonNullable<Board["verified"]>): string {
+  const shown = files.slice(0, 20).map((f) => `\`${f}\``);
+  if (files.length > shown.length) shown.push(`${files.length - shown.length} more`);
+  const checks = v.checks.map((c) => {
+    const took = c.ms ? ` (${(c.ms / 1000).toFixed(1)}s)` : "";
+    const output = c.state === "failed" && c.output ? `\n\n\`\`\`\`text\n${c.output.slice(-3000)}\n\`\`\`\`\n` : "";
+    return `- \`${c.command}\`: ${c.state}${took}${output}`;
+  });
+  const result = {
+    passed: "The project's checks pass:",
+    failed: "**The project's checks fail now:**",
+    unchecked: "No build or test command was found, so nothing was run.",
+    cancelled: "The checks were not run to the end:",
+  }[v.state as string];
+  return [`Applied to the project: ${shown.join(", ")}.`, result ?? `The checks could not run: ${v.error}`, checks.join("\n")]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** Plans whose checks run in the project; true when they must run again after. */
+const verifying = new Map<string, boolean>();
+
+/** Runs a plan's checks in the project and tells the chat. `allowed`: the user
+ *  agreed to the commands just now. */
+export async function checkProject(session: string, allowed: boolean): Promise<void> {
+  if (verifying.has(session)) {
+    verifying.set(session, true);
+    return;
+  }
+  verifying.set(session, false);
+  let b: Board;
+  let again: boolean | undefined;
+  try {
+    b = await native.boardVerify(session, strictness(), allowed);
+    useBoardStore.getState().set(b);
+  } finally {
+    again = verifying.get(session);
+    verifying.delete(session);
+  }
+  if (again) return checkProject(session, allowed);
+  if (b.verified?.state === "ask") return callUser(b, "Your project's checks need your OK before they run.");
+  const files = Object.entries(useBoardStore.getState().reviews[b.merge?.workspace ?? ""]?.files ?? {});
+  const accepted = files.filter(([, state]) => state === "accepted").map(([rel]) => rel);
+  if (b.verified) await tell(session, projectReport(accepted, b.verified));
+}
+
+/** The user decided on every file of a plan's result. */
+export async function afterReview(ws: string): Promise<void> {
+  const { bySession, reviews } = useBoardStore.getState();
+  let b = Object.values(bySession).find((x) => x.merge?.workspace === ws);
+  // One agent's own copy stays until it is cleaned up.
+  if (!b) return;
+  if (b.state === "merging" && b.waiting) await actOnPlan(b.session, { kind: "finish" });
+  b = useBoardStore.getState().bySession[b.session];
+  if (!ended(b)) return;
+  const decided = Object.values(reviews[ws]?.files ?? {});
+  // What was rejected is nowhere else: the user removes those copies.
+  if (decided.every((s) => s === "accepted")) await cleanUpPlan(b.session);
+  if (decided.includes("accepted")) await checkProject(b.session, false);
 }
 
 /** Starts a drafted plan. `reviewed` is false when the auto-run setting does it. */
@@ -239,6 +363,7 @@ async function drive(session: string, auto: boolean, signal?: AbortSignal): Prom
   let git: boolean | null = null;
   let called = false;
   let last: Board | undefined;
+  let merged: string | null | undefined;
   try {
     for (;;) {
       if (halt.signal.aborted) throw abortError();
@@ -268,7 +393,11 @@ async function drive(session: string, auto: boolean, signal?: AbortSignal): Prom
         running.add(p);
       }
       if (b.state === "merging" && !b.merge) {
-        set(await native.boardMerge(session, usePreferencesStore.getState().approvalStrictness));
+        // Merging again replaces the copy: decisions were about the old one.
+        if (merged) useBoardStore.getState().setReview(merged, { files: {}, list: [], conflicts: 0 });
+        const done = await native.boardMerge(session, strictness());
+        merged = done.merge?.workspace;
+        set(done);
         continue;
       }
       if (ended(b) || b.state === "replan") return b;
@@ -319,7 +448,7 @@ export function boardSummary(b: Board) {
         : `${
             b.shared
               ? "The agents worked in the project itself, so their changes are there already."
-              : "The merged result is in its own working copy, not in the project: the user reviews and applies it from the plan board. Do not apply the changes yourself."
+              : "The merged result is in its own working copy, not in the project: the user reviews and accepts it in the plan board's Changes tab, and then the checks run in the project. Do not apply the changes yourself."
           } Write the user a short summary: what was done, how verification went, and anything left to do.`,
   };
 }
@@ -329,7 +458,7 @@ export async function runBoard(
   goal: string,
   subtasks: NewSubtask[],
   signal?: AbortSignal,
-): Promise<ReturnType<typeof boardSummary> | { error: string }> {
+): Promise<(ReturnType<typeof boardSummary> & { shared_context?: string }) | { error: string }> {
   const root = useChatStore.getState().live.getWorkspaceRoot();
   if (!root) return { error: "Open a project folder first: delegated agents work in isolated copies of it." };
   const team = usePreferencesStore.getState().agentTeam;
@@ -343,13 +472,16 @@ export async function runBoard(
         max_subtask_steps: team.maxAgentSteps,
         max_tokens: team.maxTokens,
         max_cost: team.maxCost,
+        max_disk_gb: team.maxDiskGb,
       }),
     );
     setDraft(parent, undefined);
   } catch (e) {
     return { error: String(e) };
   }
-  return boardSummary(await drive(parent, team.autoRun, signal));
+  const summary = boardSummary(await drive(parent, team.autoRun, signal));
+  const shared = await native.busDigest(parent).catch(() => null);
+  return { ...summary, shared_context: shared ?? undefined };
 }
 
 export function buildCoordinatorTools(sessionId: string, _ctx: ToolContext): ToolSet {
@@ -357,12 +489,12 @@ export function buildCoordinatorTools(sessionId: string, _ctx: ToolContext): Too
   if (agents.length === 0) return {};
   return {
     delegate_tasks: tool({
-      description: `Split a goal that spans areas (for example UI + API + tests) into subtasks and hand each to an agent. Subtasks without dependencies run in parallel; one that depends on others starts from their finished work and reports. Afterwards their work is merged and checked with the project's build and tests, and you get every report and the result back to summarize.
+      description: `Split a goal that spans areas (for example UI + API + tests) into subtasks and hand each to an agent. Subtasks without dependencies run in parallel; one that depends on others starts from their finished work and reports. While they run, agents can ask each other, share interfaces and findings, and hand work over. Each works in a copy of the project of its own, so subtasks may change the same files: their work is merged line by line afterwards and checked with the project's build and tests, and you get every report and the result back to summarize.
 
 Agents:
 ${agents.map((a) => `- ${a.id}: ${a.name}. ${a.description}`).join("\n")}
 
-The user reviews and edits the plan before anything runs, approves risky actions, and applies the result to the project themselves. Use it for work that genuinely splits; do small single-area changes yourself. Look at the code first, so subtasks name real files and two that run in parallel don't edit the same ones. At most 12 subtasks.`,
+The user reviews and edits the plan before anything runs, approves risky actions, and applies the result to the project themselves. Use it for work that genuinely splits; do small single-area changes yourself. Look at the code first, so subtasks name real files. Two that would rewrite the same lines belong together, or one after the other. At most 12 subtasks.`,
       inputSchema: z.object({
         goal: z.string().describe("The overall goal, one or two sentences."),
         subtasks: z
@@ -391,6 +523,20 @@ The user reviews and edits the plan before anything runs, approves risky actions
   };
 }
 
+/** Puts the agents' news on the plan board, and calls the user for what is theirs to decide. */
+export function followBus(p: BusChanges): void {
+  useTeamStore.getState().apply(p);
+  const b = useBoardStore.getState().bySession[p.session];
+  if (!b) return;
+  for (const c of p.changes) {
+    if (!("message" in c)) continue;
+    const m = c.message;
+    if (m.kind === "request" && m.to === "user") callUser(b, `An agent asks: ${m.text.slice(0, 200)}`);
+    if (m.kind === "handoff" && b.subtasks.some((s) => s.id === m.to && s.state === "proposed"))
+      callUser(b, "An agent wants to hand work over. It starts once you agree.");
+  }
+}
+
 let installed = false;
 
 /** Gives top-level chats the coordinator tool, and follows what Rust reports. */
@@ -399,7 +545,17 @@ export function installCoordinator(): void {
   installed = true;
   setCoordinatorTools(buildCoordinatorTools);
   const { set, addWorkspace } = useBoardStore.getState();
-  void listen<Board>("agent-board", (e) => set(e.payload));
+  setReviewedListener((ws) => void afterReview(ws).catch((e) => toast.error("Not finished", { description: String(e) })));
+  void listen<Board>("agent-board", ({ payload: b }) => {
+    const held = useBoardStore.getState().bySession[b.session]?.hold;
+    set(b);
+    // There is room on the disk again.
+    if (held && !b.hold) {
+      release(b);
+      wakes.get(b.session)?.();
+    }
+  });
+  void listen<BusChanges>("agent-bus", ({ payload: p }) => followBus(p));
   void listen<{ session: string; label: string; seconds: number | null }>("ai-provider-wait", ({ payload: p }) =>
     useTaskStore.getState().patch(p.session, {
       providerWait: p.seconds === null ? null : { label: p.label, seconds: p.seconds },
@@ -419,7 +575,9 @@ export function installCoordinator(): void {
     .boardRestore()
     .then((children) => {
       for (const [chat, agent] of children) if (!childRoles.has(chat)) childRoles.set(chat, agent);
+      return native.workspaceLeftovers();
     })
+    .then((leftovers) => useBoardStore.setState({ leftovers }))
     .catch(() => {});
   void native
     .workspaceList()

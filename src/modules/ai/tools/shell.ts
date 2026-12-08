@@ -32,7 +32,8 @@ function workspaceSessionKey(sessionId: string): string {
   return `${sessionId}:${workspaceScopeKey(currentWorkspaceEnv())}`;
 }
 
-/** Checkpoints what a delete/move command targets; an error result if that failed. */
+/** Checkpoints what a delete/move command targets; an error result if that
+ *  failed, or if the command may not run. */
 async function saveShellTargets(
   ctx: ToolContext,
   tool: string,
@@ -40,8 +41,8 @@ async function saveShellTargets(
   cwd: string | null,
 ): Promise<{ error: string } | null> {
   try {
-    await checkpointShellTargets(ctx, tool, command, cwd);
-    return null;
+    const refused = await checkpointShellTargets(ctx, tool, command, cwd);
+    return refused ? { error: refused } : null;
   } catch (e) {
     return { error: `Not run: could not save a checkpoint of the files it changes (${String(e)}).` };
   }

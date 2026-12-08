@@ -26,6 +26,8 @@ export async function checkpointBeforeWrite(
   const task = getTask(sessionId);
   if (!task || paths.length === 0) return;
   await waitForFiles(task, paths, signal);
+  // Others in the plan see who edits what; overlap comes back with the tool's result.
+  if (task.root && inPlan(task.sessionId)) await native.busClaim(task.sessionId, task.root, paths).catch(() => {});
   const todos = useTodosStore.getState().bySession[task.sessionId] ?? [];
   const step = todos.find((t) => t.status === "in_progress");
   const key = `${task.id}:${step?.id ?? ""}`;
@@ -45,6 +47,15 @@ export async function checkpointBeforeWrite(
     label: step?.title || task.goal.slice(0, 120) || "Agent task",
     paths,
   });
+}
+
+const inPlan = (sessionId: string) => boardOfChild(sessionId)?.subtask.state === "running";
+
+/** Adds what a plan's other agents sent meanwhile to a running subtask's tool result. */
+async function withTeamNews(sessionId: string | null, result: unknown): Promise<unknown> {
+  if (!sessionId || !inPlan(sessionId) || Object.prototype.toString.call(result) !== "[object Object]") return result;
+  const news = await native.busInbox(sessionId, false).catch(() => null);
+  return news ? { ...(result as object), team_update: news } : result;
 }
 
 const MAX_TOOL_RUNS = 200;
@@ -444,7 +455,7 @@ export function trackTools(tools: ToolSet, getSessionId: () => string | null): T
             noteFileChanged(sid, path);
           ok = !(result as { error?: unknown } | null)?.error;
           exit = (result as { exit_code?: number | null } | null)?.exit_code;
-          return result;
+          return await withTeamNews(sid, result);
         } finally {
           const t = sid ? getTask(sid) : undefined;
           if (t && isTaskActive(t))

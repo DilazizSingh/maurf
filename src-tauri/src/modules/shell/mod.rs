@@ -17,6 +17,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::Manager;
 
+use crate::modules::agent_confine;
 use crate::modules::proc::capture::{self, Killer, Limits, Tap};
 #[cfg(windows)]
 use crate::modules::workspace::validate_wsl_distro_name;
@@ -114,6 +115,7 @@ fn run_blocking(
 fn oneshot(command: &str, workspace: &WorkspaceEnv, cwd: Option<String>) -> Result<Command, String> {
     let mut cmd = build_oneshot_command(command, workspace, cwd.as_deref())?;
     if let (WorkspaceEnv::Local, Some(dir)) = (workspace, cwd) {
+        agent_confine::prepare(&mut cmd, &dir);
         cmd.current_dir(dir);
     }
     Ok(cmd)
@@ -389,6 +391,9 @@ pub async fn shell_bg_spawn(
             cwd.as_deref(),
             &workspace,
         )?;
+        if let Some(why) = session.as_deref().and_then(|chat| agent_confine::refuse_cwd(chat, cwd.as_deref())) {
+            return Err(why);
+        }
         let proc = background::spawn(command, cwd, workspace, session)?;
         let state = app.state::<ShellState>();
         let id = state.next_bg_id.fetch_add(1, Ordering::Relaxed);
@@ -442,7 +447,7 @@ pub fn shell_bg_kill_session(state: tauri::State<ShellState>, session: String) {
 pub async fn shell_bg_kill_under(app: tauri::AppHandle, root: String) -> Result<(), String> {
     // is_under canonicalizes, which touches the disk.
     tauri::async_runtime::spawn_blocking(move || {
-        app.state::<ShellState>().kill_bg_where(|p| p.is_under(&root));
+        app.state::<ShellState>().stop_under(&root);
     })
     .await
     .map_err(|e| e.to_string())
@@ -454,6 +459,11 @@ impl ShellState {
         if let Some(kill) = kill {
             kill();
         }
+    }
+
+    /// Stops what runs in `root` before that folder is deleted.
+    pub(crate) fn stop_under(&self, root: &str) {
+        self.kill_bg_where(|p| p.is_under(root));
     }
 
     fn kill_bg_where(&self, pred: impl Fn(&BackgroundProc) -> bool) {

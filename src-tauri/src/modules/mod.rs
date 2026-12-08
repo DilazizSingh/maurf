@@ -1,11 +1,15 @@
 pub mod agent;
+pub mod agent_confine;
+pub mod agent_context;
 pub mod agent_events;
 pub mod agent_board;
+pub mod agent_bus;
 pub mod agent_checkpoints;
 pub mod agent_guard;
 pub mod agent_history;
 pub mod agent_merge;
 pub mod agent_roles;
+pub mod agent_packages;
 pub mod agent_workspace;
 pub mod agent_tasks;
 pub mod agent_json;

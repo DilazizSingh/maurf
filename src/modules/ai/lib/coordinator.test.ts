@@ -4,7 +4,7 @@ import type { Board, BoardAction, BoardStart, NewSubtask, Subtask } from "./nati
 // A small in-memory stand-in for agent_board.rs: deps gate starts, the user's
 // actions move the plan on. Its rules are tested in Rust.
 const rust = vi.hoisted(() => {
-  const st = { b: null as Board | null, merge: "passed" as "passed" | "failed" };
+  const st = { b: null as Board | null, merge: "passed" as "passed" | "failed", verify: "passed" as "passed" | "failed" | "ask" };
   const cur = () => {
     if (!st.b) throw new Error("no plan for this chat");
     return st.b;
@@ -66,16 +66,25 @@ const rust = vi.hoisted(() => {
       }),
       boardMerge: vi.fn(async () => {
         const b = cur();
-        b.merge = { state: st.merge, workspace: "m", files: ["src/x.ts"], conflicts: [], error: null, checks: [{ command: "pnpm test", state: st.merge, output: "1 failed", ms: 5 }] };
+        b.merge = { state: st.merge, workspace: "m", files: ["src/x.ts"], conflicts: [], resolved: [], error: null, checks: [{ command: "pnpm test", state: st.merge, output: "1 failed", ms: 5 }] };
         if (st.merge === "passed") b.state = "done";
         return reply();
       }),
+      boardVerify: vi.fn(async (_s: string, _strictness: string, allowed: boolean) => {
+        const b = cur();
+        const state = st.verify === "ask" && allowed ? "passed" : st.verify;
+        b.verified = { ...(b.merge as NonNullable<Board["merge"]>), state, checks: [{ command: "pnpm test", state: state === "ask" ? "waiting" : state, output: "1 failed", ms: 5 }] };
+        return reply();
+      }),
+      workspaceDiscardPlan: vi.fn(async () => ["m"]),
       workspaceUnsupported: vi.fn(async (): Promise<string | null> => null),
       workspaceIsGit: vi.fn(async () => false),
       workspaceCreate: vi.fn(async (_root: string, id: string, _git: boolean, _session: string, overlays: string[]) => ({ id, path: `/ws/${id}`, conflicts: overlays.length > 1 ? ["src/both.ts"] : [] })),
       workspaceChanges: vi.fn(async () => [{ rel: "src/x.ts", kind: "modified", conflict: false }]),
       workspaceDiscard: vi.fn(async () => {}),
       shellBgKillSession: vi.fn(async () => {}),
+      busInbox: vi.fn(async (_chat: string, _last: boolean): Promise<string | null> => null),
+      busDigest: vi.fn(async () => "Contract: Login API"),
     },
   };
 });
@@ -102,8 +111,9 @@ const runtime = vi.hoisted(() => ({
 }));
 vi.mock("../store/chatRuntime", async () => {
   const { useTaskStore } = await import("../store/taskStore");
+  // A new message is a new task, as in taskRuntime.
   const settle = (session: string, state: string) =>
-    useTaskStore.getState().set({ id: "u", sessionId: session, state, tools: [], filesChanged: ["/p/src/y.ts"], error: state === "failed" ? "boom" : null } as never);
+    useTaskStore.getState().set({ id: `u${runtime.sent.length}`, sessionId: session, state, tools: [], filesChanged: [`/p/src/y${runtime.sent.length}.ts`], error: state === "failed" ? "boom" : null } as never);
   return {
     childRoles: new Map(),
     childRoots: new Map(),
@@ -121,8 +131,9 @@ vi.mock("../store/chatRuntime", async () => {
     }),
   };
 });
-const chats = vi.hoisted(() => ({ n: 0, active: "parent", openPanel: vi.fn(), deleteSession: vi.fn() }));
+const chats = vi.hoisted(() => ({ parent: { messages: [] as unknown[] }, n: 0, active: "parent", openPanel: vi.fn(), deleteSession: vi.fn() }));
 vi.mock("../store/chatStore", () => ({
+  getChat: () => chats.parent,
   useChatStore: {
     getState: () => ({
       live: { getWorkspaceRoot: () => "/p" },
@@ -137,7 +148,9 @@ vi.mock("../store/chatStore", () => ({
 import { useBoardStore } from "../store/boardStore";
 import { childModels, childRoles, childRoots, stopRun } from "../store/chatRuntime";
 import { useTaskStore } from "../store/taskStore";
-import { actOnPlan, runBoard, runPlan } from "./coordinator";
+import { useTeamStore } from "../store/teamStore";
+import { actOnPlan, afterReview, checkProject, followBus, runBoard, runPlan } from "./coordinator";
+import type { BusMessage, SharedItem } from "./native";
 
 const API: NewSubtask = { id: "api", title: "API", role: "backend", prompt: "build api" };
 const UI: NewSubtask = { id: "ui", title: "UI", role: "frontend", prompt: "build ui", depends_on: ["api"] };
@@ -147,12 +160,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   rust.st.b = null;
   rust.st.merge = "passed";
+  rust.st.verify = "passed";
+  chats.parent.messages = [{ id: "a", role: "assistant", parts: [{ type: "text", text: "All done." }] }];
   runtime.sent.length = 0;
   runtime.outcome = () => "done";
   chats.n = 0;
   chats.active = "parent";
   prefs.agentTeam.autoRun = false;
-  useBoardStore.setState({ bySession: {} });
+  useBoardStore.setState({ bySession: {}, reviews: {} });
   useTaskStore.setState({ bySession: {} });
 });
 
@@ -183,7 +198,26 @@ describe("a plan of several agents", () => {
       state: "done",
       subtasks: [{ id: "api", state: "done", files: ["src/x.ts"] }, { id: "ui", state: "done" }],
       verification: { result: "passed", checks: [{ command: "pnpm test", result: "passed" }] },
+      shared_context: "Contract: Login API",
     });
+  });
+
+  it("gives an agent that is done the questions and work it was sent meanwhile", async () => {
+    rust.native.workspaceUnsupported.mockResolvedValueOnce("WSL");
+    rust.native.busInbox.mockResolvedValueOnce("Question 4 from ui");
+    await start([API]);
+    expect(runtime.sent).toHaveLength(2);
+    expect(runtime.sent[1].text).toContain("Question 4 from ui");
+    expect(rust.native.boardFinish).toHaveBeenCalledTimes(1);
+    // Files of both turns count.
+    expect(rust.native.boardFinish.mock.calls[0][5]).toEqual(["src/y1.ts", "src/y2.ts"]);
+  });
+
+  it("ends an agent that is always asked for more", async () => {
+    rust.native.busInbox.mockResolvedValue("Question 1 from ui");
+    await start([API]);
+    rust.native.busInbox.mockResolvedValue(null);
+    expect(runtime.sent).toHaveLength(4);
   });
 
   it("starts by itself only with auto-run, and never as reviewed", async () => {
@@ -245,7 +279,7 @@ describe("a plan of several agents", () => {
     const out = await start([API]);
     expect(rust.native.workspaceCreate).not.toHaveBeenCalled();
     expect(childRoots.get("child-1")).toBe("/p");
-    expect(out).toMatchObject({ subtasks: [{ files: ["src/y.ts"] }], note: expect.stringContaining("project itself") });
+    expect(out).toMatchObject({ subtasks: [{ files: ["src/y1.ts"] }], note: expect.stringContaining("project itself") });
   });
 
   it("tells an agent about overlaps it starts from", async () => {
@@ -279,5 +313,82 @@ describe("a plan of several agents", () => {
   it("reports a bad plan to the model", async () => {
     rust.native.boardPlan.mockRejectedValueOnce("the dependencies form a cycle");
     expect(await runBoard("parent", "g", [API])).toEqual({ error: "the dependencies form a cycle" });
+  });
+});
+
+describe("after the user decided on every file", () => {
+  const decide = (files: Record<string, "accepted" | "rejected">) => useBoardStore.getState().setReview("m", { files });
+  const told = () => JSON.stringify(chats.parent.messages);
+
+  it("removes the copies, checks the project and tells the chat", async () => {
+    await start([API]);
+    rust.st.verify = "failed";
+    decide({ "src/x.ts": "accepted" });
+    await afterReview("m");
+    expect(rust.native.workspaceDiscardPlan).toHaveBeenCalledWith("parent");
+    expect(useBoardStore.getState().reviews.m.closed).toBe(true);
+    expect(chats.parent.messages).toHaveLength(1);
+    expect(told()).toContain("src/x.ts");
+    expect(told()).toContain("1 failed");
+  });
+
+  it("ends a plan that waited because its checks failed", async () => {
+    rust.st.merge = "failed";
+    const run = start([API]);
+    await vi.waitFor(() => expect(board()?.waiting).toBe(true));
+    decide({ "src/x.ts": "accepted" });
+    await afterReview("m");
+    expect(await run).toMatchObject({ state: "done" });
+    expect(rust.native.boardVerify).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the copies of rejected work, and has nothing to check", async () => {
+    await start([API]);
+    decide({ "src/x.ts": "rejected" });
+    await afterReview("m");
+    expect(rust.native.workspaceDiscardPlan).not.toHaveBeenCalled();
+    expect(rust.native.boardVerify).not.toHaveBeenCalled();
+  });
+
+  it("asks before it runs checks that need the user's OK", async () => {
+    await start([API]);
+    rust.st.verify = "ask";
+    decide({ "src/x.ts": "accepted" });
+    await afterReview("m");
+    expect(rust.native.boardVerify).toHaveBeenLastCalledWith("parent", "risky_only", false);
+    expect(told()).not.toContain("pnpm test");
+    await checkProject("parent", true);
+    expect(told()).toContain("pnpm test");
+  });
+});
+
+describe("news from the agents", () => {
+  const message = (m: Partial<BusMessage>) => ({ message: { id: 1, kind: "question", from: "api", to: "ui", stage: "agent", text: "Which port?", ...m } as BusMessage });
+  const item = (version: number) => ({ item: { id: "c1", version } as SharedItem });
+  const team = () => useTeamStore.getState().bySession.parent;
+
+  beforeEach(() => {
+    useTeamStore.setState({ bySession: {} });
+    useBoardStore.setState({ bySession: { parent: { session: "parent", rev: 1, subtasks: [{ id: "handoff-1", state: "proposed" }] } as unknown as Board } });
+  });
+
+  it("calls the user only for what is theirs to decide", () => {
+    followBus({ session: "parent", run: 1, changes: [message({}), message({ id: 2, kind: "handoff", to: "ui" })] });
+    expect(chats.openPanel).not.toHaveBeenCalled();
+    followBus({ session: "parent", run: 1, changes: [message({ id: 3, kind: "request", from: "orchestrator", to: "user" })] });
+    followBus({ session: "parent", run: 1, changes: [message({ id: 4, kind: "handoff", to: "handoff-1" })] });
+    expect(chats.openPanel).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the newest state when loading and events cross", () => {
+    followBus({ session: "parent", run: 5, changes: [message({ id: 2, stage: "answered" }), item(2)] });
+    useTeamStore.getState().load("parent", { run: 5, messages: [message({}).message, message({ id: 2 }).message], items: [item(1).item], claims: [] });
+    expect(Object.values(team().messages).map((m) => [m.id, m.stage])).toEqual([[1, "agent"], [2, "answered"]]);
+    expect(team().items.c1.version).toBe(2);
+    // An older plan of this chat does not come back, a newer one starts empty.
+    followBus({ session: "parent", run: 4, changes: [message({ id: 9 })] });
+    expect(team().run).toBe(5);
+    followBus({ session: "parent", run: 6, changes: [message({})] });
+    expect([Object.keys(team().messages), team().items]).toEqual([["1"], {}]);
   });
 });

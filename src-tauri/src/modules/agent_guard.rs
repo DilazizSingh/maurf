@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::modules::agent_confine::{self, Copy};
 use crate::modules::workspace::{resolve_path, WorkspaceEnv};
 
 /// A full-file overwrite asks once the task has already changed this many files.
@@ -108,6 +109,9 @@ pub struct ActionInput {
     /// Keys approved for the rest of the task ("Approve for this task").
     #[serde(default)]
     pub granted: Vec<String>,
+    /// The isolated copy a command must stay in.
+    #[serde(skip)]
+    pub copy: Option<Copy>,
 }
 
 #[derive(Serialize, Debug)]
@@ -118,6 +122,8 @@ pub struct Assessment {
     pub paths: Vec<String>,
     /// What "Approve for this task" grants.
     pub grant_keys: Vec<String>,
+    /// It leaves the agent's isolated copy: it will not run, so nobody is asked.
+    pub refused: Option<String>,
 }
 
 const MUTATING_TOOLS: &[&str] = &[
@@ -135,7 +141,7 @@ pub fn assess(input: &ActionInput, exists: impl Fn(&str) -> bool) -> Assessment 
         Some(cmd) => classify_command(cmd, input, &mut found),
         None => classify_file_tool(input, &exists, &mut found),
     }
-    let Found { risks, paths } = found;
+    let Found { risks, paths, .. } = found;
     let grant_keys: Vec<String> = if risks.is_empty() {
         vec![format!("tool:{}", input.tool)]
     } else {
@@ -159,13 +165,24 @@ pub fn assess(input: &ActionInput, exists: impl Fn(&str) -> bool) -> Assessment 
         risks,
         paths,
         grant_keys,
+        refused: None,
     }
+}
+
+/// How `command`, started in `cwd`, would leave the agent's copy.
+pub fn leaves_copy(command: &str, copy: &Copy, cwd: &str) -> Option<String> {
+    let input = ActionInput { root: Some(copy.dir()), cwd: Some(cwd.into()), copy: Some(copy.clone()), ..Default::default() };
+    let mut found = Found::default();
+    classify_command(&expand(command), &input, &mut found);
+    found.leaves
 }
 
 #[derive(Default)]
 struct Found {
     risks: Vec<Risk>,
     paths: Vec<String>,
+    /// How it leaves `ActionInput::copy`.
+    leaves: Option<String>,
 }
 
 impl Found {
@@ -257,14 +274,20 @@ fn classify_command(cmd: &str, input: &ActionInput, out: &mut Found) {
                 Some(dir) if !seg.contains(['$', '%']) => absolute(dir, &here),
                 _ => UNKNOWN_DIR.to_string(),
             });
+            if let (Some(copy), Some(dir)) = (&here.copy, &here.cwd) {
+                if dir == UNKNOWN_DIR || !copy.holds(Path::new(dir), false) {
+                    out.leaves.get_or_insert_with(|| format!("it changes to {}", if dir == UNKNOWN_DIR { "a folder that can't be checked" } else { dir }));
+                }
+            }
             continue;
         }
+        stays(seg, &here, out);
         for cap in REDIRECT.captures_iter(seg) {
             let target = unquote(&cap[1]);
             let t = target.to_ascii_lowercase();
             if t.is_empty()
                 || t.starts_with('&')
-                || matches!(t.as_str(), "/dev/null" | "nul" | "null" | "/dev/stderr" | "/dev/stdout")
+                || DEVICES.contains(&t.as_str())
             {
                 continue;
             }
@@ -272,6 +295,74 @@ fn classify_command(cmd: &str, input: &ActionInput, out: &mut Found) {
         }
         classify_words(&words, &here, out, 0);
         agent_script(&words, &here, out);
+    }
+}
+
+static VARIABLE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\$\{?env:(\w+)\}?|%(\w+)%|\$\{?(\w+)\}?").expect("variable pattern")
+});
+
+/// `command` with the environment's variables filled in. The shell's own stay.
+fn expand(command: &str) -> String {
+    let fill = |c: &regex::Captures| {
+        let named = c.get(1).or(c.get(2)).map(|m| m.as_str());
+        let plain = c.get(3).map(|m| m.as_str());
+        let value = match (named, plain) {
+            (_, Some(home)) if home.eq_ignore_ascii_case("home") => dirs::home_dir().map(crate::modules::fs::to_canon),
+            (Some(name), _) => std::env::var(name).ok(),
+            // In PowerShell `$path` is a variable of the script.
+            (_, Some(name)) if cfg!(unix) => std::env::var(name).ok(),
+            _ => None,
+        };
+        value.filter(|v| !v.contains(SEPARATORS)).unwrap_or_else(|| c[0].to_string())
+    };
+    VARIABLE.replace_all(command, fill).into_owned()
+}
+
+/// Arguments that name something outside the copy. What doesn't exist there is
+/// no path (`grep /api src`); where commands write is checked by name.
+fn stays(seg: &str, input: &ActionInput, out: &mut Found) {
+    let Some(copy) = &input.copy else { return };
+    for (i, word) in seg.split_whitespace().map(unquote).enumerate() {
+        let value = word.split_once('=').map(|(_, v)| v);
+        // `-C../x`
+        let glued = word.strip_prefix('-').and_then(|w| w.char_indices().nth(1).map(|(at, _)| &w[at..]));
+        for text in [Some(word.as_str()), value, glued].into_iter().flatten() {
+            let text = unquote(text);
+            // Programs are installed elsewhere; one named by `..` is not.
+            if text.is_empty() || is_switch(&text) || (i == 0 && !text.contains("..")) {
+                continue;
+            }
+            let raw = if is_absolute(&text) || text.starts_with('~') {
+                absolute(&text, input)
+            } else {
+                // Not folded: `link/..` is above where the link leads.
+                format!("{}/{text}", input.cwd.as_deref().unwrap_or_default())
+            };
+            let path = Path::new(&raw);
+            let there = || path.symlink_metadata().is_ok() || path.parent().is_some_and(|dir| dir.parent().is_some() && dir.is_dir());
+            if !DEVICES.contains(&text.to_ascii_lowercase().as_str()) && !copy.holds(path, false) && there() {
+                out.leaves.get_or_insert_with(|| format!("{text} is not in your copy"));
+            }
+        }
+    }
+}
+
+const DEVICES: &[&str] = &["/dev/null", "nul", "null", "/dev/stderr", "/dev/stdout", "/dev/stdin"];
+
+/// Git commands that leave the repository's other branches, tags, stashes and
+/// settings alone. A worktree shares all of those with the user.
+fn git_stays(sub: &str, tail: &[String]) -> bool {
+    let only = |allowed: &[&str]| tail.iter().all(|w| allowed.contains(&w.as_str()));
+    match sub {
+        "status" | "diff" | "log" | "show" | "blame" | "grep" | "ls-files" | "ls-tree" | "cat-file" | "rev-parse" | "rev-list"
+        | "merge-base" | "describe" | "shortlog" | "check-ignore" | "add" | "rm" | "mv" | "restore" | "commit" | "apply"
+        | "clean" | "reset" | "help" | "version" => true,
+        "checkout" => tail.iter().any(|w| w == "--"),
+        "branch" => only(&["--show-current", "--list", "-l", "-a", "--all", "-v", "-vv", "-r"]),
+        "tag" => only(&["--list", "-l"]),
+        "config" => tail.first().is_some_and(|w| matches!(w.as_str(), "--get" | "--list" | "-l" | "get" | "list")),
+        _ => false,
     }
 }
 
@@ -510,6 +601,9 @@ fn git(lower: &[String], input: &ActionInput, out: &mut Found) {
     }
     let Some(sub) = lower.get(i).cloned() else { return };
     let tail = &lower[(i + 1).min(lower.len())..];
+    if input.copy.is_some() && !git_stays(&sub, tail) {
+        out.leaves.get_or_insert_with(|| format!("git {sub} can change the user's branches or repository; only commits in your copy are yours to make"));
+    }
     let has = |f: &str| tail.iter().any(|w| w == f);
     let reason = match sub.as_str() {
         "push" if has("-f") || has("--force") || tail.iter().any(|w| w.starts_with("--force-with-lease") || w.starts_with('+') || w.starts_with(':')) || has("--delete") || has("-d") || has("--mirror") => {
@@ -592,6 +686,9 @@ fn write_target(raw: &str, input: &ActionInput, out: &mut Found, verb: &str) {
         return;
     }
     let abs = absolute(raw, input);
+    if input.copy.as_ref().is_some_and(|copy| !copy.holds(Path::new(&abs), true)) {
+        out.leaves.get_or_insert_with(|| format!("it {verb} {abs}"));
+    }
     if !inside(&abs, root) {
         out.add(RiskKind::OutsideProject, format!("{verb} {abs}, outside the project folder"));
         out.path(abs);
@@ -676,7 +773,11 @@ pub async fn agent_assess_action(
 ) -> Result<Assessment, String> {
     crate::modules::fs::blocking(move || {
         let ws = WorkspaceEnv::from_option(workspace);
-        Ok(assess(&input, |p| Path::new(&resolve_path(p, &ws)).exists()))
+        let mut found = assess(&input, |p| Path::new(&resolve_path(p, &ws)).exists());
+        let copy = input.root.as_deref().and_then(agent_confine::around);
+        found.refused = copy.zip(input.command).and_then(|(copy, command)| copy.refuse_command(&command, &input.cwd.unwrap_or(copy.dir())));
+        found.ask &= found.refused.is_none();
+        Ok(found)
     })
     .await
 }

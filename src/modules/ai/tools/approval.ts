@@ -78,23 +78,26 @@ export function approvalHook(
 /**
  * Before a shell command that deletes or moves files, copies its targets into
  * the task's checkpoint. The project root itself is skipped (`git clean`):
- * copying the whole project is not a checkpoint.
+ * copying the whole project is not a checkpoint. Returns why the command may
+ * not run at all, if so.
  */
 export async function checkpointShellTargets(
   ctx: ToolContext,
   tool: string,
   command: string,
   cwd: string | null,
-): Promise<void> {
+): Promise<string | null> {
   const sessionId = ctx.getSessionId();
-  if (!getTask(sessionId)) return;
+  if (!getTask(sessionId)) return null;
   const root = ctx.getWorkspaceRoot();
   const a = await assessToolCall(tool, { command }, { cwd, root, sessionId });
+  if (a?.refused) return a.refused;
   if (!a?.risks.some((r) => r.kind === "delete_files" || r.kind === "move_files"))
-    return;
+    return null;
   const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   const paths = a.paths.filter((p) => !root || norm(p) !== norm(root));
   await checkpointBeforeWrite(sessionId, paths);
+  return null;
 }
 
 /** What the guard said when it asked, for the approval card. */

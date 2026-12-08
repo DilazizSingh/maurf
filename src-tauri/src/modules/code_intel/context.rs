@@ -86,8 +86,8 @@ pub struct Ask {
     preview: bool,
     /// Also read the project memory kept inside the project.
     share_memory: bool,
-    /// Only project memory: an agent working in its own copy of the project.
-    memory_only: bool,
+    /// The agent's own copy of the project: the code is sent as it is there.
+    copy: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -728,6 +728,13 @@ fn read(registry: &WorkspaceRegistry, buffers: &Buffers, path: &Path) -> Option<
     }
 }
 
+fn in_copy(path: &Path, root: &Path, copy: Option<&Path>) -> PathBuf {
+    match (copy, path.strip_prefix(root)) {
+        (Some(copy), Ok(rel)) => copy.join(rel),
+        _ => path.to_path_buf(),
+    }
+}
+
 /// The code to send with a prompt, and why.
 #[tauri::command]
 pub async fn ai_context_build(app: tauri::AppHandle, root: String, ask: Ask, workspace: Option<WorkspaceEnv>) -> Result<Built, String> {
@@ -736,17 +743,18 @@ pub async fn ai_context_build(app: tauri::AppHandle, root: String, ask: Ask, wor
         let root_path = authorize_root(&app, &root, &workspace)?;
         let registry = app.state::<WorkspaceRegistry>();
         let state = state(&app);
-        let index = if ask.memory_only { None } else { state.peek(&app, &root_path) };
+        let index = state.peek(&app, &root_path);
         let memory = memory::load(&app, &root_path, ask.share_memory);
         let buffers = state.buffers().clone();
+        let copy = ask.copy.as_deref().map(|c| resolve_path(c, &workspace));
         let files = Files {
             root: &root_path,
             locate: &|path| ai::authorized(&registry, &resolve_path(path, &workspace)).ok(),
-            read: &|path| read(&registry, &buffers, path),
+            read: &|path| read(&registry, &buffers, &in_copy(path, &root_path, copy.as_deref())),
             show: &|path| display_path(path, &root_path, &root, &workspace),
         };
         let mut built = select(index.as_deref(), &files, &memory, &ask);
-        built.building = index.is_none() && !ask.memory_only;
+        built.building = index.is_none();
         log_ranking(&built);
         Ok(built)
     })
@@ -1004,6 +1012,14 @@ mod tests {
         let item = b.items.iter().find(|i| i.id == "src/cart.ts#applyDiscount").unwrap();
         assert_eq!((item.start, item.end), (10, 13));
         assert!(b.text.unwrap().contains("/ 1000"));
+    }
+
+    #[test]
+    fn an_agent_gets_the_code_of_its_own_copy() {
+        let (root, copy) = (Path::new("/p"), Path::new("/w/1"));
+        assert_eq!(in_copy(Path::new("/p/src/a.ts"), root, Some(copy)), Path::new("/w/1/src/a.ts"));
+        assert_eq!(in_copy(Path::new("/p/src/a.ts"), root, None), Path::new("/p/src/a.ts"));
+        assert_eq!(in_copy(Path::new("/q/a.ts"), root, Some(copy)), Path::new("/q/a.ts"));
     }
 
     #[test]

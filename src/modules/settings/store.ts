@@ -55,6 +55,10 @@ export type AgentTeamPrefs = {
   maxTokens: number;
   /** Dollars a plan may cost; 0 for no limit. */
   maxCost: number;
+  /** Disk space for the working copies of all agents. */
+  maxDiskGb: number;
+  /** Agents share one read-only copy of the project's node_modules. */
+  sharePackages: boolean;
 };
 
 /** How Auto picks models (ai_models/routing.rs). */
@@ -459,6 +463,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
     maxAgentSteps: 40,
     maxTokens: 10_000_000,
     maxCost: 5,
+    maxDiskGb: 10,
+    sharePackages: false,
   },
   memoryAutoSave: false,
   memoryInProject: false,

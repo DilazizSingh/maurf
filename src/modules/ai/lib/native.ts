@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { currentWorkspaceEnv, type WorkspaceEnv } from "@/modules/workspace";
 import type { ModelStamp } from "./modelOptions";
+import type { ModelTarget } from "./modelTarget";
 
 export type ReadResult =
   | { kind: "text"; content: string; size: number }
@@ -85,6 +86,8 @@ export type ActionAssessment = {
   risks: ActionRisk[];
   paths: string[];
   grant_keys: string[];
+  /** It leaves the agent's isolated copy: it will not run, so nobody is asked. */
+  refused?: string | null;
 };
 
 export type CheckpointSummary = {
@@ -211,6 +214,8 @@ export type NewSubtask = {
 };
 
 export type SubtaskState =
+  /** An agent handed it over; the user has not agreed yet. */
+  | "proposed"
   | "pending"
   | "running"
   | "done"
@@ -236,6 +241,8 @@ export type Subtask = {
   likely_files: string[];
   model: string | null;
   attempts: number;
+  /** The subtask whose agent handed this work over. */
+  from: string | null;
 };
 
 export type BoardLimits = {
@@ -245,12 +252,14 @@ export type BoardLimits = {
   max_subtask_steps: number;
   max_tokens: number;
   max_cost: number;
+  max_disk_gb: number;
 };
 
 /** The merged result of a plan and its checks (agent_merge.rs). */
 export type BoardMerge = {
   state:
     | "merging"
+    | "resolving"
     | "checking"
     | "ask"
     | "passed"
@@ -262,6 +271,8 @@ export type BoardMerge = {
   workspace: string | null;
   files: string[];
   conflicts: string[];
+  /** Conflicts the integrator proposed a resolution for. */
+  resolved: string[];
   checks: {
     command: string;
     state: "waiting" | "running" | "passed" | "failed" | "cancelled";
@@ -294,14 +305,86 @@ export type Board = {
   hold: string | null;
   /** Nothing goes on without the user. */
   waiting: boolean;
+  /** Bytes all agent copies took when last measured. */
+  disk: number;
+  /** Its checks, run in the project after the user accepted changes. */
+  verified: BoardMerge | null;
 };
 
 /** What the user does with a plan; agents have no way to. */
 export type BoardAction =
   | { kind: "run"; shared: string | null; reviewed: boolean }
-  | { kind: "retry" | "skip"; id: string }
+  | { kind: "retry" | "skip" | "accept"; id: string }
   | { kind: "assign"; id: string; role: string; model: string | null }
   | { kind: "raise" | "recheck" | "finish" | "replan" | "cancel" };
+
+/** A message between a plan's agents, the orchestrator and the user (agent_bus.rs). */
+export type BusMessage = {
+  id: number;
+  kind: "request" | "response" | "handoff" | "question" | "finding" | "status" | "blocker";
+  /** A subtask's id, `orchestrator` or `user`. */
+  from: string;
+  /** Null for everyone. */
+  to: string | null;
+  task: string | null;
+  at: number;
+  text: string;
+  files: string[];
+  reply_to: number | null;
+  /** The shared item it is about. */
+  item: string | null;
+  /** Who has a question now, or how it ended. */
+  stage: "agent" | "orchestrator" | "user" | "answered" | "dropped" | null;
+};
+
+export type SharedKind = "decision" | "finding" | "file" | "constraint" | "contract";
+
+/** Something a plan's agents know together (agent_context.rs). */
+export type SharedItem = {
+  id: string;
+  kind: SharedKind;
+  title: string;
+  text: string;
+  files: string[];
+  author: string;
+  version: number;
+  at: number;
+  pinned: boolean;
+  history: { version: number; text: string; author: string; at: number }[];
+  /** Writes that would have replaced someone else's. */
+  proposals: { text: string; author: string; at: number }[];
+  /** The newest version each subtask was given. */
+  used: Record<string, number>;
+  removed: boolean;
+};
+
+export type FileClaim = { file: string; task: string; at: number };
+
+export type SharedWrite = {
+  id?: string;
+  kind: SharedKind;
+  title: string;
+  text: string;
+  files?: string[];
+  /** The version it builds on. */
+  version?: number;
+};
+
+/** What the user does with the shared context; agents have `busShare`. */
+export type SharedEdit =
+  | ({ op: "save" } & SharedWrite)
+  | { op: "pin"; id: string; on: boolean }
+  | { op: "remove"; id: string }
+  | { op: "resolve"; id: string; take: number | null };
+
+/** An `agent-bus` event. `run` is the plan's `created_ms`. */
+export type BusChanges = {
+  session: string;
+  run: number;
+  changes: ({ message: BusMessage } | { item: SharedItem } | { claim: FileClaim })[];
+};
+
+export type BusSnapshot = { run: number; messages: BusMessage[]; items: SharedItem[]; claims: FileClaim[] };
 
 export type BoardStart = {
   id: string;
@@ -338,9 +421,24 @@ export type WorkspaceFileReview = WorkspaceChange & {
   original: string;
   proposed: string;
   conflicts: number;
+  /** The integrator resolved agents' overlapping changes; the user must look at it. */
+  resolved: boolean;
   /** Hex hash of the project file as shown; apply refuses if it changed. */
   expect: string | null;
+  diff: string;
+  added: number;
+  removed: number;
 };
+
+/** A size on disk: "0.3 GB", "12 MB". */
+export const gigabytes = (bytes: number) =>
+  bytes >= 1e8 ? `${(bytes / 2 ** 30).toFixed(1)} GB` : `${Math.ceil(bytes / 2 ** 20)} MB`;
+
+/** A file of one agent's own work, against what it started from. */
+export type WorkspaceFileDiff = Pick<WorkspaceFileReview, "rel" | "kind" | "binary" | "diff" | "added" | "removed">;
+
+/** An agent copy nothing uses any more. */
+export type Leftover = { id: string; root: string | null; created_ms: number; bytes: number; why: "crash" | "unused" };
 
 /** A file someone changed after the task last saved. */
 export type FileDrift = { path: string; change: "modified" | "deleted" | "created" };
@@ -638,10 +736,35 @@ export const native = {
   /** Merges the finished agents' work and runs the plan's checks. */
   boardMerge: (session: string, strictness: ActionInput["strictness"]) =>
     invoke<Board>("agent_board_merge", { session, strictness, workspace: currentWorkspaceEnv() }),
+  /** Has `target` propose how overlapping changes go together, then checks. */
+  boardResolve: (session: string, target: ModelTarget, strictness: ActionInput["strictness"]) =>
+    invoke<Board>("agent_board_resolve", { session, target, strictness, workspace: currentWorkspaceEnv() }),
+  /** Runs a plan's checks in the project; answers when they are through. */
+  boardVerify: (session: string, strictness: ActionInput["strictness"], allowed: boolean) =>
+    invoke<Board>("agent_board_verify", { session, strictness, allowed, workspace: currentWorkspaceEnv() }),
+  boardVerifyStop: (session: string) => invoke<Board>("agent_board_verify_stop", { session }),
   /** Stops what an earlier run of the app's chats left; returns every subtask
    *  chat with its agent. */
   boardRestore: () => invoke<[chat: string, agent: string][]>("agent_board_restore"),
   boardGet: (session: string) => invoke<Board | null>("agent_board_get", { session }),
+  /** Messages and shared context of a plan's agents (agent_bus.rs). `chat` is a
+   *  running subtask's chat: Rust signs what it sends with that subtask. */
+  busAsk: (chat: string, to: string, question: string, target: ModelTarget | null) =>
+    invoke<string>("agent_bus_ask", { chat, to, question, target }),
+  busAnswer: (chat: string, id: number, answer: string) => invoke<void>("agent_bus_answer", { chat, id, answer }),
+  busHandoff: (chat: string, to: string, title: string, work: string, files: string[], agents: AgentRole[]) =>
+    invoke<string>("agent_bus_handoff", { chat, to, title, work, files, agents }),
+  busShare: (chat: string, item: SharedWrite) => invoke<string>("agent_bus_share", { chat, item }),
+  busRead: (chat: string, query: string) => invoke<string>("agent_bus_read", { chat, query }),
+  busClaim: (chat: string, root: string, paths: string[]) => invoke<void>("agent_bus_claim", { chat, root, paths }),
+  /** What the agent has not seen; with `last`, what it must not leave behind. */
+  busInbox: (chat: string, last: boolean) => invoke<string | null>("agent_bus_inbox", { chat, last }),
+  busGet: (session: string) => invoke<BusSnapshot>("agent_bus_get", { session }),
+  /** The user's answer; null leaves the question to the agent. */
+  busReply: (session: string, id: number, text: string | null) => invoke<void>("agent_bus_reply", { session, id, text }),
+  busEdit: (session: string, edit: SharedEdit) => invoke<void>("agent_bus_edit", { session, edit }),
+  busDigest: (session: string) => invoke<string | null>("agent_bus_digest", { session }),
+  busDelete: (session: string) => invoke<void>("agent_bus_delete", { session }),
   /** Isolated working copies for delegated agents (agent_workspace.rs). */
   workspaceIsGit: (root: string) => invoke<boolean>("agent_workspace_is_git", { root }),
   /** Why `root` can't have isolated copies, if so. */
@@ -653,8 +776,10 @@ export const native = {
     git: boolean,
     session: string | null,
     overlays: string[],
+    sharePackages: boolean,
   ) =>
     invoke<AgentWorkspace>("agent_workspace_create", {
+      sharePackages,
       root,
       id,
       git,
@@ -671,6 +796,17 @@ export const native = {
   workspaceDiscard: (id: string, keepBranch: boolean) =>
     invoke<void>("agent_workspace_discard", { id, keepBranch }),
   workspaceList: () => invoke<AgentWorkspace[]>("agent_workspace_list"),
+  workspaceDiffs: (id: string) => invoke<WorkspaceFileDiff[]>("agent_workspace_diffs", { id }),
+  /** Removes every copy and branch of an ended plan; returns the copies' ids. */
+  workspaceDiscardPlan: (session: string) => invoke<string[]>("agent_workspace_discard_plan", { session }),
+  workspaceLeftovers: () => invoke<Leftover[]>("agent_workspace_leftovers"),
+  workspaceSettleLeftovers: (ids: string[], keep: boolean) =>
+    invoke<void>("agent_workspace_settle_leftovers", { ids, keep }),
+  /** Bytes all agent copies take. */
+  workspaceUsage: () => invoke<number>("agent_workspace_usage"),
+  /** Why an isolated agent's tool call may not use these paths; null lets it. */
+  confine: (chat: string, tool: string, paths: string[]) =>
+    invoke<string | null>("agent_confine", { chat, tool, paths }),
   projectDetectCommands: (root: string) =>
     invoke<ProjectCommands>("project_detect_commands", {
       root,

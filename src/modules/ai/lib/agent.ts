@@ -72,6 +72,12 @@ const TOOL_LABELS: Record<string, (input: Record<string, unknown>) => string> =
     todo_write: (i) =>
       `Updating plan (${Array.isArray(i.todos) ? i.todos.length : 0} items)`,
     run_subagent: (i) => `Spawning ${String(i.type ?? "subagent")} subagent`,
+    ask_agent: (i) => `Waiting for an answer from ${ellipsize(String(i.to ?? "an agent"), 40)}`,
+    answer_agent: () => `Answering another agent`,
+    handoff: (i) => `Handing work over to ${ellipsize(String(i.to ?? "an agent"), 40)}`,
+    post_finding: (i) => `Sharing ${ellipsize(String(i.title ?? "a finding"), 40)}`,
+    share_context: (i) => `Sharing ${ellipsize(String(i.title ?? "with the team"), 40)}`,
+    read_context: () => `Reading the shared context`,
     delegate_tasks: (i) =>
       `Coordinating ${Array.isArray(i.subtasks) ? i.subtasks.length : 0} specialist subtasks`,
   };

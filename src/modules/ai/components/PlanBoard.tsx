@@ -5,18 +5,22 @@ import { toast } from "sonner";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { openSession, sessionTitle } from "../lib/backgroundTasks";
-import { actOnPlan } from "../lib/coordinator";
-import { type Board, type BoardAction, native, type Subtask } from "../lib/native";
+import { actOnPlan, checkProject, resolveConflicts } from "../lib/coordinator";
+import { type Board, type BoardAction, type BoardMerge, gigabytes, native, type Subtask } from "../lib/native";
 import { costLabel } from "../lib/usage";
-import { cleanUpWorkspace, mergeWorkspace, openWorkspaceReview } from "../lib/workspaceReview";
+import { cleanUpPlan, cleanUpWorkspace, mergeWorkspace, openWorkspaceReview } from "../lib/workspaceReview";
 import { boardOfChild, useBoardStore } from "../store/boardStore";
 import { stopRun } from "../store/chatRuntime";
 import { useChatStore } from "../store/chatStore";
 import { useTaskStore } from "../store/taskStore";
 import { providerWaitLabel, RoleBadge } from "./AgentTaskHeader";
+import { Chip } from "./HistoryView";
 import { AgentSelect, LinkButton, ModelSelect, PlanDraft } from "./PlanDraft";
+import { isWorking, PlanChanges } from "./PlanChanges";
+import { openConflicts, SharedContext, TeamFeed, TeamQuestion, useTeam } from "./PlanTeam";
 
 const STATE: Record<Subtask["state"], { label: string; dot: string }> = {
+  proposed: { label: "Needs your OK", dot: "bg-amber-500" },
   pending: { label: "Waiting", dot: "bg-muted-foreground/50" },
   running: { label: "Running", dot: "" },
   done: { label: "Done", dot: "bg-brand-strong" },
@@ -34,8 +38,10 @@ const BOARD_STATE: Partial<Record<Board["state"], string>> = {
 };
 
 /** The user's decisions; a refusal (limits, attempts) is Rust's to explain. */
-const act = (session: string, action: BoardAction) =>
-  actOnPlan(session, action).catch((e) => toast.error("Not possible", { description: String(e) }));
+const orSay = (work: Promise<unknown>) => work.catch((e) => toast.error("Not possible", { description: String(e) }));
+const act = (session: string, action: BoardAction) => orSay(actOnPlan(session, action));
+
+type Tab = "tasks" | "changes" | "messages" | "shared";
 
 /**
  * The coordinator's plan board, docked under the chat: the plan to review,
@@ -50,6 +56,12 @@ export function PlanBoard({ sessionId }: { sessionId: string }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: recomputed when any board changes
   const parent = useMemo(() => boardOfChild(sessionId), [boards, sessionId]);
   const [open, setOpen] = useState(true);
+  // Each plan, and each new version of it, starts with its tasks.
+  const plan = `${sessionId} ${board?.created_ms} ${board?.replans}`;
+  const [picked, setPicked] = useState<{ plan: string; tab: Tab }>({ plan, tab: "tasks" });
+  const tab = picked.plan === plan ? picked.tab : "tasks";
+  const setTab = (tab: Tab) => setPicked({ plan, tab });
+  const team = useTeam(board);
   useChatStore((s) => s.sessions); // titles
 
   // A plan from an earlier app session comes back from Rust.
@@ -77,12 +89,15 @@ export function PlanBoard({ sessionId }: { sessionId: string }) {
 
   const finished = board.subtasks.filter((s) => s.state === "done").length;
   const live = board.state === "running" || board.state === "merging";
+  const messages = Object.keys(team?.messages ?? {}).length;
+  const items = Object.values(team?.items ?? {}).filter((i) => !i.removed).length;
+  const conflicts = openConflicts(team);
   return (
     <section
       aria-label="Plan board"
       className={cn(
         "flex min-h-0 flex-col overflow-hidden border-t border-border bg-muted/20",
-        board.state === "draft" ? "max-h-[65%]" : "max-h-[45%]",
+        board.state === "draft" || tab === "changes" ? "max-h-[65%]" : "max-h-[45%]",
       )}
     >
       <div className="flex shrink-0 items-center pr-2">
@@ -97,7 +112,7 @@ export function PlanBoard({ sessionId }: { sessionId: string }) {
           <span className="min-w-0 flex-1 truncate text-muted-foreground">{board.goal}</span>
           <span
             className="max-w-[70%] shrink-0 truncate tabular-nums text-muted-foreground"
-            title={`${board.steps} of ${board.limits.max_total_steps} steps, ${board.tokens.toLocaleString()} of ${board.limits.max_tokens.toLocaleString()} tokens, ${board.agents} of ${board.limits.max_agents} agents started`}
+            title={`${board.steps} of ${board.limits.max_total_steps} steps, ${board.tokens.toLocaleString()} of ${board.limits.max_tokens.toLocaleString()} tokens, ${board.agents} of ${board.limits.max_agents} agents started, ${gigabytes(board.disk)} of ${board.limits.max_disk_gb} GB for agent copies`}
           >
             {BOARD_STATE[board.state] ?? `${finished}/${board.subtasks.length} done`}
             {board.steps ? ` · ${board.steps} steps · ${costLabel(board.cost, board.unpriced)}` : ""}
@@ -122,7 +137,43 @@ export function PlanBoard({ sessionId }: { sessionId: string }) {
       </div>
       {question ? <GitQuestion answer={question.answer} /> : null}
       {board.waiting ? <Decision board={board} /> : null}
-      {!open ? null : board.state === "draft" ? (
+      {team ? <TeamQuestion board={board} team={team} /> : null}
+      {open ? (
+        <div className="flex shrink-0 flex-wrap gap-1 px-2 pb-1 *:shrink-0 *:whitespace-nowrap">
+          <Chip on={tab === "tasks"} onClick={() => setTab("tasks")}>
+            Tasks
+          </Chip>
+          <Chip on={tab === "changes"} onClick={() => setTab("changes")}>
+            Changes{board.merge?.files.length ? ` ${board.merge.files.length}` : ""}
+          </Chip>
+          <Chip on={tab === "messages"} onClick={() => setTab("messages")}>
+            Messages{messages ? ` ${messages}` : ""}
+          </Chip>
+          <Chip on={tab === "shared"} onClick={() => setTab("shared")}>
+            Shared{items ? ` ${items}` : ""}
+            {conflicts ? (
+              <span className="text-amber-700 dark:text-amber-400">
+                {" "}
+                · {conflicts} conflict{conflicts === 1 ? "" : "s"}
+              </span>
+            ) : null}
+          </Chip>
+        </div>
+      ) : null}
+      {!open ? null : tab !== "tasks" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          {tab === "changes" ? (
+            <>
+              <Verified board={board} />
+              <PlanChanges key={board.created_ms} board={board} />
+            </>
+          ) : tab === "messages" ? (
+            <TeamFeed board={board} team={team} />
+          ) : (
+            <SharedContext board={board} team={team} />
+          )}
+        </div>
+      ) : board.state === "draft" ? (
         <PlanDraft key={`${board.created_ms}-${board.replans}`} board={board} />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
@@ -131,12 +182,18 @@ export function PlanBoard({ sessionId }: { sessionId: string }) {
               Agents work in the project itself, one at a time on the same files: {board.shared}.
             </p>
           ) : null}
-          <Result board={board} />
+          <Verified board={board} />
+          <Result board={board} review={() => setTab("changes")} />
           <ol>
             {board.subtasks.map((s) => (
               <SubtaskRow key={s.id} s={s} board={board} />
             ))}
           </ol>
+          {board.disk && (board.state === "running" || board.state === "merging") ? (
+            <p className="px-1.5 text-[10.5px] tabular-nums text-muted-foreground">
+              Agent copies take up {gigabytes(board.disk)} of {board.limits.max_disk_gb} GB.
+            </p>
+          ) : null}
         </div>
       )}
     </section>
@@ -152,11 +209,13 @@ function Decision({ board }: { board: Board }) {
       ? merge?.state === "ask"
         ? "The agents are done. These checks need your OK before they run."
         : merge?.state === "conflicts"
-          ? "Agents changed the same lines, so the merged result has conflicts."
+          ? "Agents changed the same lines. A model can propose how they go together; you review it either way."
           : merge?.state === "error"
             ? "The agents' work could not be merged."
             : "The merged result did not pass its checks."
-      : "Some subtasks did not finish. Retry, reassign or skip them, or choose here.");
+      : board.subtasks.some((s) => s.state === "failed" || s.state === "blocked")
+        ? "Some subtasks did not finish. Retry, reassign or skip them, or choose here."
+        : "An agent handed work over. Let it run or skip it below.");
   return (
     <div role="alert" className="mx-2 mb-2 rounded-md border border-amber-500/40 bg-amber-500/8 px-2.5 py-2 text-[11.5px]">
       <p className="font-medium text-foreground">{why}</p>
@@ -171,10 +230,13 @@ function Decision({ board }: { board: Board }) {
               {state === "merging" ? "Finish as it is" : "Go on without them"}
             </LinkButton>
             {merge?.state === "ask" ? null : (
-              <LinkButton strong={merge?.state === "conflicts"} onClick={() => void act(session, { kind: "replan" })}>
-                Ask for a new plan
-              </LinkButton>
+              <LinkButton onClick={() => void act(session, { kind: "replan" })}>Ask for a new plan</LinkButton>
             )}
+            {state === "merging" && merge?.state === "conflicts" ? (
+              <LinkButton strong onClick={() => void orSay(resolveConflicts(session))}>
+                Propose a resolution
+              </LinkButton>
+            ) : null}
             {state === "merging" ? (
               <LinkButton
                 strong={merge?.state !== "conflicts"}
@@ -192,6 +254,7 @@ function Decision({ board }: { board: Board }) {
 
 const RESULT: Record<NonNullable<Board["merge"]>["state"], string> = {
   merging: "Merging the agents' work…",
+  resolving: "Working out a resolution for the conflicts…",
   checking: "Checking the merged result…",
   ask: "Checks wait for your OK",
   passed: "Merged and verified",
@@ -202,25 +265,90 @@ const RESULT: Record<NonNullable<Board["merge"]>["state"], string> = {
   cancelled: "Stopped",
 };
 
+function Checks({ checks }: { checks: BoardMerge["checks"] }) {
+  const [shown, setShown] = useState<string | null>(null);
+  return (
+    <ul>
+      {checks.map((c) => (
+        <li key={c.command} className="flex flex-col gap-1">
+          <div className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+            <code className="min-w-0 flex-1 truncate font-mono" title={c.command}>
+              {c.command}
+            </code>
+            {c.output ? (
+              <LinkButton expanded={shown === c.command} onClick={() => setShown(shown === c.command ? null : c.command)}>
+                Output
+              </LinkButton>
+            ) : null}
+            <span className={cn("shrink-0", c.state === "failed" && "text-destructive")}>
+              {c.state}
+              {c.ms ? ` · ${(c.ms / 1000).toFixed(1)}s` : ""}
+            </span>
+          </div>
+          {shown === c.command ? (
+            <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded border border-border/60 bg-card/60 px-2 py-1.5 font-mono text-[10.5px] text-foreground/90">
+              {c.output}
+            </pre>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const VERIFIED: Partial<Record<BoardMerge["state"], string>> = {
+  ask: "Run these checks in your project?",
+  checking: "Checking your project…",
+  passed: "Your project passes its checks",
+  failed: "Your project's checks fail",
+  error: "The checks could not run in your project",
+  cancelled: "Project checks stopped",
+};
+
+/** The checks in the project, after the user accepted changes. */
+function Verified({ board }: { board: Board }) {
+  const v = board.verified;
+  if (!v || !VERIFIED[v.state]) return null;
+  const stop = () =>
+    void orSay(native.boardVerifyStop(board.session).then((b) => useBoardStore.getState().set(b)));
+  return (
+    <div className="mb-1 flex flex-col gap-1 rounded-md border border-border/60 bg-card/50 px-2 py-1.5 text-[11.5px]">
+      <div className="flex items-center gap-1.5">
+        {v.state === "checking" ? (
+          <Spinner className="size-3 shrink-0" />
+        ) : (
+          <span className={cn("size-1.5 shrink-0 rounded-full", DOT[v.state] ?? "bg-muted-foreground/50")} />
+        )}
+        <span className="min-w-0 flex-1 truncate font-medium text-foreground">{VERIFIED[v.state]}</span>
+        {v.state === "checking" ? <LinkButton onClick={stop}>Stop</LinkButton> : null}
+        {v.state === "ask" ? (
+          <>
+            <LinkButton onClick={stop}>Skip</LinkButton>
+            <LinkButton strong onClick={() => void orSay(checkProject(board.session, true))}>
+              Run checks
+            </LinkButton>
+          </>
+        ) : null}
+      </div>
+      {v.error ? <p className="text-destructive">{v.error}</p> : null}
+      <Checks checks={v.checks} />
+    </div>
+  );
+}
+
 /** What the agents made together, and how its checks went. */
-function Result({ board }: { board: Board }) {
+function Result({ board, review: openReview }: { board: Board; review: () => void }) {
   const m = board.merge;
   const review = useBoardStore((s) => (m?.workspace ? s.reviews[m.workspace] : undefined));
   const [busy, setBusy] = useState(false);
-  const [shown, setShown] = useState<string | null>(null);
   if (!m) return null;
-  const working = m.state === "merging" || m.state === "checking";
+  const working = isWorking(m);
   const states = Object.values(review?.files ?? {});
   const applied = states.length >= m.files.length && !states.includes("pending");
   const ready = m.workspace && !working && m.files.length > 0 && !review?.closed;
   const run = (fn: () => Promise<unknown>) => () => {
     setBusy(true);
     void fn().finally(() => setBusy(false));
-  };
-  const cleanUp = async () => {
-    const copies = board.subtasks.map((s) => s.workspace);
-    const { reviews } = useBoardStore.getState();
-    for (const ws of [m.workspace, ...copies]) if (ws && !reviews[ws]?.closed) await cleanUpWorkspace(ws, false);
   };
   return (
     <div className="mb-1 flex flex-col gap-1 rounded-md border border-border/60 bg-card/50 px-2 py-1.5 text-[11.5px]">
@@ -233,43 +361,19 @@ function Result({ board }: { board: Board }) {
       </div>
       {m.error ? <p className="text-destructive">{m.error}</p> : null}
       {m.conflicts.length ? (
-        <p className="break-words text-[10.5px] text-muted-foreground">Overlapping: {m.conflicts.join(", ")}</p>
+        <p className="break-words text-[10.5px] text-muted-foreground">
+          Overlapping: {m.conflicts.map((f) => (m.resolved.includes(f) ? `${f} (resolution proposed)` : f)).join(", ")}
+        </p>
       ) : null}
-      {m.state === "conflicts" ? null : (
-        <ul>
-          {m.checks.map((c) => (
-            <li key={c.command} className="flex flex-col gap-1">
-              <div className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
-                <code className="min-w-0 flex-1 truncate font-mono" title={c.command}>
-                  {c.command}
-                </code>
-                {c.output ? (
-                  <LinkButton expanded={shown === c.command} onClick={() => setShown(shown === c.command ? null : c.command)}>
-                    Output
-                  </LinkButton>
-                ) : null}
-                <span className={cn("shrink-0", c.state === "failed" && "text-destructive")}>
-                  {c.state}
-                  {c.ms ? ` · ${(c.ms / 1000).toFixed(1)}s` : ""}
-                </span>
-              </div>
-              {shown === c.command ? (
-                <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded border border-border/60 bg-card/60 px-2 py-1.5 font-mono text-[10.5px] text-foreground/90">
-                  {c.output}
-                </pre>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      )}
+      {m.state === "conflicts" ? null : <Checks checks={m.checks} />}
       {ready && m.workspace ? (
         <div className="flex flex-wrap justify-end gap-1">
           {board.state === "done" || board.state === "cancelled" ? (
-            <LinkButton disabled={busy} onClick={run(cleanUp)}>
+            <LinkButton disabled={busy} onClick={run(() => cleanUpPlan(board.session))}>
               {applied ? "Clean up all copies" : "Discard all copies"}
             </LinkButton>
           ) : null}
-          <LinkButton disabled={busy} onClick={run(() => openWorkspaceReview(m.workspace as string))}>
+          <LinkButton strong={m.conflicts.length > 0} onClick={openReview}>
             Review
           </LinkButton>
           {applied ? null : (
@@ -278,7 +382,7 @@ function Result({ board }: { board: Board }) {
               disabled={busy}
               onClick={run(() => mergeWorkspace(m.workspace as string))}
             >
-              Apply to project
+              Merge into project
             </LinkButton>
           )}
         </div>
@@ -319,7 +423,7 @@ function SubtaskRow({ s, board }: { s: Subtask; board: Board }) {
   const running = s.state === "running";
   const task = useTaskStore((st) => (running && s.child ? st.bySession[s.child] : undefined));
   const [assigning, setAssigning] = useState(false);
-  const open = board.state === "running" && ["pending", "blocked", "failed", "running"].includes(s.state);
+  const open = board.state === "running" && ["proposed", "pending", "blocked", "failed", "running"].includes(s.state);
   const review = useBoardStore((st) => (s.workspace ? st.reviews[s.workspace] : undefined));
   const ws = useBoardStore((st) => (s.workspace ? st.workspaces[s.workspace] : undefined));
   const [busy, setBusy] = useState(false);
@@ -356,6 +460,10 @@ function SubtaskRow({ s, board }: { s: Subtask; board: Board }) {
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-3 text-[10.5px] text-muted-foreground">
         {deps.length ? <span>after {deps.join(", ")}</span> : null}
+        {s.from ? <span>handed over by {all.find((x) => x.id === s.from)?.title ?? s.from}</span> : null}
+        {s.state === "proposed" ? (
+          <p className="max-h-32 basis-full overflow-y-auto whitespace-pre-wrap break-words text-foreground/90">{s.prompt}</p>
+        ) : null}
         {s.attempts > 1 ? (
           <span>
             attempt {s.attempts} of {board.limits.max_attempts}
@@ -392,6 +500,11 @@ function SubtaskRow({ s, board }: { s: Subtask; board: Board }) {
               Reassign
             </LinkButton>
           </>
+        ) : null}
+        {open && s.state === "proposed" ? (
+          <LinkButton strong onClick={() => void act(board.session, { kind: "accept", id: s.id })}>
+            Let it run
+          </LinkButton>
         ) : null}
         {open && s.state === "failed" ? (
           <LinkButton strong onClick={() => void act(board.session, { kind: "retry", id: s.id })}>

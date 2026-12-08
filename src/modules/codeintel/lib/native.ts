@@ -141,8 +141,8 @@ export type ContextAsk = ContextSignals & {
   used: number;
   preview: boolean;
   shareMemory: boolean;
-  /** Project memory only, without code. */
-  memoryOnly: boolean;
+  /** A subtask's own copy of the project, to send the code as it is there. */
+  copy: string | null;
 };
 
 export type SymbolHit = { id: string; name: string; kind: string; rel: string; line: number };

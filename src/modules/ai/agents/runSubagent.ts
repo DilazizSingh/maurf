@@ -12,7 +12,7 @@ import { type ModelPrefs, modelRef } from "../lib/modelOptions";
 import { withUsage } from "../lib/nativeModel";
 import { budgetOverridden } from "../lib/taskRuntime";
 import { getTask } from "../store/taskStore";
-import type { ToolContext } from "../tools/context";
+import { confineTools, type ToolContext } from "../tools/context";
 import { buildFsTools } from "../tools/fs";
 import { buildSearchTools } from "../tools/search";
 import { SUBAGENTS, type SubagentType } from "./registry";
@@ -60,10 +60,10 @@ export async function runSubagent({
   const def = SUBAGENTS[type];
   if (!def) throw new Error(`unknown subagent type: ${type}`);
 
-  const readOnly: Record<string, unknown> = {
-    ...buildFsTools(toolContext),
-    ...buildSearchTools(toolContext),
-  };
+  const readOnly: Record<string, unknown> = confineTools(
+    { ...buildFsTools(toolContext), ...buildSearchTools(toolContext) } as ToolSet,
+    toolContext,
+  );
   const tools: Record<string, unknown> = {};
   for (const t of def.tools) {
     if (t in readOnly) tools[t] = readOnly[t];

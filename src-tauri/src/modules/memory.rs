@@ -404,18 +404,20 @@ fn merge(own: Vec<Entry>, theirs: Vec<Entry>) -> Vec<Entry> {
 
 // ---- changes ---------------------------------------------------------------------------
 
-fn words(text: &str) -> HashSet<u32> {
+pub fn words(text: &str) -> HashSet<u32> {
     chunk::words(text).flat_map(chunk::terms).collect()
+}
+
+/// Whether two texts say the same in about the same words.
+pub fn alike(a: &HashSet<u32>, b: &HashSet<u32>) -> bool {
+    a.intersection(b).count() as f32 / a.union(b).count().max(1) as f32 >= SAME
 }
 
 /// An entry that already says this.
 fn twin<'e>(entries: &'e [Entry], title: &str, text: &str, not: &str) -> Option<&'e Entry> {
     let new = words(&format!("{title} {text}"));
     entries.iter().filter(|e| e.id != not).find(|e| {
-        let old = words(&format!("{} {}", e.title, e.text));
-        let both = new.intersection(&old).count() as f32;
-        let all = new.union(&old).count().max(1) as f32;
-        (e.title == title && e.text == text) || both / all >= SAME
+        (e.title == title && e.text == text) || alike(&new, &words(&format!("{} {}", e.title, e.text)))
     })
 }
 

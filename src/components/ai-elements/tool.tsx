@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import {
   ArrowRight01Icon,
   BrainIcon,
+  BubbleChatIcon,
   Cancel01Icon,
   CheckListIcon,
   Edit02Icon,
@@ -94,6 +95,12 @@ const TOOL_META: Record<string, { label: string; icon: typeof File01Icon }> = {
   open_preview: { label: "Preview", icon: EyeIcon },
   run_subagent: { label: "Subagent", icon: RobotIcon },
   todo_write: { label: "Todos", icon: CheckListIcon },
+  ask_agent: { label: "Ask agent", icon: BubbleChatIcon },
+  answer_agent: { label: "Answer", icon: BubbleChatIcon },
+  handoff: { label: "Hand over", icon: ArrowRight01Icon },
+  post_finding: { label: "Share finding", icon: BubbleChatIcon },
+  share_context: { label: "Share", icon: BubbleChatIcon },
+  read_context: { label: "Shared context", icon: BrainIcon },
 };
 
 const STATUS_DOT: Record<ToolPart["state"], string> = {
@@ -156,6 +163,17 @@ function deriveSummary(toolName: string, input: unknown): string | null {
     case "memory_update":
     case "memory_delete":
       return str("title") ?? str("id");
+    case "ask_agent":
+      return [str("to"), str("question")].filter(Boolean).join(": ");
+    case "answer_agent":
+      return str("answer");
+    case "handoff":
+      return [str("to"), str("title")].filter(Boolean).join(": ");
+    case "post_finding":
+    case "share_context":
+      return str("title");
+    case "read_context":
+      return str("query");
     case "suggest_command":
       return str("intent") ?? str("description");
     case "open_preview":

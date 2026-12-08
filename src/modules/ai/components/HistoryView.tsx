@@ -347,29 +347,33 @@ function FileDiff({ file }: { file: HistoryFileChange }) {
         ) : null}
         {file.note ? <span className="shrink-0 text-[10px] text-muted-foreground">{file.note}</span> : null}
       </button>
-      {open && file.diff ? (
-        <pre className="max-h-80 overflow-auto border-t border-border/70 py-1 font-mono text-[10.5px] leading-[1.45]">
-          {file.diff.split("\n").map((line, i) => (
-            <div
-              // biome-ignore lint/suspicious/noArrayIndexKey: static diff text
-              key={i}
-              className={cn(
-                "px-2 whitespace-pre",
-                line.startsWith("+")
-                  ? "bg-brand-strong/10 text-foreground"
-                  : line.startsWith("-")
-                    ? "bg-destructive/10 text-foreground"
-                    : line.startsWith("@@")
-                      ? "text-muted-foreground"
-                      : "text-foreground/80",
-              )}
-            >
-              {line || " "}
-            </div>
-          ))}
-        </pre>
-      ) : null}
+      {open && file.diff ? <UnifiedDiff text={file.diff} /> : null}
     </div>
+  );
+}
+
+export function UnifiedDiff({ text }: { text: string }) {
+  return (
+    <pre className="max-h-80 overflow-auto border-t border-border/70 py-1 font-mono text-[10.5px] leading-[1.45]">
+      {text.split("\n").map((line, i) => (
+        <div
+          // biome-ignore lint/suspicious/noArrayIndexKey: static diff text
+          key={i}
+          className={cn(
+            "px-2 whitespace-pre",
+            line.startsWith("+")
+              ? "bg-brand-strong/10 text-foreground"
+              : line.startsWith("-")
+                ? "bg-destructive/10 text-foreground"
+                : line.startsWith("@@")
+                  ? "text-muted-foreground"
+                  : "text-foreground/80",
+          )}
+        >
+          {line || " "}
+        </div>
+      ))}
+    </pre>
   );
 }
 

@@ -1,3 +1,4 @@
+import type { ToolSet } from "ai";
 import type { ModelChoice } from "../lib/modelOptions";
 import { native } from "../lib/native";
 import { isInsideDir } from "../lib/security";
@@ -27,8 +28,49 @@ export type ToolContext = {
   /** The model the chat runs on now. */
   getModel: () => ModelChoice;
   /** Tools only some chats get (the coordinator's `delegate_tasks`). */
-  extraTools?: () => import("ai").ToolSet;
+  extraTools?: () => ToolSet;
+  /** The chat belongs to an agent with a working copy of its own. */
+  isolated?: () => boolean;
 };
+
+/** Inputs of the tools that name a file or folder. */
+const PATH_INPUTS = ["path", "root", "cwd"];
+
+/**
+ * Keeps an isolated agent's tools in its working copy: Rust (agent_confine.rs)
+ * checks the paths of every call. One that leaves is refused, and nobody is
+ * asked to approve it. Commands are checked where they are started.
+ */
+export function confineTools(tools: ToolSet, ctx: ToolContext): ToolSet {
+  if (!ctx.isolated?.()) return tools;
+  const refusal = async (name: string, input: unknown): Promise<string | null> => {
+    const given = (input ?? {}) as Record<string, unknown>;
+    const paths = PATH_INPUTS.map((k) => given[k]).filter((p): p is string => typeof p === "string" && p !== "");
+    if (paths.length === 0) return null;
+    return native.confine(ctx.getSessionId() ?? "", name, paths).catch((e) => `Refused: ${e}`);
+  };
+  const confined = Object.entries(tools).map(([name, t]) => {
+    const { execute, needsApproval } = t;
+    return [
+      name,
+      {
+        ...t,
+        ...(needsApproval && {
+          needsApproval: async (input: never, options: never) =>
+            !(await refusal(name, input)) &&
+            (typeof needsApproval === "function" ? needsApproval(input, options) : needsApproval),
+        }),
+        ...(execute && {
+          execute: async (input: never, options: never) => {
+            const error = await refusal(name, input);
+            return error ? { error } : execute(input, options);
+          },
+        }),
+      },
+    ];
+  });
+  return Object.fromEntries(confined) as ToolSet;
+}
 
 /**
  * `needsApproval` for read tools: reads outside the open workspace pause for

@@ -2,6 +2,7 @@ import type { ToolSet } from "ai";
 import type { AgentMode } from "../store/planStore";
 import { buildManagedAgentTools } from "./agent";
 import { buildCodeTools } from "./code";
+import { confineTools } from "./context";
 import { buildEditTools } from "./edit";
 import { buildFsTools } from "./fs";
 import { buildMemoryTools } from "./memory";
@@ -54,9 +55,10 @@ export function buildTools(
     ...buildManagedAgentTools(ctx),
     ...(ctx.extraTools?.() ?? {}),
   } as ToolSet;
-  const all = allowed
-    ? Object.fromEntries(Object.entries(every).filter(([name]) => allowed.includes(name)))
-    : every;
+  const all = confineTools(
+    allowed ? Object.fromEntries(Object.entries(every).filter(([name]) => allowed.includes(name))) : every,
+    ctx,
+  );
   if (mode === "agent") return trackTools(all, ctx.getSessionId);
   // Ask and Plan: the model is never given a write or exec tool, so it cannot
   // call one even if it tries. An allow-list, so a new tool stays out by default.

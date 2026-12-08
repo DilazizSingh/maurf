@@ -12,7 +12,7 @@ import {
 import { childRoots, getOrCreateChat } from "../store/chatRuntime";
 import { installCoordinator } from "../lib/coordinator";
 import { watchHistory } from "../lib/history";
-import { setWorkspaceDiffOpener } from "../lib/workspaceReview";
+import { setWorkspaceTabs } from "../lib/workspaceReview";
 import { watchTaskPersistence } from "../lib/taskResume";
 import { watchUsageAlerts } from "../lib/usage";
 
@@ -40,7 +40,8 @@ export type DiffOpenInput = {
 export type AgentRunBridgeProps = {
   openAiDiffTab: (input: DiffOpenInput) => number | null;
   /** Hands an answered diff tab over to the file's tab (accepted) or drops it. */
-  settleAiDiffTab: (approvalId: string, accepted: boolean) => void;
+  settleAiDiffTab: (approvalId: string, accepted: boolean) => number | null;
+  openFileTab: (path: string, pin: boolean, options: { activate: boolean }) => number;
 };
 
 export function AgentRunBridge(props: AgentRunBridgeProps) {
@@ -53,10 +54,15 @@ export function AgentRunBridge(props: AgentRunBridgeProps) {
     watchUsageAlerts();
   }, []);
   // Agent workspace reviews open the same AI diff tabs as agent edits.
+  const { openAiDiffTab, settleAiDiffTab, openFileTab } = props;
   useEffect(() => {
-    setWorkspaceDiffOpener(props.openAiDiffTab);
-    return () => setWorkspaceDiffOpener(null);
-  }, [props.openAiDiffTab]);
+    setWorkspaceTabs({
+      openDiff: openAiDiffTab,
+      settleDiff: settleAiDiffTab,
+      openFile: (path) => void openFileTab(path, true, { activate: false }),
+    });
+    return () => setWorkspaceTabs(null);
+  }, [openAiDiffTab, settleAiDiffTab, openFileTab]);
   if (!sessionId) return null;
   return <Bridge sessionId={sessionId} {...props} />;
 }

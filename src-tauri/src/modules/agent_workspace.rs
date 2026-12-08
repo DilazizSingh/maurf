@@ -18,8 +18,13 @@
 //! changed the same file their edits are merged line by line, and only edits
 //! that overlap leave conflict markers. `merge` brings a whole run together
 //! this way.
+//!
+//! Removing one only ever deletes `<id>` and `<id>.json` in the store, Git's
+//! entry for that worktree, and the branch `maurf/agent-<id>`. The record is
+//! saved before anything else exists, so what a crash leaves behind is found
+//! again (`leftovers`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -28,15 +33,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
 
+use crate::modules::agent_board::{self, Board};
 use crate::modules::agent_checkpoints::original_before;
+use crate::modules::agent_confine;
+use crate::modules::agent_packages;
 use crate::modules::fs::file::write_atomic;
 use crate::modules::fs::read_policy::readable;
 use crate::modules::fs::to_canon;
 use crate::modules::git::process::{ensure_success, run_git};
-use crate::modules::line_diff::merge3;
+use crate::modules::line_diff::{merge3, unified};
+use crate::modules::shell::ShellState;
 use crate::modules::workspace::{WorkspaceEnv, WorkspaceRegistry};
 
 const DIR: &str = "agent-workspaces";
+/// Packages shared between copies (agent_packages.rs), beside them in the store.
+pub const PACKAGES: &str = "_packages";
+const MAX_DIFF_LINES: usize = 400;
 const MAX_FILES: usize = 50_000;
 const MAX_BYTES: u64 = 1 << 30;
 const MAX_TEXT_BYTES: u64 = 4 * 1024 * 1024;
@@ -46,6 +58,8 @@ const SKIP_DIRS: &[&str] = &[
     ".git", "node_modules", "target", "dist", "build", "out", ".next", ".nuxt", ".svelte-kit",
     ".turbo", ".cache", "coverage", ".venv", "venv", "__pycache__", ".gradle", ".idea", ".vs",
 ];
+/// Of those, the big ones a build or install makes again.
+const BUILD_DIRS: &[&str] = &["node_modules", "target", ".next", ".nuxt", ".svelte-kit", ".turbo", ".cache", ".venv", "venv", "__pycache__", ".gradle"];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Workspace {
@@ -68,6 +82,9 @@ pub struct Workspace {
     /// Files in which those overlap: left with conflict markers.
     #[serde(default)]
     pub conflicts: Vec<String>,
+    /// Those the integrator proposed a resolution for.
+    #[serde(default)]
+    pub resolved: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +98,12 @@ struct Stamp {
 struct Record {
     ws: Workspace,
     base: BTreeMap<String, Stamp>,
+    /// Not complete yet, or never was: the app died while it was made.
+    #[serde(default)]
+    making: bool,
+    /// The user wants to keep it although nothing uses it any more.
+    #[serde(default)]
+    keep: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -106,6 +129,13 @@ pub struct FileReview {
     pub proposed: String,
     /// Unresolved `<<<<<<<` blocks in `proposed`.
     pub conflicts: usize,
+    /// The integrator resolved agents' overlapping changes: never applied
+    /// without the user's own look at it.
+    pub resolved: bool,
+    /// `original` to `proposed`, as unified hunks.
+    pub diff: String,
+    pub added: usize,
+    pub removed: usize,
     /// The project file's hash as shown (hex: JS numbers lose 64-bit
     /// precision), checked again on apply.
     pub expect: Option<String>,
@@ -116,7 +146,7 @@ fn now_ms() -> u64 {
 }
 
 fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 64 && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    !id.is_empty() && id.len() <= 64 && !id.starts_with('_') && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
 /// FNV-1a: stable across builds, unlike the std hasher, so saved bases stay valid.
@@ -218,21 +248,29 @@ fn sync(root: &Path, dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn store(data: &Path) -> PathBuf {
+pub fn store(data: &Path) -> PathBuf {
     data.join(DIR)
+}
+
+fn record_path(data: &Path, id: &str) -> PathBuf {
+    store(data).join(format!("{id}.json"))
+}
+
+fn branch_of(id: &str) -> String {
+    format!("maurf/agent-{id}")
 }
 
 fn load(data: &Path, id: &str) -> Result<Record, String> {
     if !valid_id(id) {
         return Err("invalid workspace id".into());
     }
-    let bytes = fs::read(store(data).join(format!("{id}.json"))).map_err(|_| "workspace not found".to_string())?;
+    let bytes = fs::read(record_path(data, id)).map_err(|_| "workspace not found".to_string())?;
     serde_json::from_slice(&bytes).map_err(|e| e.to_string())
 }
 
 fn save(data: &Path, r: &Record) -> Result<(), String> {
     let bytes = serde_json::to_vec(r).map_err(|e| e.to_string())?;
-    write_atomic(&store(data).join(format!("{}.json", r.ws.id)), &bytes).map_err(|e| e.to_string())
+    write_atomic(&record_path(data, &r.ws.id), &bytes).map_err(|e| e.to_string())
 }
 
 pub fn is_git(root: &Path) -> bool {
@@ -379,12 +417,34 @@ fn create(
 /// One workspace with the work of all `sources` (oldest first) as its changes.
 /// Replaces an earlier one with the same id.
 pub fn merge(data: &Path, root: &Path, id: &str, sources: &[String]) -> Result<(Workspace, Vec<String>), String> {
-    if let Ok(old) = load(data, id) {
-        remove(data, old.ws, false)?;
+    if load(data, id).is_ok() {
+        remove(data, id, false)?;
     }
     let ws = create_from(data, root, id, false, None, sources, Base::Project)?;
     let files = changes_of(&load(data, id)?)?.into_iter().map(|(rel, _)| rel).collect();
     Ok((ws, files))
+}
+
+/// A file in which the agents' changes overlap, with its conflict markers.
+/// `None` when there is nothing in it to resolve line by line.
+pub fn overlap(data: &Path, id: &str, rel: &str) -> Option<String> {
+    let r = load(data, id).ok().filter(|r| r.ws.conflicts.iter().any(|c| c == rel))?;
+    let path = join_rel(Path::new(&r.ws.path), rel).ok()?;
+    readable(&path).ok()?;
+    text_of(&fs::read(&path).ok()?).filter(|_| markers(&path) > 0)
+}
+
+pub fn path_of(data: &Path, id: &str) -> Result<String, String> {
+    Ok(load(data, id)?.ws.path)
+}
+
+/// Puts the integrator's version of such a file into the merged copy. The user
+/// still has to accept it.
+pub fn resolve_overlap(data: &Path, id: &str, rel: &str, text: &str) -> Result<(), String> {
+    let mut r = load(data, id)?;
+    write_atomic(&join_rel(Path::new(&r.ws.path), rel)?, text.as_bytes()).map_err(|e| e.to_string())?;
+    r.ws.resolved.push(rel.into());
+    save(data, &r)
 }
 
 /// Why this project can't have isolated copies, if so.
@@ -408,17 +468,12 @@ fn create_from(
         return Err("invalid workspace id".into());
     }
     let dir = store(data).join(id);
-    if dir.exists() || store(data).join(format!("{id}.json")).exists() {
+    if dir.symlink_metadata().is_ok() || record_path(data, id).exists() {
         return Err("workspace already exists".into());
     }
     fs::create_dir_all(store(data)).map_err(|e| e.to_string())?;
     let git_mode = use_git && is_git(root);
-    let branch = git_mode.then(|| format!("maurf/agent-{id}"));
-    if let Some(b) = &branch {
-        git(root, &["worktree", "add", "-b", b, &to_canon(&dir), "HEAD"], "git worktree add")?;
-    } else {
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    }
+    let branch = git_mode.then(|| branch_of(id));
     let ws = Workspace {
         id: id.into(),
         root: to_canon(root),
@@ -430,8 +485,16 @@ fn create_from(
         session,
         overlays: overlays.to_vec(),
         conflicts: Vec::new(),
+        resolved: Vec::new(),
     };
+    let mut rec = Record { ws, base: BTreeMap::new(), making: true, keep: false };
+    save(data, &rec)?;
     let built = (|| {
+        if let Some(b) = &rec.ws.branch {
+            git(root, &["worktree", "add", "-b", b, &to_canon(&dir), "HEAD"], "git worktree add")?;
+        } else {
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        }
         sync(root, &dir)?;
         let stamps = || {
             let files = walk(&dir)?.into_iter();
@@ -443,39 +506,78 @@ fn create_from(
     })();
     match built {
         Ok((base, conflicts)) => {
-            let rec = Record { ws: Workspace { files: base.len(), conflicts, ..ws }, base };
+            (rec.ws.files, rec.ws.conflicts, rec.base, rec.making) = (base.len(), conflicts, base, false);
             save(data, &rec)?;
             Ok(rec.ws)
         }
         Err(e) => {
-            let _ = remove(data, ws, false);
+            let _ = remove(data, id, false);
             Err(e)
         }
     }
 }
 
-fn remove(data: &Path, ws: Workspace, keep_branch: bool) -> Result<(), String> {
-    let dir = PathBuf::from(&ws.path);
-    let root = PathBuf::from(&ws.root);
-    let mut errors = Vec::new();
-    if ws.mode == "git" {
-        if let Err(e) = git(&root, &["worktree", "remove", "--force", &ws.path], "git worktree remove") {
-            errors.push(e);
+/// Removes a workspace. Everything it deletes is named by `id`, never by a path
+/// from a file. What fails stays on record, to be tried again.
+fn remove(data: &Path, id: &str, keep_branch: bool) -> Result<(), String> {
+    if !valid_id(id) {
+        return Err("invalid workspace id".into());
+    }
+    let dir = store(data).join(id);
+    let project = load(data, id).ok().filter(|r| r.ws.mode == "git").map(|r| PathBuf::from(r.ws.root)).or_else(|| repository_of(&dir));
+    delete_tree(&dir)?;
+    if let Some(root) = project.filter(|root| is_git(root)) {
+        // Fails when Git has no such worktree (any more). If it still has, the
+        // branch can't be deleted, and that is reported.
+        let _ = git(&root, &["worktree", "remove", "--force", &to_canon(&dir)], "git worktree remove");
+        let branch = branch_of(id);
+        let there = git(&root, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")], "git show-ref").is_ok();
+        if there && !keep_branch {
+            git(&root, &["branch", "-D", &branch], "git branch -D")?;
         }
-        let _ = git(&root, &["worktree", "prune"], "git worktree prune");
-        if let (Some(b), false) = (&ws.branch, keep_branch) {
-            if let Err(e) = git(&root, &["branch", "-D", b], "git branch -D") {
-                errors.push(e);
+    }
+    match fs::remove_file(record_path(data, id)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+/// The project of a worktree whose record is lost, from its `.git` file:
+/// `gitdir: <project>/.git/worktrees/<name>`.
+fn repository_of(dir: &Path) -> Option<PathBuf> {
+    let text = fs::read_to_string(dir.join(".git")).ok()?;
+    let entry = Path::new(text.strip_prefix("gitdir:")?.trim());
+    entry.ancestors().find(|p| p.file_name().is_some_and(|n| n == ".git"))?.parent().map(Path::to_path_buf)
+}
+
+/// Deletes a folder without ever following a link in it. A process that just
+/// ended can hold files for a moment on Windows.
+pub fn delete_tree(dir: &Path) -> Result<(), String> {
+    let mut tries = 0;
+    loop {
+        match fs::remove_dir_all(dir) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && dir.symlink_metadata().is_err() => return Ok(()),
+            Err(e) if tries == 4 => return Err(format!("remove {}: {e}", dir.display())),
+            Err(_) => {
+                unlock(dir);
+                std::thread::sleep(std::time::Duration::from_millis(150));
             }
         }
+        tries += 1;
     }
-    if dir.exists() {
-        if let Err(e) = fs::remove_dir_all(&dir) {
-            errors.push(format!("remove {}: {e}", dir.display()));
-        }
+}
+
+/// Lets go of read-only folders (a Go module cache, for one), which block deleting.
+fn unlock(dir: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
     }
-    let _ = fs::remove_file(store(data).join(format!("{}.json", ws.id)));
-    if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
+    for e in fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
+        unlock(&e.path());
+    }
 }
 
 fn text_of(bytes: &[u8]) -> Option<String> {
@@ -526,7 +628,35 @@ fn review(data: &Path, r: &Record) -> Result<Vec<FileReview>, String> {
             }
         };
         let conflict = conflict || r.ws.conflicts.contains(&rel);
-        out.push(FileReview { rel, path: to_canon(&main), kind, conflict, binary, original, proposed, conflicts, expect });
+        let resolved = r.ws.resolved.contains(&rel);
+        let d = if binary { unified("", "", 0) } else { unified(&original, &proposed, MAX_DIFF_LINES) };
+        out.push(FileReview { rel, path: to_canon(&main), kind, conflict, binary, original, proposed, conflicts, expect, resolved, diff: d.text, added: d.added, removed: d.removed });
+    }
+    Ok(out)
+}
+
+/// One file of an agent's own work, against what it started from.
+#[derive(Serialize, Debug)]
+pub struct FileDiff {
+    pub rel: String,
+    pub kind: &'static str,
+    pub binary: bool,
+    pub diff: String,
+    pub added: usize,
+    pub removed: usize,
+}
+
+fn diffs(data: &Path, r: &Record) -> Result<Vec<FileDiff>, String> {
+    let mut out = Vec::new();
+    for (rel, kind) in changes_of(r)? {
+        let agent = join_rel(Path::new(&r.ws.path), &rel)?;
+        if readable(&agent).is_err() {
+            continue;
+        }
+        let now = if kind == "deleted" { Some(String::new()) } else { fs::read(&agent).ok().and_then(|b| text_of(&b)) };
+        let texts = base_text(data, r, &rel).zip(now);
+        let d = texts.as_ref().map_or_else(|| unified("", "", 0), |(base, now)| unified(base, now, MAX_DIFF_LINES));
+        out.push(FileDiff { rel, kind, binary: texts.is_none(), diff: d.text, added: d.added, removed: d.removed });
     }
     Ok(out)
 }
@@ -564,10 +694,99 @@ fn list(data: &Path) -> Vec<Workspace> {
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
         .filter_map(|e| fs::read(e.path()).ok())
         .filter_map(|b| serde_json::from_slice::<Record>(&b).ok())
+        .filter(|r| !r.making)
         .map(|r| r.ws)
         .collect();
     out.sort_by_key(|w| std::cmp::Reverse(w.created_ms));
     out
+}
+
+/// Every workspace there is a trace of: a folder, a record, or both.
+fn ids(data: &Path) -> BTreeSet<String> {
+    let names = fs::read_dir(store(data)).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned());
+    names.map(|n| n.strip_suffix(".json").map(str::to_string).unwrap_or(n)).filter(|id| valid_id(id)).collect()
+}
+
+/// The copies of a plan: its agents', also of earlier attempts, and the merged one.
+fn belongs(b: &Board, r: &Record) -> bool {
+    let chats = b.subtasks.iter().flat_map(|s| s.child.iter().chain(&s.past));
+    let copies = b.subtasks.iter().filter_map(|s| s.workspace.as_ref()).chain(b.merge.as_ref().and_then(|m| m.workspace.as_ref()));
+    chats.into_iter().any(|c| r.ws.session.as_ref() == Some(c)) || copies.into_iter().any(|id| id == &r.ws.id)
+}
+
+/// A workspace nothing uses any more.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Leftover {
+    pub id: String,
+    /// The project, when its record is readable.
+    pub root: Option<String>,
+    pub created_ms: u64,
+    pub bytes: u64,
+    /// Why it was left: "crash" while its plan ran, or "unused".
+    pub why: &'static str,
+}
+
+/// Workspaces without a plan, or whose plan died with the app. A plan that
+/// ended waits for the user's review, so its copies are not among them.
+fn leftovers(data: &Path, boards: &HashMap<String, Board>) -> Vec<Leftover> {
+    let one = |id: String| {
+        let r = load(data, &id).ok();
+        let board = r.as_ref().and_then(|r| boards.values().find(|b| belongs(b, r)));
+        let why = match (&r, board) {
+            (Some(r), _) if r.keep => return None,
+            (Some(r), Some(b)) if !r.making && !b.interrupted => return None,
+            (Some(r), None) if !r.making => "unused",
+            _ => "crash",
+        };
+        let bytes = size_of(&store(data).join(&id));
+        Some(Leftover { root: r.as_ref().map(|r| r.ws.root.clone()), created_ms: r.map_or(0, |r| r.ws.created_ms), id, bytes, why })
+    };
+    ids(data).into_iter().filter_map(one).collect()
+}
+
+/// Bytes below `dir`, links not followed.
+pub fn size_of(dir: &Path) -> u64 {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    entries
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() => size_of(&e.path()),
+            Ok(m) if m.is_file() => m.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Frees what can be built again (`target`, `node_modules`, …) in the copies
+/// whose agents are through.
+fn trim(data: &Path, busy: &BTreeSet<String>) {
+    // One that is being made, or was just now, gets its agent in a moment.
+    let new = |id: &String| load(data, id).is_ok_and(|r| r.making || now_ms().saturating_sub(r.ws.created_ms) < 60_000);
+    let busy: BTreeSet<String> = ids(data).into_iter().filter(|id| busy.contains(id) || new(id)).collect();
+    for id in ids(data).into_iter().filter(|id| !busy.contains(id)) {
+        let mut dirs = vec![store(data).join(id)];
+        while let Some(dir) = dirs.pop() {
+            for e in fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
+                let name = e.file_name();
+                if BUILD_DIRS.iter().any(|b| name == *b) {
+                    let _ = delete_tree(&e.path());
+                } else if name != ".git" {
+                    dirs.push(e.path());
+                }
+            }
+        }
+    }
+    agent_packages::drop_unused(data, &busy.iter().filter_map(|id| load(data, id).ok().map(|r| r.ws.root)).collect::<Vec<_>>());
+}
+
+/// What all copies take, after freeing what can be freed when that is over
+/// `max` bytes. `busy` are the copies agents work in now.
+pub fn usage(data: &Path, max: u64, busy: &BTreeSet<String>) -> u64 {
+    let used = size_of(&store(data));
+    if used < max {
+        return used;
+    }
+    trim(data, busy);
+    size_of(&store(data))
 }
 
 // ---- commands ----------------------------------------------------------------
@@ -579,6 +798,7 @@ fn data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 /// Lets the agent's file tools work in the workspace: derived from the
 /// project, so it stops counting when the project is closed.
 pub fn grant(app: &tauri::AppHandle, ws: &Workspace) -> Result<(), String> {
+    agent_confine::confine(ws);
     app.state::<WorkspaceRegistry>()
         .authorize_derived(Path::new(&ws.path), Path::new(&ws.root))
         .map(|_| ())
@@ -620,6 +840,7 @@ pub async fn agent_workspace_create(
     git: bool,
     session: Option<String>,
     overlays: Vec<String>,
+    share_packages: bool,
     workspace: Option<WorkspaceEnv>,
 ) -> Result<Workspace, String> {
     if let Some(why) = workspace.filter(WorkspaceEnv::is_wsl).and_then(|env| unsupported(Path::new(&root), &env)) {
@@ -627,8 +848,18 @@ pub async fn agent_workspace_create(
     }
     let data = data_root(&app)?;
     let root = authorized_root(&app, &root)?;
-    let ws = crate::modules::fs::blocking(move || create(&data, &root, &id, git, session, &overlays)).await?;
+    let ws = crate::modules::fs::blocking(move || {
+        let ws = create(&data, &root, &id, git, session, &overlays)?;
+        if share_packages {
+            if let Err(e) = agent_packages::share(&data, &root, Path::new(&ws.path)) {
+                log::warn!("agent workspace: packages not shared: {e}");
+            }
+        }
+        Ok(ws)
+    })
+    .await?;
     grant(&app, &ws)?;
+    agent_board::watch_disk(&app);
     Ok(ws)
 }
 
@@ -646,6 +877,13 @@ pub async fn agent_workspace_changes(app: tauri::AppHandle, id: String) -> Resul
 pub async fn agent_workspace_review(app: tauri::AppHandle, id: String) -> Result<Vec<FileReview>, String> {
     let data = data_root(&app)?;
     crate::modules::fs::blocking(move || review(&data, &load(&data, &id)?)).await
+}
+
+/// What one agent changed, against what it started from.
+#[tauri::command]
+pub async fn agent_workspace_diffs(app: tauri::AppHandle, id: String) -> Result<Vec<FileDiff>, String> {
+    let data = data_root(&app)?;
+    crate::modules::fs::blocking(move || diffs(&data, &load(&data, &id)?)).await
 }
 
 #[tauri::command]
@@ -668,9 +906,79 @@ pub async fn agent_workspace_apply(
 #[tauri::command]
 pub async fn agent_workspace_discard(app: tauri::AppHandle, id: String, keep_branch: bool) -> Result<(), String> {
     let data = data_root(&app)?;
-    let ws = load(&data, &id)?.ws;
-    app.state::<WorkspaceRegistry>().revoke_derived(Path::new(&ws.path));
-    crate::modules::fs::blocking(move || remove(&data, ws, keep_branch)).await
+    crate::modules::fs::blocking(move || discard(&app, &data, &id, keep_branch)).await
+}
+
+/// Stops what still runs in a workspace and removes it.
+fn discard(app: &tauri::AppHandle, data: &Path, id: &str, keep_branch: bool) -> Result<(), String> {
+    if !valid_id(id) {
+        return Err("invalid workspace id".into());
+    }
+    let dir = store(data).join(id);
+    app.state::<ShellState>().stop_under(&to_canon(&dir));
+    app.state::<WorkspaceRegistry>().revoke_derived(&dir);
+    remove(data, id, keep_branch)
+}
+
+/// Removes every copy of a plan that has ended, and their branches. Returns the
+/// ids of those that are gone.
+#[tauri::command]
+pub async fn agent_workspace_discard_plan(app: tauri::AppHandle, session: String) -> Result<Vec<String>, String> {
+    let data = data_root(&app)?;
+    crate::modules::fs::blocking(move || {
+        let board = agent_board::read(&app, |all| all.get(&session).cloned())?.ok_or("no plan for this chat")?;
+        if !agent_board::ended(&board) {
+            return Err("the plan still runs".into());
+        }
+        let mine = |id: &String| load(&data, id).is_ok_and(|r| belongs(&board, &r));
+        let (gone, failed): (Vec<_>, Vec<_>) = ids(&data).into_iter().filter(mine).map(|id| (discard(&app, &data, &id, false), id)).partition(|(done, _)| done.is_ok());
+        match failed.into_iter().next() {
+            Some((Err(e), _)) => Err(e),
+            _ => Ok(gone.into_iter().map(|(_, id)| id).collect()),
+        }
+    })
+    .await
+}
+
+/// Copies left behind by a crash, or whose plan is gone.
+#[tauri::command]
+pub async fn agent_workspace_leftovers(app: tauri::AppHandle) -> Result<Vec<Leftover>, String> {
+    let data = data_root(&app)?;
+    crate::modules::fs::blocking(move || {
+        let boards = agent_board::read(&app, Clone::clone)?;
+        // Shared packages are kept from plan to plan, not from start to start.
+        let roots: Vec<String> = ids(&data).iter().filter_map(|id| load(&data, id).ok().map(|r| r.ws.root)).collect();
+        agent_packages::drop_unused(&data, &roots);
+        Ok(leftovers(&data, &boards))
+    })
+    .await
+}
+
+/// Removes leftovers, or marks them as wanted. Only ids that are leftovers now.
+#[tauri::command]
+pub async fn agent_workspace_settle_leftovers(app: tauri::AppHandle, ids: Vec<String>, keep: bool) -> Result<(), String> {
+    let data = data_root(&app)?;
+    crate::modules::fs::blocking(move || {
+        let boards = agent_board::read(&app, Clone::clone)?;
+        let mut errors = Vec::new();
+        for l in leftovers(&data, &boards).into_iter().filter(|l| ids.contains(&l.id)) {
+            let done = match (keep, load(&data, &l.id)) {
+                (true, Ok(r)) => save(&data, &Record { keep: true, ..r }),
+                (true, Err(_)) => Ok(()),
+                (false, _) => discard(&app, &data, &l.id, false),
+            };
+            errors.extend(done.err());
+        }
+        if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
+    })
+    .await
+}
+
+/// Bytes all agent copies take on disk.
+#[tauri::command]
+pub async fn agent_workspace_usage(app: tauri::AppHandle) -> Result<u64, String> {
+    let data = data_root(&app)?;
+    crate::modules::fs::blocking(move || Ok(size_of(&store(&data)))).await
 }
 
 #[tauri::command]
@@ -748,7 +1056,7 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("src/a.txt")).unwrap(), "changed again\n");
         assert!(apply(&r, "../escape", None, None).is_err());
 
-        remove(&data, r.ws, false).unwrap();
+        remove(&data, "w2", false).unwrap();
         assert!(!dir.exists());
         assert!(list(&data).is_empty());
     }
@@ -787,9 +1095,128 @@ mod tests {
         assert!(changes_of(&load(&data, "g1").unwrap()).unwrap().is_empty());
         let branches = |root: &Path| String::from_utf8(std::process::Command::new("git").args(["branch", "--list"]).current_dir(root).output().unwrap().stdout).unwrap();
         assert!(branches(&root).contains("maurf/agent-g1"));
-        remove(&data, ws.clone(), false).unwrap();
+        remove(&data, "g1", false).unwrap();
         assert!(!PathBuf::from(&ws.path).exists());
         assert!(!branches(&root).contains("maurf/agent-g1"));
+    }
+
+    #[test]
+    fn removing_touches_nothing_but_the_workspace() {
+        let (_t, root, data) = project();
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new("git").args(args).current_dir(&root).output().unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8(out.stdout).unwrap().replace('\r', "")
+        };
+        run(&["init", "-q"]);
+        run(&["add", "."]);
+        run(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+        run(&["branch", "maurf/agent-mine"]);
+        // A worktree of the user's whose folder is not there right now.
+        let usb = root.parent().unwrap().join("usb");
+        run(&["worktree", "add", "-q", "-b", "away", &to_canon(&usb)]);
+        fs::rename(&usb, root.parent().unwrap().join("unplugged")).unwrap();
+
+        // A record that names other places deletes nothing there.
+        let mut r = {
+            create(&data, &root, "g1", true, None, &[]).unwrap();
+            load(&data, "g1").unwrap()
+        };
+        (r.ws.path, r.ws.branch) = (to_canon(root.join("src")), Some("maurf/agent-mine".into()));
+        save(&data, &r).unwrap();
+        let dir = store(&data).join("g1");
+        agent_packages::link_dir(&root.join("src"), &dir.join("linked")).unwrap();
+        remove(&data, "g1", false).unwrap();
+        assert!(!dir.exists() && root.join("src/a.txt").is_file());
+        let branches = run(&["branch", "--format=%(refname:short)"]);
+        assert!(branches.contains("maurf/agent-mine") && branches.contains("away") && !branches.contains("agent-g1"));
+        assert!(run(&["worktree", "list"]).contains("[away]"));
+
+        // Its record is lost: the worktree still says where it belongs.
+        create(&data, &root, "g2", true, None, &[]).unwrap();
+        fs::remove_file(record_path(&data, "g2")).unwrap();
+        remove(&data, "g2", false).unwrap();
+        assert!(!store(&data).join("g2").exists() && !run(&["branch"]).contains("agent-g2"));
+        // Gone already, and no way out of the store.
+        remove(&data, "g2", false).unwrap();
+        for id in ["..", "../proj", "a/b", "", "_packages"] {
+            assert!(remove(&data, id, false).is_err(), "{id}");
+        }
+    }
+
+    #[test]
+    fn leftovers_are_what_no_plan_needs() {
+        let (_t, root, data) = project();
+        let make = |id: &str, chat: &str| create(&data, &root, id, false, Some(chat.into()), &[]).unwrap();
+        for (id, chat) in [("review", "c1"), ("retried", "c0"), ("crashed", "c2"), ("alone", "c9"), ("kept", "c8")] {
+            make(id, chat);
+        }
+        // Died while one was made, and one whose record never came to be.
+        let half = Record { ws: Workspace { id: "half".into(), ..load(&data, "alone").unwrap().ws }, base: BTreeMap::new(), making: true, keep: false };
+        save(&data, &half).unwrap();
+        fs::create_dir_all(store(&data).join("bare")).unwrap();
+        fs::create_dir_all(store(&data).join(PACKAGES)).unwrap();
+        save(&data, &Record { keep: true, ..load(&data, "kept").unwrap() }).unwrap();
+        let board = |session: &str, child: &str, past: &[&str], interrupted: bool| {
+            let s = agent_board::Subtask { child: Some(child.into()), past: past.iter().map(|p| p.to_string()).collect(), ..Default::default() };
+            (session.to_string(), Board { session: session.into(), state: "done".into(), interrupted, subtasks: vec![s], ..Default::default() })
+        };
+        let boards = HashMap::from([board("one", "c1", &["c0"], false), board("two", "c2", &[], true)]);
+        let found: Vec<(String, &str)> = leftovers(&data, &boards).into_iter().map(|l| (l.id, l.why)).collect();
+        let want = [("alone", "unused"), ("bare", "crash"), ("crashed", "crash"), ("half", "crash")];
+        assert_eq!(found, want.map(|(id, why)| (id.to_string(), why)));
+        assert!(list(&data).iter().all(|w| w.id != "half"), "never offered to work in");
+    }
+
+    #[test]
+    fn over_the_limit_only_build_output_of_finished_agents_goes() {
+        let (_t, root, data) = project();
+        for id in ["busy", "through", "new"] {
+            create(&data, &root, id, false, None, &[]).unwrap();
+            let dir = store(&data).join(id).join("app/target");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("big"), vec![0; 4096]).unwrap();
+            let mut r = load(&data, id).unwrap();
+            r.ws.created_ms = if id == "new" { now_ms() } else { 1 };
+            save(&data, &r).unwrap();
+        }
+        let built = |id: &str| store(&data).join(id).join("app/target/big").exists();
+        let busy = BTreeSet::from(["busy".to_string()]);
+        let used = usage(&data, u64::MAX, &busy);
+        assert!(used > 3 * 4096 && built("through"));
+        assert_eq!(usage(&data, 1, &busy), used - 4096);
+        assert!(built("busy") && built("new") && !built("through"));
+        assert!(store(&data).join("through/src/a.txt").is_file());
+    }
+
+    #[test]
+    fn an_agents_diff_is_against_what_it_started_from() {
+        let (_t, root, data) = project();
+        let one = create(&data, &root, "one", false, None, &[]).unwrap();
+        fs::write(Path::new(&one.path).join("src/a.txt"), "one\ntwo\nTHREE\n").unwrap();
+        let two = create(&data, &root, "two", false, None, &["one".into()]).unwrap();
+        fs::write(Path::new(&two.path).join("src/a.txt"), "ONE\ntwo\nTHREE\n").unwrap();
+        fs::write(Path::new(&two.path).join("src/bin"), [0u8, 1]).unwrap();
+        let d = diffs(&data, &load(&data, "two").unwrap()).unwrap();
+        assert_eq!(d.iter().map(|f| (f.rel.as_str(), f.binary, f.added, f.removed)).collect::<Vec<_>>(), [("src/a.txt", false, 1, 1), ("src/bin", true, 0, 0)]);
+        assert!(d[0].diff.contains("-one\n+ONE\n") && !d[0].diff.contains("-three"));
+    }
+
+    #[test]
+    fn a_proposed_resolution_still_waits_for_the_user() {
+        let (_t, root, data) = project();
+        for (id, text) in [("one", "1\ntwo\nthree\n"), ("two", "2\ntwo\nthree\n")] {
+            let ws = create(&data, &root, id, false, None, &[]).unwrap();
+            fs::write(Path::new(&ws.path).join("src/a.txt"), text).unwrap();
+        }
+        merge(&data, &root, "m", &["one".into(), "two".into()]).unwrap();
+        assert!(overlap(&data, "m", "src/a.txt").unwrap().contains("<<<<<<< other agents"));
+        assert_eq!(overlap(&data, "m", "src/b.txt"), None);
+        resolve_overlap(&data, "m", "src/a.txt", "1 and 2\ntwo\nthree\n").unwrap();
+        assert_eq!(overlap(&data, "m", "src/a.txt"), None);
+        let f = review(&data, &load(&data, "m").unwrap()).unwrap().remove(0);
+        assert!(f.conflict && f.resolved && f.conflicts == 0 && f.diff.contains("+1 and 2"));
+        assert_eq!(fs::read_to_string(root.join("src/a.txt")).unwrap(), "one\ntwo\nthree\n");
     }
 
     #[test]

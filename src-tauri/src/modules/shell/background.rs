@@ -13,6 +13,7 @@ use shared_child::SharedChild;
 use super::diagnose::{self, strip_ansi, Problem};
 use super::redact::redact;
 use super::ringbuffer::BoundedRingBuffer;
+use crate::modules::agent_confine;
 use crate::modules::proc::capture::{tree_killer, Killer};
 use crate::modules::workspace::{resolve_path, WorkspaceEnv};
 
@@ -234,6 +235,10 @@ pub fn spawn(
 
     let mut cmd = super::build_oneshot_command(&trimmed, &workspace, cwd.as_deref())?;
     if let (WorkspaceEnv::Local, Some(ref dir)) = (&workspace, &cwd) {
+        if let Some(why) = agent_confine::refuse(&trimmed, dir) {
+            return Err(why);
+        }
+        agent_confine::prepare(&mut cmd, dir);
         cmd.current_dir(dir);
     }
     cmd.stdin(Stdio::null())

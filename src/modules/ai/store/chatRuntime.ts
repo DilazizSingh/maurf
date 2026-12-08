@@ -29,13 +29,14 @@ import {
   providerOfModel,
 } from "../lib/modelOptions";
 import { contextForRequest } from "../lib/promptContext";
-import { routeChat, routeNextStep, routeOf } from "../lib/routing";
+import { routeChat, routeNextStep, routeOf, targetOf } from "../lib/routing";
 import { delegates, useAgentsStore } from "./agentsStore";
 import { useContextStore } from "./contextStore";
 import { type AgentMode, usePlanStore } from "./planStore";
 import { createContextAwareTransport, type LiveSnapshot } from "../lib/transport";
 import { native } from "../lib/native";
 import { setBudgetHold } from "../lib/nativeModel";
+import { buildTeamTools, TEAM_TOOLS } from "../tools/team";
 import type { ToolContext } from "../tools/tools";
 import {
   budgetOverridden,
@@ -148,6 +149,9 @@ function modelForChat(sessionId: string): ModelChoice<Preferences> {
   return choiceOf(route.key, prefs);
 }
 
+/** The same, for requests Rust makes on a chat's behalf. */
+export const targetForChat = (sessionId: string) => targetOf(modelForChat(sessionId));
+
 /** The instructions of a role, else of the agent picked in the composer. */
 export function personaOf(roleId: string | null | undefined) {
   const role = findRole(roleId);
@@ -192,10 +196,15 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       useChatStore.getState().live.readLeafBuffer(leafId),
     readCache,
     getSessionId: () => sessionId,
+    isolated: () => childRoots.has(sessionId),
     getModel: () => modelForChat(sessionId),
-    // One level of delegation: a subtask's chat never gets the coordinator's tools.
-    extraTools: () =>
-      coordinatorTools && !childRoles.has(sessionId) ? coordinatorTools(sessionId, toolContext) : {},
+    // One level of delegation: a subtask's chat never gets the coordinator's tools,
+    // but ones to work with the plan's other agents.
+    extraTools: () => {
+      if (!childRoles.has(sessionId)) return coordinatorTools?.(sessionId, toolContext) ?? {};
+      const plan = runsSubtask(sessionId) && boardOfChild(sessionId)?.board.session;
+      return plan ? buildTeamTools(sessionId, () => targetForChat(plan)) : {};
+    },
   };
 
   const transport = createContextAwareTransport({
@@ -212,9 +221,12 @@ function makeChat(sessionId: string): Chat<UIMessage> {
     getCustomInstructions: () =>
       usePreferencesStore.getState().customInstructions,
     // A subtask whose agent was deleted since still gets no more than agents do.
-    getAllowedTools: () =>
-      findRole(getTask(sessionId)?.role)?.tools ??
-      (childRoles.has(sessionId) ? useAgentsStore.getState().delegatedTools : null),
+    getAllowedTools: () => {
+      const own =
+        findRole(getTask(sessionId)?.role)?.tools ??
+        (childRoles.has(sessionId) ? useAgentsStore.getState().delegatedTools : null);
+      return own && runsSubtask(sessionId) ? [...own, ...TEAM_TOOLS] : own;
+    },
     // Rust counts and limits a subtask's steps (agent_board.rs).
     getMaxSteps: () => (runsSubtask(sessionId) ? 1000 : undefined),
     // A task keeps the role it started with, whatever is picked later.
@@ -285,6 +297,7 @@ function makeChat(sessionId: string): Chat<UIMessage> {
           root,
           ...modelForChat(sessionId),
           signals: childRoot() ? null : live.getContextSignals(),
+          copy: childRoot(),
         },
         messages,
       );

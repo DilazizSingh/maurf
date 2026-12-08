@@ -28,6 +28,7 @@ import { StaleContextNotice } from "./StaleContextNotice";
 import { HistoryView } from "./HistoryView";
 import { MemoryView } from "./MemoryView";
 import { ModelSelector } from "./ModelSelector";
+import { LeftoverNotice } from "./LeftoverNotice";
 import { PlanBoard } from "./PlanBoard";
 import { PlanDiffReview } from "./PlanDiffReview";
 import { ScoreboardView } from "./ScoreboardView";
@@ -308,6 +309,7 @@ function ChatWithComposer({ sessionId }: { sessionId: string }) {
       <PlanBoard sessionId={sessionId} />
       <div className="shrink-0 border-t border-border px-3 pt-2 pb-2.5">
         <div className="flex flex-col gap-2">
+          <LeftoverNotice />
           <StaleContextNotice sessionId={sessionId} />
           <ContextUsed sessionId={sessionId} />
           <ChipsRow

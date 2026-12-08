@@ -20,7 +20,7 @@ import { stopRun } from "../store/chatRuntime";
 
 type Item = Draft["subtasks"][number];
 
-const FIELD = "rounded-md px-2 text-[11.5px] md:text-[11.5px] focus-visible:ring-2";
+export const FIELD = "rounded-md px-2 text-[11.5px] md:text-[11.5px] focus-visible:ring-2";
 
 const toItem = (s: Subtask): Item => ({
   id: s.id,
@@ -247,15 +247,31 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function IconButton({ label, icon, onClick, disabled }: { label: string; icon: typeof Add01Icon; onClick: () => void; disabled?: boolean }) {
+export function IconButton({
+  label,
+  icon,
+  onClick,
+  disabled,
+  pressed,
+}: {
+  label: string;
+  icon: typeof Add01Icon;
+  onClick: () => void;
+  disabled?: boolean;
+  pressed?: boolean;
+}) {
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
+      aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
-      className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30"
+      className={cn(
+        "flex size-6 shrink-0 items-center justify-center rounded outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30",
+        pressed ? "text-brand-strong" : "text-muted-foreground",
+      )}
     >
       <HugeiconsIcon icon={icon} size={12} strokeWidth={1.75} />
     </button>
@@ -269,8 +285,8 @@ function useDelegates() {
   return delegates(parts);
 }
 
-const TRIGGER = "h-6 gap-1 rounded-md px-1.5 text-[11px] data-[size=sm]:h-6 [&_svg:not([class*='size-'])]:size-3";
-const ITEM = "rounded-md py-1 pl-2 text-[11.5px]";
+export const TRIGGER = "h-6 gap-1 rounded-md px-1.5 text-[11px] data-[size=sm]:h-6 [&_svg:not([class*='size-'])]:size-3";
+export const ITEM = "rounded-md py-1 pl-2 text-[11.5px]";
 
 export function AgentSelect({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   const agents = useDelegates();

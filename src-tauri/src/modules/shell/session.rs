@@ -8,6 +8,7 @@ use serde::Serialize;
 use super::diagnose::{self, Problem, TestSummary};
 use super::redact::redact;
 use super::{run_blocking_inner, Live};
+use crate::modules::agent_confine;
 use crate::modules::fs::to_canon;
 use crate::modules::workspace::{resolve_path, WorkspaceEnv};
 
@@ -112,6 +113,9 @@ impl ShellSession {
             }
         }
         let cwd = self.current_cwd();
+        if let Some(why) = agent_confine::refuse(&trimmed, &cwd) {
+            return Err(why);
+        }
         let effective_workspace = workspace_hint.unwrap_or_else(|| self.workspace.clone());
         let wrapped = wrap_with_sentinel(&trimmed, &effective_workspace, &self.sentinel);
 
@@ -140,7 +144,9 @@ impl ShellSession {
         }
         if let Some(ref new_cwd) = cwd_after {
             let p = resolve_path(new_cwd, &self.workspace);
-            if p.is_dir() {
+            // A script can leave an agent's copy; the next command starts inside again.
+            let left = agent_confine::around(&cwd).is_some_and(|copy| !copy.holds(&p, false));
+            if p.is_dir() && !left {
                 *self.cwd.lock().unwrap() = new_cwd.clone();
             }
         }

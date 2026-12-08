@@ -535,6 +535,7 @@ export const useChatStore = create<StoreState>((set, get) => ({
     useTaskStore.getState().remove(id);
     void native.checkpointDeleteSession(id).catch(() => {});
     void native.taskDelete(id).catch(() => {});
+    void native.busDelete(id).catch(() => {});
 
     if (remaining.length === 0) {
       const fresh: SessionMeta = {

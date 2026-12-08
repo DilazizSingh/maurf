@@ -608,24 +608,39 @@ pub struct Answer {
 /// A short answer for a question of Maurf's own, without tools or thinking.
 /// `mode` says what for, in the usage records.
 pub async fn ask(target: &Target, mode: &str, question: &str, text: String, max_output_tokens: u64) -> Result<Answer, String> {
+    answer(None, target, json!({ "mode": mode }), question, text, max_output_tokens).await
+}
+
+/// `ask` for an agent of a plan: inside that plan's limits, and in turn with
+/// the other agents.
+pub async fn ask_for_agent(app: &tauri::AppHandle, target: &Target, chat: &str, project: &str, question: &str, text: String, max_output_tokens: u64) -> Result<Answer, String> {
+    let usage = json!({ "mode": "subtask", "session": chat, "project": project });
+    answer(Some(app), target, usage, question, text, max_output_tokens).await
+}
+
+async fn answer(in_turn: Option<&tauri::AppHandle>, target: &Target, usage: Value, question: &str, text: String, max_output_tokens: u64) -> Result<Answer, String> {
     let call = Call {
         prompt: vec![
             Message::System { content: question.into(), options: Value::Null },
             Message::User { content: vec![Part::Text { text, options: Value::Null }], options: Value::Null },
         ],
         max_output_tokens: Some(max_output_tokens),
-        provider_options: json!({ "maurf": { "effort": "off", "usage": { "mode": mode } } }),
+        provider_options: json!({ "maurf": { "effort": "off", "usage": usage } }),
         ..Default::default()
     };
     let metered = Metered::new(target, call).admit().await.map_err(|failure| failure.message)?;
-    let response = match open(target, &metered.call).await {
-        Ok(response) => response,
+    let opened = match in_turn {
+        Some(app) => open_in_turn(app, target, &metered).await,
+        None => open(target, &metered.call).await.map(|response| (response, None)),
+    };
+    let (response, permit) = match opened {
+        Ok(opened) => opened,
         Err(failure) => {
             metered.failed();
             return Err(failure.message);
         }
     };
-    let mut parts = decode(response.bytes_stream(), target.provider()?.decoder(), target, Some(metered), None);
+    let mut parts = decode(response.bytes_stream(), target.provider()?.decoder(), target, Some(metered), permit);
     let mut answer = Answer { text: String::new(), usage: Value::Null };
     while let Some(lines) = parts.next().await {
         for mut part in lines?.split(|b| *b == b'\n').filter_map(|line| serde_json::from_slice::<Value>(line).ok()) {

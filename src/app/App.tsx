@@ -34,8 +34,7 @@ import {
 } from "@/modules/ai";
 import { AiComposerProvider } from "@/modules/ai/lib/composer";
 import {
-  acceptWorkspaceDiff,
-  isDeletion,
+  acceptWorkspaceDiffs,
   isWorkspaceDiff,
   rejectWorkspaceDiff,
 } from "@/modules/ai/lib/workspaceReview";
@@ -1582,12 +1581,7 @@ export default function App() {
       if (first !== null) setActiveId(first);
       // Agent workspace files: written into the project first; a refused
       // apply (the file changed since) keeps its diff tab open.
-      void (async () => {
-        for (const id of approvalIds.filter(isWorkspaceDiff)) {
-          const deletion = isDeletion(id);
-          if (await acceptWorkspaceDiff(id)) settleAiDiffTab(id, !deletion);
-        }
-      })();
+      void acceptWorkspaceDiffs(approvalIds.filter(isWorkspaceDiff));
     },
     [settleAiDiffTab, respondToApproval, setActiveId],
   );
@@ -1991,6 +1985,7 @@ export default function App() {
               <AgentRunBridge
                 openAiDiffTab={openAiDiffTab}
                 settleAiDiffTab={settleAiDiffTab}
+                openFileTab={openFileTab}
               />
               <LocalAgentNotificationsBridge />
             </>

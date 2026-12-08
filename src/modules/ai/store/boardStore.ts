@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { AgentWorkspace, Board, NewSubtask } from "../lib/native";
+import type { AgentWorkspace, Board, Leftover, NewSubtask, WorkspaceFileReview } from "../lib/native";
 
 /** Review progress of one agent workspace, per file. */
 export type WorkspaceReviewState = {
@@ -7,12 +7,14 @@ export type WorkspaceReviewState = {
   conflicts: number;
   /** Cleaned up: the workspace (and its branch, unless kept) is gone. */
   closed: boolean;
+  /** Its changes to the project when last read. */
+  list: WorkspaceFileReview[];
 };
 
 /** The user's edits to a plan that has not started. */
 export type PlanDraft = { subtasks: Required<NewSubtask>[]; checks: string[] };
 
-const EMPTY_REVIEW: WorkspaceReviewState = { files: {}, conflicts: 0, closed: false };
+const EMPTY_REVIEW: WorkspaceReviewState = { files: {}, conflicts: 0, closed: false, list: [] };
 
 type BoardStore = {
   /** Coordinator chat id -> its task board, as Rust last returned it. */
@@ -22,6 +24,8 @@ type BoardStore = {
   workspaces: Record<string, AgentWorkspace>;
   /** A one-time question waiting for the user (docked in the plan board). */
   gitQuestion: { session: string; answer: (useGit: boolean) => void } | null;
+  /** Agent copies an earlier run of the app left behind. */
+  leftovers: Leftover[];
   /** Edits by coordinator chat, kept while another chat is open. */
   drafts: Record<string, PlanDraft | undefined>;
   setDraft: (session: string, draft: PlanDraft | undefined) => void;
@@ -35,6 +39,7 @@ export const useBoardStore = create<BoardStore>((set) => ({
   reviews: {},
   workspaces: {},
   gitQuestion: null,
+  leftovers: [],
   addWorkspace: (ws) => set((s) => ({ workspaces: { ...s.workspaces, [ws.id]: ws } })),
   drafts: {},
   setDraft: (session, draft) => set((s) => ({ drafts: { ...s.drafts, [session]: draft } })),

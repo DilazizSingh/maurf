@@ -2,7 +2,11 @@ import type { UIMessage } from "@ai-sdk/react";
 import type { ToolSet } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./native", () => ({ native: { checkpointRecord: vi.fn(async () => undefined) } }));
+const bus = vi.hoisted(() => ({
+  busClaim: vi.fn(async () => undefined),
+  busInbox: vi.fn(async (): Promise<string | null> => null),
+}));
+vi.mock("./native", () => ({ native: { checkpointRecord: vi.fn(async () => undefined), ...bus } }));
 import { useBoardStore } from "../store/boardStore";
 import { getTask, useTaskStore } from "../store/taskStore";
 const run = (tools: ToolSet, name: string, input: unknown, options: unknown = {}) => {
@@ -146,6 +150,29 @@ describe("background tasks", () => {
     });
     await checkpointBeforeWrite("a", ["/p/plan.ts"]);
     expect(getTask("a")?.state).toBe("thinking");
+    useBoardStore.setState({ bySession: {} });
+  });
+
+  it("an agent of a plan announces its edits and gets the others' messages with tool results", async () => {
+    await startRequest("a", [user("ua", "go")], { ...info, maxActive: 9 });
+    const tools = trackTools(
+      { read: { execute: async () => ({ content: "x" }) }, text: { execute: async () => "x" } } as unknown as ToolSet,
+      () => "a",
+    );
+    bus.busClaim.mockClear();
+    bus.busInbox.mockClear();
+    await checkpointBeforeWrite("a", ["/p/x.ts"]);
+    expect(await run(tools, "read", {})).toEqual({ content: "x" });
+    expect([bus.busClaim.mock.calls, bus.busInbox.mock.calls]).toEqual([[], []]);
+    useBoardStore.setState({
+      bySession: { plan: { session: "plan", subtasks: [{ child: "a", state: "running" }] } as never },
+    });
+    await checkpointBeforeWrite("a", ["/p/x.ts"]);
+    expect(bus.busClaim).toHaveBeenCalledWith("a", "/p", ["/p/x.ts"]);
+    bus.busInbox.mockResolvedValueOnce("Question 1");
+    // A result that can't carry messages leaves them for the next one.
+    expect(await run(tools, "text", {})).toBe("x");
+    expect(await run(tools, "read", {})).toEqual({ content: "x", team_update: "Question 1" });
     useBoardStore.setState({ bySession: {} });
   });
 

@@ -25,6 +25,7 @@ export async function assessToolCall(
   const task = getTask(where.sessionId);
   const base = {
     tool,
+    agent: task?.role ?? null,
     root: where.root,
     cwd: where.cwd,
     task_files: task?.filesChanged ?? [],

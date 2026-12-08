@@ -10,7 +10,7 @@ import {
   saveCustomAgents,
   type Agent,
 } from "../lib/agents";
-import { type AgentRole, native } from "../lib/native";
+import { type AgentLibrary, type AgentRole, type LoadedAgent, native } from "../lib/native";
 import { usePlanStore } from "./planStore";
 
 const CHANGED_EVENT = "maurf://ai-agents-changed";
@@ -19,8 +19,17 @@ type AgentsState = {
   hydrated: boolean;
   customAgents: Agent[];
   activeId: string;
-  /** Specialist roles from agent-roles.toml, the file, and why it was not used. */
+  /** Who can take a task: the specialists of agent-roles.toml, then the
+   *  enabled custom agents from their files (agent_defs.rs). */
   roles: AgentRole[];
+  /** The specialists of agent-roles.toml alone. */
+  rolesFile: AgentRole[];
+  /** Custom agents and templates, for the agent library. */
+  library: AgentLibrary | null;
+  libraryError: string | null;
+  /** The open project, whose `.maurf/agents` load with the user's own. */
+  libraryRoot: string | null;
+  setLibrary: (library: AgentLibrary) => void;
   rolesPath: string | null;
   rolesError: string | null;
   /** What the user's own agents may use in a subtask (agent_roles.rs). */
@@ -28,8 +37,9 @@ type AgentsState = {
   /** All agents: builtin, specialists, then custom. */
   all: () => Agent[];
   hydrate: () => Promise<void>;
-  /** Reads agent-roles.toml again (running tasks keep the role they started with). */
-  reloadRoles: () => Promise<void>;
+  /** Reads agent-roles.toml and the agent files again (running tasks keep the
+   *  role they started with). `root` is the open project, if it changed. */
+  reloadRoles: (root?: string | null) => Promise<void>;
   setActiveId: (id: string) => void;
   upsert: (agent: Agent) => void;
   remove: (id: string) => void;
@@ -46,17 +56,25 @@ export const useAgentsStore = create<AgentsState>((set, get) => ({
   customAgents: [],
   activeId: BUILTIN_AGENTS[0].id,
   roles: [],
+  rolesFile: [],
+  library: null,
+  libraryError: null,
+  libraryRoot: null,
   rolesPath: null,
   rolesError: null,
   delegatedTools: [],
   all: () => [...BUILTIN_AGENTS, ...get().roles.map(roleAgent), ...get().customAgents],
-  reloadRoles: async () => {
-    try {
-      const r = await native.rolesLoad();
-      set({ roles: r.roles, rolesPath: r.path, rolesError: r.error, delegatedTools: r.delegated_tools });
-    } catch (e) {
-      set({ rolesError: String(e) });
-    }
+  setLibrary: (library) => set({ library, libraryError: null, roles: merged(get().rolesFile, library) }),
+  reloadRoles: async (root) => {
+    if (root !== undefined) set({ libraryRoot: root });
+    const [file, lib] = await Promise.allSettled([native.rolesLoad(), native.defsLoad(get().libraryRoot)]);
+    if (file.status === "fulfilled") {
+      const r = file.value;
+      set({ rolesFile: r.roles, rolesPath: r.path, rolesError: r.error, delegatedTools: r.delegated_tools });
+    } else set({ rolesError: String(file.reason) });
+    if (lib.status === "fulfilled") set({ library: lib.value, libraryError: null });
+    else set({ libraryError: String(lib.reason) });
+    set({ roles: merged(get().rolesFile, get().library) });
   },
   hydrate: async () => {
     if (initialized) return;
@@ -101,6 +119,31 @@ export const useAgentsStore = create<AgentsState>((set, get) => ({
     void saveCustomAgents(list).then(broadcast);
   },
 }));
+
+/** A custom agent as a role: what it is told, the tools it gets and its limits. */
+export function toRole(a: LoadedAgent): AgentRole {
+  const model = a.def.model.trim();
+  return {
+    id: a.id,
+    name: a.def.name,
+    description: a.def.description,
+    instructions: a.persona,
+    tools: a.tools,
+    model: !model || model === "routing" ? null : model,
+    max_steps: a.def.max_steps ?? null,
+    icon: a.def.icon || undefined,
+    color: a.def.color || undefined,
+    custom: true,
+  };
+}
+
+/** The specialists, then the enabled custom agents; one of those with a
+ *  specialist's id takes its place. */
+export function merged(file: AgentRole[], library: AgentLibrary | null): AgentRole[] {
+  const own = (library?.agents ?? []).filter((a) => a.enabled).map(toRole);
+  const taken = new Set(own.map((r) => r.id));
+  return [...file.filter((r) => !taken.has(r.id)), ...own];
+}
 
 /** Who a subtask can be given to: the specialists, then the user's own agents. */
 export function delegates(s: Pick<AgentsState, "roles" | "customAgents" | "delegatedTools">): AgentRole[] {

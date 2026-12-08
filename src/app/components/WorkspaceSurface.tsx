@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 import { ComparePane } from "@/modules/ai/components/ComparePaneLazy";
+import { MissionControl } from "@/modules/ai/components/mission/lazy";
 import { AiDiffStack, EditorStack, GitDiffStack } from "@/modules/editor";
 import { GitHistoryStack } from "@/modules/git-history";
 import { MarkdownStack } from "@/modules/markdown";
@@ -174,6 +175,11 @@ export function WorkspaceSurface({
       {kind === "compare" ? (
         <div className={LAYER}>
           <ComparePane />
+        </div>
+      ) : null}
+      {kind === "mission" ? (
+        <div className={LAYER}>
+          <MissionControl />
         </div>
       ) : null}
     </div>

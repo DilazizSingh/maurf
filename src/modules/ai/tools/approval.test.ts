@@ -56,6 +56,7 @@ describe("approval hook", () => {
     expect(ask).toBe(true);
     expect(assessAction).toHaveBeenCalledWith({
       tool: "edit",
+      agent: null,
       root: "/w",
       cwd: "/w",
       command: null,
@@ -65,6 +66,13 @@ describe("approval hook", () => {
       granted: ["dependencies"],
     });
     expect(recalledAssessment("c1")).toEqual(verdict(true));
+  });
+
+  it("names the task's agent, so its definition's limits apply", async () => {
+    useTaskStore.getState().patch("s", { role: "@fixer" });
+    assessAction.mockResolvedValue({ ...verdict(false), refused: "Fixer may run only: cargo test*." });
+    expect(await approvalHook(ctx, "bash_run")({ command: "rm x" })).toBe(false);
+    expect(assessAction).toHaveBeenCalledWith(expect.objectContaining({ agent: "@fixer", command: "rm x" }));
   });
 
   it("does not ask for a command that is refused anyway", async () => {

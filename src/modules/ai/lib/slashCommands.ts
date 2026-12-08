@@ -32,7 +32,7 @@ You are the orchestrator, not the implementer. Do not write the code yourself.
 Sharpen vague requests into precise engineering instructions; keep each agent prompt focused on one coherent unit of work.`;
 }
 
-function teamDirective(goal: string): string {
+export function teamDirective(goal: string): string {
   return `Coordinate several agents on this goal; do not do the work yourself.
 
 <goal>

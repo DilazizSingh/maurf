@@ -393,7 +393,7 @@ const CompactionNotice = memo(function CompactionNotice({
   );
 });
 
-const REJECTED_REASON =
+export const REJECTED_REASON =
   "The user rejected this action. Do not retry it. Continue the task another way if one exists, otherwise explain what is blocked and ask the user.";
 
 const PLAN_APPROVED_PROMPT =

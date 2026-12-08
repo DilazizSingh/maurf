@@ -30,6 +30,7 @@ import {
   selectedOptionKey,
 } from "./modelOptions";
 import { lastModelOf } from "./modelSwitch";
+import { teamRouting } from "./teamSetup";
 import { endpointTarget, type ModelTarget } from "./modelTarget";
 import { textOf } from "./promptContext";
 import {
@@ -104,7 +105,7 @@ export function routingSetup(pick?: string) {
   const { apiKeys, invalidProviders: invalid, selectedModelId } = useChatStore.getState();
   const prefs = usePreferencesStore.getState();
   const { rules, localOnly } = prefs.routing;
-  const named = [...Object.values(rules), ...(pick ? [pick] : [])];
+  const named = [...Object.values(teamRouting(rules, "").rules), ...(pick ? [pick] : [])];
   const groups = buildModelGroups({
     apiKeys,
     invalid,
@@ -114,10 +115,12 @@ export function routingSetup(pick?: string) {
       nvidia: gatewayModels("nvidia", prefs.nvidiaModelId.trim(), named),
     },
   });
+  // The project's team config, where the user accepted or merged it (team.rs).
+  const team = teamRouting(rules, selectedOptionKey(selectedModelId, prefs));
   return {
     candidates: groups.flatMap((g) => g.options).map((o) => candidate(o, prefs)),
-    rules,
-    fallback: selectedOptionKey(selectedModelId, prefs),
+    rules: team.rules,
+    fallback: team.fallback,
     localOnly,
   };
 }

@@ -13,6 +13,8 @@ import {
   IncognitoIcon,
   KeyboardIcon,
   LayoutThreeColumnIcon,
+  AiNetworkIcon,
+  FileExportIcon,
   LayoutTwoColumnIcon,
   LayoutTwoRowIcon,
   PaintBoardIcon,
@@ -51,6 +53,7 @@ export type CommandPaletteActionContext = {
   openNewPreview: () => void;
   openGitGraph: () => void;
   compareModels: () => void;
+  openMissionControl: () => void;
   toggleSourceControl: () => void;
   closeActiveTabOrPane: () => void;
   splitPaneRight: () => void;
@@ -345,6 +348,37 @@ export function createCommandItems(
       keywords: ["compare", "models", "side by side", "judge", "answers"],
       icon: LayoutThreeColumnIcon,
       run: ctx.compareModels,
+    },
+    {
+      id: "ai.mission",
+      title: "Open Mission Control",
+      group: "AI",
+      keywords: ["mission", "agents", "plan", "team", "orchestrator", "run", "parallel", "board"],
+      icon: AiNetworkIcon,
+      run: ctx.openMissionControl,
+    },
+    {
+      id: "ai.exportChat",
+      title: "Export this conversation",
+      group: "AI",
+      keywords: ["share", "export", "conversation", "chat", "markdown", "team", "git"],
+      icon: FileExportIcon,
+      run: () => {
+        const session = useChatStore.getState().activeSessionId;
+        // Loaded on use: the palette is part of the startup bundle.
+        if (session)
+          void import("@/modules/ai/lib/teamSetup").then(({ chatSource, previewExport }) =>
+            chatSource(session).then(previewExport),
+          );
+      },
+    },
+    {
+      id: "ai.project",
+      title: "Open project AI setup",
+      group: "AI",
+      keywords: ["instructions", "agents.md", "team", "models", "shared", "project", "memory"],
+      icon: AiNetworkIcon,
+      run: () => useChatStore.getState().openMemory(),
     },
     {
       id: "ai.usage",

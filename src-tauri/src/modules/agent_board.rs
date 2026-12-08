@@ -37,7 +37,7 @@ const MAX_TEXT: usize = 3000;
 const MAX_PROMPT: usize = 8000;
 const MAX_CHECKS: usize = 4;
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Subtask {
     pub id: String,
     pub title: String,
@@ -68,6 +68,14 @@ pub struct Subtask {
     /// The subtask whose agent handed this work over.
     #[serde(default)]
     pub from: Option<String>,
+    /// Its agent's own step limit, under the plan's.
+    #[serde(default)]
+    pub max_steps: Option<u32>,
+    /// What its agents' requests used, every attempt included.
+    #[serde(default)]
+    pub tokens: u64,
+    #[serde(default)]
+    pub cost: f64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -218,6 +226,8 @@ pub enum Action {
     Assign { id: String, role: String, model: Option<String> },
     /// Lets work an agent handed over start.
     Accept { id: String },
+    /// New title and instructions for a subtask that has not run, or failed.
+    Revise { id: String, title: String, prompt: String },
     /// Allow half as much again of every limit that was reached.
     Raise,
     /// Merge and check again.
@@ -300,6 +310,7 @@ fn build(items: Vec<NewSubtask>, kept: Vec<Subtask>, agents: &[Agent], pick: boo
             expected: clean(&s.expected_output, MAX_TEXT),
             likely_files: s.files.iter().map(|f| f.trim().to_string()).filter(|f| !f.is_empty() && f.len() <= 400).take(50).collect(),
             model: s.model.filter(|m| !m.is_empty() && m.len() <= 200),
+            max_steps: role.max_steps,
             id: s.id,
             ..Default::default()
         });
@@ -651,6 +662,7 @@ pub fn act(b: &mut Board, action: Action, agents: &[Agent]) -> Result<(), String
                 }
                 _ => return Err("this subtask is already settled".into()),
             }
+            s.max_steps = agents.iter().find(|a| a.id == role).and_then(|a| a.max_steps);
             s.role = role;
             s.model = model.filter(|m| !m.is_empty() && m.len() <= 200);
         }
@@ -660,6 +672,17 @@ pub fn act(b: &mut Board, action: Action, agents: &[Agent]) -> Result<(), String
                 return Err("this subtask needs no OK".into());
             }
             s.state = "pending".into();
+        }
+        Action::Revise { id, title, prompt } => {
+            let s = find(b, &id)?;
+            if !matches!(s.state.as_str(), "pending" | "blocked" | "proposed" | "failed") {
+                return Err("only a subtask that waits or failed can be edited".into());
+            }
+            let (title, prompt) = (clean(&title, 200), prompt.trim().chars().take(MAX_PROMPT).collect::<String>());
+            if title.is_empty() || prompt.is_empty() {
+                return Err("a subtask needs a title and instructions".into());
+            }
+            (s.title, s.prompt) = (title, prompt);
         }
         Action::Raise => {
             let l = &mut b.limits;
@@ -763,8 +786,9 @@ fn admit_in(boards: &mut HashMap<String, Board>, session: &str, overridden: bool
     if let (Some(why), false) = (over(b), overridden) {
         return Err(Refusal::Run(why));
     }
-    let max = b.limits.max_subtask_steps;
+    let plan_max = b.limits.max_subtask_steps;
     if let Some(s) = b.subtasks.iter_mut().find(|s| mine(s)) {
+        let max = s.max_steps.map_or(plan_max, |own| own.min(plan_max));
         if s.steps >= max {
             return Err(Refusal::Agent(format!("This agent used its {max} steps without finishing.")));
         }
@@ -784,6 +808,10 @@ pub fn admit(session: &str, overridden: bool) -> Result<(), Refusal> {
 
 fn spend(boards: &mut HashMap<String, Board>, session: &str, tokens: u64, cost: Option<f64>) -> Option<Board> {
     let b = boards.values_mut().find(|b| !ended(b) && b.subtasks.iter().any(|s| ran(s, session)))?;
+    if let Some(s) = b.subtasks.iter_mut().find(|s| ran(s, session)) {
+        s.tokens = s.tokens.saturating_add(tokens);
+        s.cost += cost.unwrap_or(0.0);
+    }
     b.tokens = b.tokens.saturating_add(tokens);
     b.cost += cost.unwrap_or(0.0);
     b.unpriced |= cost.is_none();
@@ -1036,6 +1064,72 @@ pub async fn agent_board_get(app: AppHandle, session: String) -> Result<Option<B
     crate::modules::fs::blocking(move || read(&app, |all| all.get(&session).cloned())).await
 }
 
+/// One plan in the run history.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct RunSummary {
+    pub session: String,
+    pub goal: String,
+    pub state: String,
+    pub created_ms: u64,
+    pub root: String,
+    pub tokens: u64,
+    pub cost: f64,
+    pub unpriced: bool,
+    pub max_cost: f64,
+    pub subtasks: usize,
+    pub done: usize,
+    pub failed: usize,
+    /// How it went, in one word: review, running, checking, replanning, passed,
+    /// unchecked, checks-failed, conflicts, done, stopped or interrupted.
+    pub outcome: String,
+}
+
+pub fn summarize(b: &Board) -> RunSummary {
+    let count = |f: fn(&str) -> bool| b.subtasks.iter().filter(|s| f(&s.state)).count();
+    let merged = b.merge.as_ref().map(|m| m.state.as_str());
+    let outcome = match (b.state.as_str(), merged) {
+        ("draft", _) => "review",
+        ("running", _) => "running",
+        ("merging", _) => "checking",
+        ("replan", _) => "replanning",
+        ("cancelled", _) if b.interrupted => "interrupted",
+        ("cancelled", _) => "stopped",
+        (_, Some("passed")) => "passed",
+        (_, Some("unchecked")) => "unchecked",
+        (_, Some("failed" | "error")) => "checks-failed",
+        (_, Some("conflicts")) => "conflicts",
+        _ => "done",
+    };
+    RunSummary {
+        session: b.session.clone(),
+        goal: b.goal.clone(),
+        state: b.state.clone(),
+        created_ms: b.created_ms,
+        root: b.root.clone(),
+        tokens: b.tokens,
+        cost: b.cost,
+        unpriced: b.unpriced,
+        max_cost: b.limits.max_cost,
+        subtasks: b.subtasks.len(),
+        done: count(|s| s == "done"),
+        failed: count(|s| matches!(s, "failed" | "blocked")),
+        outcome: outcome.into(),
+    }
+}
+
+/// Every chat's newest plan, newest first.
+#[tauri::command]
+pub async fn agent_board_list(app: AppHandle) -> Result<Vec<RunSummary>, String> {
+    crate::modules::fs::blocking(move || {
+        read(&app, |all| {
+            let mut runs: Vec<RunSummary> = all.values().map(summarize).collect();
+            runs.sort_by_key(|r| std::cmp::Reverse(r.created_ms));
+            runs
+        })
+    })
+    .await
+}
+
 /// Called once when the app's chats start: whatever still runs here has lost
 /// its agents and stops. Returns every chat that ever worked on a subtask, with
 /// its agent: it keeps that agent's tools, and no others.
@@ -1084,6 +1178,7 @@ mod tests {
             name: id.into(),
             description: about.into(),
             tools: tools.iter().map(|t| t.to_string()).collect(),
+            max_steps: None,
         };
         vec![
             agent("frontend", "UI code, styling and components.", &["read_file", "edit"]),
@@ -1338,6 +1433,8 @@ mod tests {
 
         assert!(spend(&mut all, "kid", 500, None).is_some_and(|b| b.unpriced && !b.waiting));
         assert!(spend(&mut all, "kid", 500, Some(1.2)).is_some_and(|b| b.waiting && b.hold.unwrap().contains("$1.00")));
+        let a = &all["s"].subtasks[0];
+        assert!(a.tokens == 1000 && (a.cost - 1.2).abs() < 1e-9 && all["s"].subtasks[1].tokens == 0, "each agent's own share");
         all.get_mut("s").unwrap().subtasks[0].steps = 0;
         let Err(Refusal::Run(why)) = admit_in(&mut all, "kid", false) else { panic!("the run's limit") };
         assert!(why.contains("$1.00"));
@@ -1370,6 +1467,24 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_keeps_to_its_own_step_limit_under_the_plans() {
+        let mut short = agents();
+        short[1].max_steps = Some(1);
+        let mut b = plan(new("s", vec![sub("a", "backend", &[])]), &short, &HashMap::new()).unwrap();
+        act(&mut b, Action::Run { shared: None, reviewed: true }, &[]).unwrap();
+        start(&mut b);
+        b.subtasks[0].child = Some("kid".into());
+        let mut all = HashMap::from([("s".to_string(), b)]);
+        admit_in(&mut all, "kid", false).unwrap();
+        let Err(Refusal::Agent(why)) = admit_in(&mut all, "kid", false) else { panic!("its own limit") };
+        assert!(why.contains("1 steps"));
+        let b = all.get_mut("s").unwrap();
+        b.subtasks[0].state = "failed".into();
+        act(b, Action::Assign { id: "a".into(), role: "frontend".into(), model: None }, &agents()).unwrap();
+        assert_eq!(b.subtasks[0].max_steps, None, "the new agent's limit");
+    }
+
+    #[test]
     fn the_number_of_agents_is_limited() {
         let mut b = run(vec![sub("a", "backend", &[]), sub("b", "backend", &[])]);
         b.limits.max_agents = 1;
@@ -1390,6 +1505,23 @@ mod tests {
         finish(&mut b, "a", 1, true, "late", vec![]).unwrap();
         assert_eq!(b.subtasks[0].state, "cancelled");
         assert!(act(&mut b, Action::Retry { id: id("a") }, &[]).is_err());
+    }
+
+    #[test]
+    fn waiting_subtasks_can_be_revised_and_runs_are_summarized() {
+        let mut b = run(vec![sub("a", "backend", &[]), sub("b", "frontend", &["a"])]);
+        let revise = |task: &str, title: &str| Action::Revise { id: task.into(), title: title.into(), prompt: "new".into() };
+        assert_eq!(summarize(&b).outcome, "running");
+        started(&mut b);
+        assert!(act(&mut b, revise("a", "A2"), &agents()).is_err(), "a running subtask keeps its instructions");
+        assert!(act(&mut b, revise("b", " "), &agents()).is_err(), "a title is required");
+        act(&mut b, revise("b", "B2"), &agents()).unwrap();
+        assert_eq!((b.subtasks[1].title.as_str(), b.subtasks[1].prompt.as_str()), ("B2", "new"));
+        finish(&mut b, "a", 1, false, "boom", vec![]).unwrap();
+        let s = summarize(&b);
+        assert_eq!((s.subtasks, s.done, s.failed), (2, 0, 2));
+        cancel(&mut b);
+        assert_eq!(summarize(&b).outcome, "stopped");
     }
 
     #[test]

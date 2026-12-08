@@ -38,6 +38,7 @@ function baseContext(
     openNewPreview: noop,
     openGitGraph: noop,
     compareModels: noop,
+    openMissionControl: noop,
     toggleSourceControl: noop,
     closeActiveTabOrPane: noop,
     splitPaneRight: noop,

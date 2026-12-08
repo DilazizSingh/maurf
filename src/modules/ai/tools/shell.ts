@@ -186,6 +186,9 @@ export function buildShellTools(ctx: ToolContext) {
           confirmedTests.add(`${key}\n${confirmed}`);
           chosen = confirmed;
         }
+        // The agent's definition may not allow this command (agent_defs.rs).
+        const blocked = await saveShellTargets(ctx, "run_tests", chosen, root);
+        if (blocked) return blocked;
         return runLive(key, chosen, root, timeout_secs ?? 300, options);
       },
     }),
@@ -248,6 +251,8 @@ export function buildShellTools(ctx: ToolContext) {
         if (!chosen) return { error: "The user chose not to start the app." };
         const safety = checkShellCommand(chosen);
         if (!safety.ok) return { error: safety.reason };
+        const blocked = await saveShellTargets(ctx, "run_app", chosen, root);
+        if (blocked) return blocked;
         try {
           const handle = await native.shellBgSpawn(
             chosen,

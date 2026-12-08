@@ -30,6 +30,8 @@ type Props = {
   part: Extract<ToolUIPart, { state: "approval-requested" }>;
   toolName: string;
   onRespond: (approved: boolean) => void;
+  /** The chat that asks, when it is not the open one (Mission Control). */
+  sessionId?: string;
 };
 
 const TOOL_META: Record<string, { label: string; icon: typeof FilePlusIcon }> =
@@ -51,7 +53,7 @@ const TOOL_META: Record<string, { label: string; icon: typeof FilePlusIcon }> =
     delegate_tasks: { label: "Start specialist agents", icon: HierarchyIcon },
   };
 
-function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
+function AiToolApprovalImpl({ part, toolName, onRespond, sessionId }: Props) {
   const meta = TOOL_META[toolName];
   const label = meta?.label ?? toolName;
   const Icon = meta?.icon ?? ToolsIcon;
@@ -131,7 +133,7 @@ function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
             size="sm"
             variant="outline"
             onClick={() => {
-              grantForTask(useChatStore.getState().activeSessionId, grantKeys);
+              grantForTask(sessionId ?? useChatStore.getState().activeSessionId, grantKeys);
               onRespond(true);
             }}
             className="h-7 text-[11px]"

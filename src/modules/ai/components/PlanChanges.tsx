@@ -203,7 +203,7 @@ function ConflictStatus({ f }: { f: WorkspaceFileReview }) {
 }
 
 /** What one agent did, against what it started from. */
-function AgentChanges({ s }: { s: Subtask }) {
+export function AgentChanges({ s }: { s: Subtask }) {
   const closed = useBoardStore((st) => (s.workspace ? st.reviews[s.workspace]?.closed : false));
   const [files, setFiles] = useState<WorkspaceFileDiff[] | string | null>(null);
   useEffect(() => {

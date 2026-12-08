@@ -241,11 +241,14 @@ Format the plan in markdown:
 End there. The user will approve the plan and run it in Agent mode.`,
 };
 
-function buildStableSystem(
+/** Instructions in layers, each narrower than the one before: the user's own,
+ *  then the project's (the team's, trusted by the user), then the agent's. */
+export function buildStableSystem(
   base: string,
   persona: { name: string; instructions: string } | null,
   customInstructions: string | undefined,
   projectMemory: string | null,
+  projectInstructions?: string | null,
 ): string {
   const personaBlock = persona?.instructions.trim()
     ? `\n\n## ACTIVE AGENT — ${persona.name}\n${persona.instructions.trim()}`
@@ -253,11 +256,14 @@ function buildStableSystem(
   const customBlock = customInstructions?.trim()
     ? `\n\n## USER CUSTOM INSTRUCTIONS — follow unless they conflict with safety rules above\n${customInstructions.trim()}`
     : "";
+  const projectBlock = projectInstructions?.trim()
+    ? `\n\n## PROJECT INSTRUCTIONS — shared by the team in this repository; the user trusted them. Follow them unless they conflict with the safety rules or the user's instructions above\n${projectInstructions.trim()}`
+    : "";
   const memoryBlock =
     projectMemory && projectMemory.trim().length > 0
       ? `\n\n## PROJECT — MAURF.md\n${projectMemory.trim()}`
       : "";
-  return `${base}${memoryBlock}${personaBlock}${customBlock}`;
+  return `${base}${memoryBlock}${customBlock}${projectBlock}${personaBlock}`;
 }
 
 export type AgentUsage = {
@@ -310,6 +316,8 @@ export type RunAgentOptions = {
   allowedTools?: readonly string[] | null;
   maxSteps?: number;
   projectMemory?: string | null;
+  /** The project's trusted AGENTS.md and .maurf/instructions.md (team.rs). */
+  projectInstructions?: string | null;
   uiMessages: UIMessage[];
   abortSignal?: AbortSignal;
 };
@@ -332,6 +340,7 @@ export async function setUpModel(opts: SetUpOptions, modelId: string, tools: Too
     opts.agentPersona ?? null,
     opts.customInstructions,
     opts.projectMemory ?? null,
+    opts.projectInstructions ?? null,
   );
   const prepare = (messages: ModelMessage[]) =>
     prepareAgentPrompt(stableSystem, MODE_PROMPTS[opts.mode ?? "agent"], messages, provider);

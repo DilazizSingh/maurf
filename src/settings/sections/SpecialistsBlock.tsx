@@ -13,7 +13,7 @@ const RUNS = new Set(["bash_run", "bash_background", "run_tests", "run_app"]);
  * hand subtasks to them.
  */
 export function SpecialistsBlock() {
-  const roles = useAgentsStore((s) => s.roles);
+  const roles = useAgentsStore((s) => s.rolesFile);
   const path = useAgentsStore((s) => s.rolesPath);
   const error = useAgentsStore((s) => s.rolesError);
   const reload = useAgentsStore((s) => s.reloadRoles);

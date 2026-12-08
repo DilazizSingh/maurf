@@ -118,6 +118,7 @@ vi.mock("../store/chatRuntime", async () => {
     childRoles: new Map(),
     childRoots: new Map(),
     childModels: new Map(),
+    missionRuns: new Map(),
     setCoordinatorTools: vi.fn(),
     stopRun: vi.fn(async (session: string) => settle(session, "stopped")),
     getOrCreateChat: (session: string) => ({
@@ -146,10 +147,10 @@ vi.mock("../store/chatStore", () => ({
 }));
 
 import { useBoardStore } from "../store/boardStore";
-import { childModels, childRoles, childRoots, stopRun } from "../store/chatRuntime";
+import { childModels, childRoles, childRoots, missionRuns, stopRun } from "../store/chatRuntime";
 import { useTaskStore } from "../store/taskStore";
 import { useTeamStore } from "../store/teamStore";
-import { actOnPlan, afterReview, checkProject, followBus, runBoard, runPlan } from "./coordinator";
+import { actOnPlan, afterReview, checkProject, followBus, runBoard, runPlan, startMission } from "./coordinator";
 import type { BusMessage, SharedItem } from "./native";
 
 const API: NewSubtask = { id: "api", title: "API", role: "backend", prompt: "build api" };
@@ -218,6 +219,25 @@ describe("a plan of several agents", () => {
     await start([API]);
     rust.native.busInbox.mockResolvedValue(null);
     expect(runtime.sent).toHaveLength(4);
+  });
+
+  it("plans a Mission Control run with the picked agents, model and budget, and waits for review", async () => {
+    prefs.agentTeam.autoRun = true;
+    const session = startMission("  Ship login  ", { agents: ["frontend"], model: "m", budget: 2 });
+    expect(runtime.sent).toEqual([{ session, text: expect.stringContaining("<goal>\nShip login\n</goal>") }]);
+    expect(childModels.get(session)).toBe("m");
+    const run = runBoard(session, "Ship login", [API]);
+    await vi.waitFor(() => expect(useBoardStore.getState().bySession[session]?.state).toBe("draft"));
+    const [, , , subtasks, agents, limits] = rust.native.boardPlan.mock.calls[0] as unknown[];
+    expect(subtasks).toEqual([expect.objectContaining({ id: "api", model: "m" })]);
+    expect(agents).toEqual([{ id: "frontend" }]);
+    expect(limits).toMatchObject({ max_cost: 2 });
+    // Auto-run is on, and still nothing runs before the user's review.
+    expect(rust.native.boardAct).not.toHaveBeenCalled();
+    await actOnPlan(session, { kind: "cancel" });
+    expect(await run).toMatchObject({ state: "cancelled" });
+    missionRuns.delete(session);
+    childModels.delete(session);
   });
 
   it("starts by itself only with auto-run, and never as reviewed", async () => {

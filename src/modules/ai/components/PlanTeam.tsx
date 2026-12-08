@@ -31,7 +31,7 @@ export function useTeam(board: Board | undefined): Team | undefined {
   return team?.run === run ? team : undefined;
 }
 
-const nameOf = (board: Board, who: string) =>
+export const nameOf = (board: Board, who: string) =>
   who === "user" ? "You" : who === "orchestrator" ? "Orchestrator" : (board.subtasks.find((s) => s.id === who)?.title ?? who);
 
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });

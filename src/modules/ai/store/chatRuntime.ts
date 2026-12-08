@@ -37,6 +37,7 @@ import { createContextAwareTransport, type LiveSnapshot } from "../lib/transport
 import { native } from "../lib/native";
 import { setBudgetHold } from "../lib/nativeModel";
 import { buildTeamTools, TEAM_TOOLS } from "../tools/team";
+import { projectInstructions } from "../lib/teamSetup";
 import type { ToolContext } from "../tools/tools";
 import {
   budgetOverridden,
@@ -85,6 +86,20 @@ export const childRoots = new Map<string, string>();
 /** ...and the model (an option key) the user gave that subtask alone. */
 export const childModels = new Map<string, string>();
 
+/** What the user chose for a run started from Mission Control, by its coordinator chat. */
+export type MissionRun = {
+  /** Agent ids the plan may use; empty for all. */
+  agents: string[];
+  /** An option key, for the orchestrator and every subtask; null for Auto. */
+  model: string | null;
+  /** Dollars for the whole run; null for the setting. */
+  budget: number | null;
+};
+export const missionRuns = new Map<string, MissionRun>();
+
+/** Test runs from the agent library: the agent each chat tries, read-only. */
+export const trialRuns = new Map<string, string>();
+
 const runsSubtask = (sessionId: string) => boardOfChild(sessionId)?.subtask.state === "running";
 
 /** Adds the coordinator's tools to chats that are not themselves subtasks. */
@@ -101,6 +116,10 @@ function findRole(id: string | null | undefined): AgentRole | undefined {
 export function roleForNewTask(sessionId: string): string | null {
   const child = childRoles.get(sessionId);
   if (child) return child;
+  // The orchestrator of a Mission Control run plans with every tool, not as a specialist.
+  if (missionRuns.has(sessionId)) return null;
+  const trial = trialRuns.get(sessionId);
+  if (trial) return trial;
   const active = useAgentsStore.getState().activeId;
   return active.startsWith(ROLE_PREFIX) ? active.slice(ROLE_PREFIX.length) : null;
 }
@@ -175,7 +194,13 @@ export function liveSnapshot(): LiveSnapshot {
 
 const modeOf = (sessionId: string): AgentMode =>
   // A subtask was approved to make changes: switching the panel's mode later does not stop it.
-  childRoles.has(sessionId) ? "agent" : usePlanStore.getState().mode;
+  // A Mission Control run needs delegate_tasks, which Ask and Plan modes leave out.
+  // A test run of an agent is read-only, whatever its definition allows.
+  trialRuns.has(sessionId)
+    ? "ask"
+    : childRoles.has(sessionId) || missionRuns.has(sessionId)
+      ? "agent"
+      : usePlanStore.getState().mode;
 
 function makeChat(sessionId: string): Chat<UIMessage> {
   const isActive = () => useChatStore.getState().activeSessionId === sessionId;
@@ -220,6 +245,7 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       modeOf(sessionId) === "agent" && routeNextStep(sessionId, messages),
     getCustomInstructions: () =>
       usePreferencesStore.getState().customInstructions,
+    getProjectInstructions: projectInstructions,
     // A subtask whose agent was deleted since still gets no more than agents do.
     getAllowedTools: () => {
       const own =
@@ -228,7 +254,8 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       return own && runsSubtask(sessionId) ? [...own, ...TEAM_TOOLS] : own;
     },
     // Rust counts and limits a subtask's steps (agent_board.rs).
-    getMaxSteps: () => (runsSubtask(sessionId) ? 1000 : undefined),
+    // An agent file's own step limit holds in a chat too.
+    getMaxSteps: () => (runsSubtask(sessionId) ? 1000 : (findRole(getTask(sessionId)?.role)?.max_steps ?? undefined)),
     // A task keeps the role it started with, whatever is picked later.
     getAgentPersona: () => personaOf(getTask(sessionId)?.role),
     getLive: () => {

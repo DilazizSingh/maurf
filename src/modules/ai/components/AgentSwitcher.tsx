@@ -10,18 +10,26 @@ import { cn } from "@/lib/utils";
 import { useChatStore } from "../store/chatStore";
 import {
   AbsoluteIcon,
+  AiNetworkIcon,
   ArrowDown01Icon,
+  BookOpen01Icon,
+  Bug01Icon,
+  CloudServerIcon,
   CodeIcon,
+  DatabaseIcon,
   PaintBrush04Icon,
   PencilEdit02Icon,
+  RepeatIcon,
   Settings01Icon,
   ShieldUserIcon,
   SparklesIcon,
+  TestTube01Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { AgentIconId } from "../lib/agents";
+import { AGENT_COLOR, type AgentIconId } from "../lib/agents";
 import { useAgentsStore } from "../store/agentsStore";
+import { useMissionStore } from "../store/missionStore";
 
 const ICONS: Record<AgentIconId, typeof CodeIcon> = {
   coder: CodeIcon,
@@ -30,6 +38,12 @@ const ICONS: Record<AgentIconId, typeof CodeIcon> = {
   security: ShieldUserIcon,
   designer: PaintBrush04Icon,
   spark: SparklesIcon,
+  tester: TestTube01Icon,
+  debugger: Bug01Icon,
+  docs: BookOpen01Icon,
+  refactor: RepeatIcon,
+  devops: CloudServerIcon,
+  backend: DatabaseIcon,
 };
 
 export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
@@ -45,12 +59,13 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
 
   const active = list.find((a) => a.id === activeId) ?? list[0];
   const builtIn = list.filter((a) => a.builtIn && !a.roleId);
-  const specialists = list.filter((a) => a.roleId);
+  const specialists = list.filter((a) => a.roleId && a.builtIn);
   const custom = list.filter((a) => !a.builtIn);
   const ActiveIcon = ICONS[active.icon] ?? SparklesIcon;
 
   return (
-    <DropdownMenu>
+    // Agent files may have changed on disk since they were read.
+    <DropdownMenu onOpenChange={(open) => open && void useAgentsStore.getState().reloadRoles()}>
       <DropdownMenuTrigger asChild>
         <Button
           size="xs"
@@ -131,10 +146,11 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
           <>
             <DropdownMenuSeparator />
             <div className="px-2 pt-1 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-              Custom
+              Your agents
             </div>
             {custom.map((a) => {
               const Icon = ICONS[a.icon] ?? SparklesIcon;
+              const tint = a.color ? AGENT_COLOR[a.color]?.text : undefined;
               return (
                 <DropdownMenuItem
                   key={a.id}
@@ -148,7 +164,7 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
                     icon={Icon}
                     size={13}
                     strokeWidth={1.75}
-                    className="mt-0.5 text-muted-foreground"
+                    className={cn("mt-0.5", tint ?? "text-muted-foreground")}
                   />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate">{a.name}</span>
@@ -178,6 +194,13 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
         >
           <HugeiconsIcon icon={Settings01Icon} size={12} strokeWidth={1.75} />
           Manage agents…
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => useMissionStore.getState().openLibrary()}
+          className="gap-2 text-[12px] text-muted-foreground"
+        >
+          <HugeiconsIcon icon={AiNetworkIcon} size={12} strokeWidth={1.75} />
+          Agent library…
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

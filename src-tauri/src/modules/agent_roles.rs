@@ -82,7 +82,7 @@ const DELEGATED_TOOLS: &[&str] = &[
 ];
 
 /// Someone a subtask can be given to: a role or a custom agent.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, Default)]
 pub struct Agent {
     pub id: String,
     #[serde(default)]
@@ -91,6 +91,9 @@ pub struct Agent {
     pub description: String,
     #[serde(default)]
     pub tools: Vec<String>,
+    /// Its definition's step limit, under the plan's.
+    #[serde(default)]
+    pub max_steps: Option<u32>,
 }
 
 impl Agent {
@@ -257,10 +260,10 @@ mod tests {
         let mut agents: Vec<Agent> = parse(DEFAULTS)
             .unwrap()
             .into_iter()
-            .map(|r| Agent { id: r.id, name: r.name, description: r.description, tools: r.tools })
+            .map(|r| Agent { id: r.id, name: r.name, description: r.description, tools: r.tools, max_steps: None })
             .collect();
-        agents.push(Agent { id: "a-1".into(), name: "Shader wizard".into(), description: "WebGL shaders".into(), tools: vec!["edit".into()] });
-        agents.push(Agent { id: "a-2".into(), name: "Reader".into(), description: "Explains shaders".into(), tools: vec!["read_file".into()] });
+        agents.push(Agent { id: "a-1".into(), name: "Shader wizard".into(), description: "WebGL shaders".into(), tools: vec!["edit".into()], max_steps: None });
+        agents.push(Agent { id: "a-2".into(), name: "Reader".into(), description: "Explains shaders".into(), tools: vec!["read_file".into()], max_steps: None });
         let best = |text: &str, files: &[&str]| {
             let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
             best_agent(&agents, text, &files).unwrap().id.clone()

@@ -121,9 +121,57 @@ pub fn redact_code(text: &str) -> Cow<'_, str> {
     replace(out, &CODE_ASSIGN, "${1}${2}<REDACTED>${2}")
 }
 
+/// Masks everything `secret_kind` would find, for text that leaves the
+/// machine in a shared file. Returns the text and how many secrets it masked.
+pub fn scrub(text: &str) -> (String, usize) {
+    let mut n = 0;
+    let mut out = |text: Cow<'_, str>, re: &Regex, with: &dyn Fn(&regex::Captures) -> String| -> String {
+        re.replace_all(&text, |c: &regex::Captures| {
+            let masked = with(c);
+            if masked != c[0] {
+                n += 1;
+            }
+            masked
+        })
+        .into_owned()
+    };
+    let mut s = text.to_string();
+    for (kind, re) in PATTERNS.iter() {
+        s = out(Cow::Owned(s), re, &|_| format!("<REDACTED:{kind}>"));
+    }
+    s = out(Cow::Owned(s), &PRIVATE_KEY, &|_| "<REDACTED:private key>".into());
+    s = out(Cow::Owned(s), &URL_LOGIN, &|c| if is_placeholder(&c[1]) { c[0].to_string() } else { c[0].replace(&c[1], "<REDACTED>") });
+    s = out(Cow::Owned(s), &ENV_ASSIGN, &|c| if c[0].contains("<REDACTED") { c[0].to_string() } else { format!("{}={}<REDACTED>{}", &c[1], &c[2], &c[2]) });
+    s = out(Cow::Owned(s), &STATED, &|c| {
+        let value = &c[2];
+        let odd = value.chars().any(|c| c.is_ascii_digit() || "!@#$%^&*+=~".contains(c));
+        let assigned = c[1].to_lowercase().starts_with("pass") && c[0].contains(['=', ':']) && value.len() >= 6;
+        if is_placeholder(value) || value.contains("REDACTED") || !(odd || assigned) { c[0].to_string() } else { c[0].replace(value, "<REDACTED>") }
+    });
+    s = out(Cow::Owned(s), &LONG_WORD, &|c| {
+        let w = &c[0];
+        let random = w.bytes().filter(u8::is_ascii_digit).count() >= 3 && w.bytes().any(|b| b.is_ascii_uppercase()) && w.bytes().any(|b| b.is_ascii_lowercase());
+        if random { "<REDACTED:token>".into() } else { w.to_string() }
+    });
+    (s, n)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{redact, redact_code, secret_kind};
+    use super::{redact, redact_code, scrub, secret_kind};
+
+    #[test]
+    fn scrub_leaves_nothing_secret_kind_would_find() {
+        let leaky = "use sk-proj-abcdefghijklmnopqrstuvwx, the password is hunter2!, \
+            https://me:s3cret@host/x, OPENAI_API_KEY=abc123, id Zx9Qw8Er7Ty6Ui5Op4As3Df2Gh1Jk0Lm here, \
+            -----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----";
+        assert!(secret_kind(leaky).is_some());
+        let (clean, n) = scrub(leaky);
+        assert_eq!(secret_kind(&clean), None, "{clean}");
+        assert!(n >= 5, "{n}: {clean}");
+        let plain = "Run cargo test, then read the token docs. The password is stored in the keychain.";
+        assert_eq!(scrub(plain), (plain.to_string(), 0));
+    }
 
     #[test]
     fn masks_known_token_shapes_and_assignments() {

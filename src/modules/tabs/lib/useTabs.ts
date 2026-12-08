@@ -133,6 +133,13 @@ export type CompareTab = TabBase & {
   title: string;
 };
 
+/** Mission Control: the agents of every plan at work; its data is in boardStore. */
+export type MissionTab = TabBase & {
+  id: number;
+  kind: "mission";
+  title: string;
+};
+
 export type Tab =
   | TerminalTab
   | EditorTab
@@ -142,7 +149,8 @@ export type Tab =
   | GitDiffTab
   | GitHistoryTab
   | GitCommitFileDiffTab
-  | CompareTab;
+  | CompareTab
+  | MissionTab;
 
 export type TabPatch = Partial<{
   title: string;
@@ -481,10 +489,11 @@ export function planCloseOtherTabs(
 // shows it.
 export function canReplaceLastTab(
   tab: Tab,
-): tab is GitHistoryTab | CompareTab | TerminalTab {
+): tab is GitHistoryTab | CompareTab | MissionTab | TerminalTab {
   return (
     tab.kind === "git-history" ||
     tab.kind === "compare" ||
+    tab.kind === "mission" ||
     tab.kind === "terminal"
   );
 }
@@ -1290,6 +1299,20 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     setActiveId(id);
   }, [setTabs, setActiveId]);
 
+  const openMissionTab = useCallback(() => {
+    const spaceId = activeSpaceIdRef.current;
+    const open = tabsRef.current.find(
+      (t) => t.kind === "mission" && t.spaceId === spaceId,
+    );
+    const id = open?.id ?? nextIdRef.current++;
+    if (!open) {
+      const tab: MissionTab = { id, kind: "mission", spaceId, title: "Mission Control" };
+      tabsRef.current = [...tabsRef.current, tab];
+      setTabs(tabsRef.current);
+    }
+    setActiveId(id);
+  }, [setTabs, setActiveId]);
+
   const openCommitFileDiffTab = useCallback(
     (input: {
       repoRoot: string;
@@ -1682,6 +1705,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     openGitDiffTab,
     openCommitHistoryTab,
     openCompareTab,
+    openMissionTab,
     openCommitFileDiffTab,
     setAiDiffStatus,
     settleAiDiffTab,

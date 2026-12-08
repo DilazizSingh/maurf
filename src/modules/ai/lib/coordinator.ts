@@ -12,6 +12,8 @@ import {
   childRoles,
   childRoots,
   getOrCreateChat,
+  type MissionRun,
+  missionRuns,
   setCoordinatorTools,
   stopRun,
   targetForChat,
@@ -32,6 +34,8 @@ import {
   native,
 } from "./native";
 import { loadMessages } from "./sessions";
+import { teamDirective } from "./slashCommands";
+import { teamRunBudget } from "./teamSetup";
 import { resumeTask } from "./taskRuntime";
 import { cleanUpPlan, setReviewedListener } from "./workspaceReview";
 
@@ -453,6 +457,14 @@ export function boardSummary(b: Board) {
   };
 }
 
+/** The agents a chat's plans may use: those picked for its Mission Control run, else all. */
+function agentsFor(session: string) {
+  const all = delegates(useAgentsStore.getState());
+  const picked = missionRuns.get(session)?.agents ?? [];
+  const some = all.filter((a) => picked.includes(a.id));
+  return some.length ? some : all;
+}
+
 export async function runBoard(
   parent: string,
   goal: string,
@@ -462,30 +474,54 @@ export async function runBoard(
   const root = useChatStore.getState().live.getWorkspaceRoot();
   if (!root) return { error: "Open a project folder first: delegated agents work in isolated copies of it." };
   const team = usePreferencesStore.getState().agentTeam;
+  const mission = missionRuns.get(parent);
   const { set, setDraft } = useBoardStore.getState();
   try {
     set(
-      await native.boardPlan(parent, root, goal, subtasks, delegates(useAgentsStore.getState()), {
-        max_running: team.maxRunning,
-        max_agents: team.maxAgents,
-        max_total_steps: team.maxSteps,
-        max_subtask_steps: team.maxAgentSteps,
-        max_tokens: team.maxTokens,
-        max_cost: team.maxCost,
-        max_disk_gb: team.maxDiskGb,
-      }),
+      await native.boardPlan(
+        parent,
+        root,
+        goal,
+        subtasks.map((s) => ({ ...s, model: s.model ?? mission?.model ?? null })),
+        agentsFor(parent),
+        {
+          max_running: team.maxRunning,
+          max_agents: team.maxAgents,
+          max_total_steps: team.maxSteps,
+          max_subtask_steps: team.maxAgentSteps,
+          max_tokens: team.maxTokens,
+          max_cost: mission?.budget ?? teamRunBudget(team.maxCost),
+          max_disk_gb: team.maxDiskGb,
+        },
+      ),
     );
     setDraft(parent, undefined);
   } catch (e) {
     return { error: String(e) };
   }
-  const summary = boardSummary(await drive(parent, team.autoRun, signal));
+  // A run started from Mission Control always waits for the user's review.
+  const summary = boardSummary(await drive(parent, team.autoRun && !mission, signal));
   const shared = await native.busDigest(parent).catch(() => null);
   return { ...summary, shared_context: shared ?? undefined };
 }
 
+/** Starts a run from Mission Control: a new chat whose main agent plans the goal
+ *  with the picked agents. The plan waits for the user's review. */
+export function startMission(goal: string, run: MissionRun): string {
+  const root = useChatStore.getState().live.getWorkspaceRoot();
+  if (!root) throw new Error("Open a project folder first: agents work in isolated copies of it.");
+  const oneLine = goal.trim().replace(/\s+/g, " ");
+  const session = useChatStore
+    .getState()
+    .addBackgroundSession(`Run · ${oneLine.length > 48 ? `${oneLine.slice(0, 48)}…` : oneLine}`);
+  missionRuns.set(session, run);
+  if (run.model) childModels.set(session, run.model);
+  void getOrCreateChat(session).sendMessage({ text: teamDirective(goal.trim()) });
+  return session;
+}
+
 export function buildCoordinatorTools(sessionId: string, _ctx: ToolContext): ToolSet {
-  const agents = delegates(useAgentsStore.getState());
+  const agents = agentsFor(sessionId);
   if (agents.length === 0) return {};
   return {
     delegate_tasks: tool({

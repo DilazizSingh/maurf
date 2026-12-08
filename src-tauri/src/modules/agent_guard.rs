@@ -13,6 +13,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::modules::agent_confine::{self, Copy};
+use crate::modules::agent_defs;
 use crate::modules::workspace::{resolve_path, WorkspaceEnv};
 
 /// A full-file overwrite asks once the task has already changed this many files.
@@ -112,6 +113,9 @@ pub struct ActionInput {
     /// The isolated copy a command must stay in.
     #[serde(skip)]
     pub copy: Option<Copy>,
+    /// The agent acting: its definition may forbid this (agent_defs.rs).
+    #[serde(default)]
+    pub agent: Option<String>,
 }
 
 #[derive(Serialize, Debug)]
@@ -775,7 +779,9 @@ pub async fn agent_assess_action(
         let ws = WorkspaceEnv::from_option(workspace);
         let mut found = assess(&input, |p| Path::new(&resolve_path(p, &ws)).exists());
         let copy = input.root.as_deref().and_then(agent_confine::around);
-        found.refused = copy.zip(input.command).and_then(|(copy, command)| copy.refuse_command(&command, &input.cwd.unwrap_or(copy.dir())));
+        // What the agent's own definition forbids comes first.
+        let forbidden = input.agent.as_deref().and_then(|a| agent_defs::refusal(a, &input.tool, input.command.as_deref()));
+        found.refused = forbidden.or_else(|| copy.zip(input.command).and_then(|(copy, command)| copy.refuse_command(&command, &input.cwd.unwrap_or(copy.dir()))));
         found.ask &= found.refused.is_none();
         Ok(found)
     })

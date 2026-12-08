@@ -3,6 +3,7 @@ import {
   Add01Icon,
   ArrowDown01Icon,
   ArrowLeft01Icon,
+  AiNetworkIcon,
   ArrowUpRight01Icon,
   BrainIcon,
   Cancel01Icon,
@@ -17,8 +18,10 @@ import { cn } from "@/lib/utils";
 import { AgentsSection } from "@/settings/sections/AgentsSection";
 import { ModelsSection } from "@/settings/sections/ModelsSection";
 import { useComposer } from "../lib/composer";
-import { CHAT_VIEW_THROTTLE_MS, getOrCreateChat } from "../store/chatRuntime";
+import { useBoardStore } from "../store/boardStore";
+import { CHAT_VIEW_THROTTLE_MS, childRoles, getOrCreateChat, missionRuns } from "../store/chatRuntime";
 import { useChatStore } from "../store/chatStore";
+import { useTaskStore } from "../store/taskStore";
 import { AiComposerInput } from "./AiComposerInput";
 import { Body, ContextIndicator, SessionPicker } from "./AiMiniWindow";
 import { ComposerActions, ModelDropdown } from "./AiStatusBarControls";
@@ -26,9 +29,10 @@ import { ChipsRow } from "./ChipsRow";
 import { ContextUsed } from "./ContextUsed";
 import { StaleContextNotice } from "./StaleContextNotice";
 import { HistoryView } from "./HistoryView";
-import { MemoryView } from "./MemoryView";
+import { ProjectView } from "./ProjectView";
 import { ModelSelector } from "./ModelSelector";
 import { LeftoverNotice } from "./LeftoverNotice";
+import { TeamNotice } from "./TeamNotice";
 import { PlanBoard } from "./PlanBoard";
 import { PlanDiffReview } from "./PlanDiffReview";
 import { ScoreboardView } from "./ScoreboardView";
@@ -71,7 +75,7 @@ export function AiAgentPanel({ hasComposer }: Props) {
             {settings
               ? "AI settings"
               : memory
-                ? "Project memory"
+                ? "Project"
                 : scores
                   ? "Model scoreboard"
                   : usage
@@ -97,6 +101,7 @@ export function AiAgentPanel({ hasComposer }: Props) {
         {!chat ? <span className="flex-1" /> : null}
         {chat && hasComposer ? <SpendIndicator /> : null}
         {chat && hasComposer ? <TaskIndicator /> : null}
+        {chat && hasComposer ? <MissionIndicator /> : null}
         {chat && hasComposer ? (
           <div className="flex min-w-0">
             <SessionPicker />
@@ -110,7 +115,7 @@ export function AiAgentPanel({ hasComposer }: Props) {
           <HugeiconsIcon icon={WorkHistoryIcon} size={14} strokeWidth={1.75} />
         </HeaderButton>
         <HeaderButton
-          label={memory ? "Back to chat" : "Project memory: what the agent remembers here"}
+          label={memory ? "Back to chat" : "Project: memory, team instructions, team models and shared chats"}
           pressed={memory}
           onClick={() => setView(memory ? "chat" : "memory")}
         >
@@ -153,7 +158,7 @@ export function AiAgentPanel({ hasComposer }: Props) {
       {history ? (
         <HistoryView />
       ) : memory ? (
-        <MemoryView />
+        <ProjectView />
       ) : scores ? (
         <ScoreboardView />
       ) : usage ? (
@@ -178,6 +183,36 @@ export function AiAgentPanel({ hasComposer }: Props) {
       {chat && !hasComposer ? <DisabledComposer /> : null}
       <PlanDiffReview />
     </div>
+  );
+}
+
+/** How many plan agents work now, and the way to Mission Control. */
+function MissionIndicator() {
+  const working = useBoardStore((s) =>
+    Object.values(s.bySession).reduce((n, b) => n + b.subtasks.filter((x) => x.state === "running").length, 0),
+  );
+  const asking = useTaskStore(
+    (s) =>
+      Object.values(s.bySession).filter(
+        (t) => t.state === "awaiting-approval" && (childRoles.has(t.sessionId) || missionRuns.has(t.sessionId)),
+      ).length,
+  );
+  const label = asking
+    ? `Mission Control: ${asking} agent${asking === 1 ? "" : "s"} waiting for your approval`
+    : working
+      ? `Mission Control: ${working} agent${working === 1 ? "" : "s"} working`
+      : "Mission Control: run several agents on one goal";
+  return (
+    // Idle on a narrow panel it gives way to the chat picker; the palette opens it too.
+    <span className={working || asking ? "flex shrink-0" : "hidden shrink-0 @min-[21rem]:flex"}>
+      <HeaderButton label={label} onClick={() => useChatStore.getState().live.openMission()}>
+        <span className={cn("flex items-center gap-1", asking ? "text-attention" : working ? "text-brand-strong" : "")}>
+          <HugeiconsIcon icon={AiNetworkIcon} size={14} strokeWidth={1.75} />
+          {working || asking ? <span className="text-[11px] font-medium tabular-nums">{asking || working}</span> : null}
+          {asking ? <span aria-hidden className="size-1.5 rounded-full bg-attention maurf-attention-pulse" /> : null}
+        </span>
+      </HeaderButton>
+    </span>
   );
 }
 
@@ -310,6 +345,7 @@ function ChatWithComposer({ sessionId }: { sessionId: string }) {
       <div className="shrink-0 border-t border-border px-3 pt-2 pb-2.5">
         <div className="flex flex-col gap-2">
           <LeftoverNotice />
+          <TeamNotice />
           <StaleContextNotice sessionId={sessionId} />
           <ContextUsed sessionId={sessionId} />
           <ChipsRow

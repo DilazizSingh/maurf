@@ -10,6 +10,8 @@ import {
 import type { EditorPaneHandle } from "@/modules/editor";
 import type { Tab } from "@/modules/tabs";
 import type { Live } from "../store/chatStore";
+import { useAgentsStore } from "../store/agentsStore";
+import { loadProject } from "./teamSetup";
 import { redactSensitive } from "./redact";
 
 type TuiWaitResult = "ready" | "gone" | "timeout";
@@ -37,6 +39,7 @@ type Params = {
   home: string | null;
   openPreviewTab: (url: string) => void;
   openCompareTab: () => void;
+  openMissionTab: () => void;
   openFileAt: (path: string, line: number) => void;
   newAgentTab: (
     cwd: string | undefined,
@@ -57,6 +60,12 @@ type Params = {
  */
 export function useAiLiveBridge(params: Params) {
   const { setLive, terminalRefs, editorRefs } = params;
+  // A project's own agents (.maurf/agents) come and go with it.
+  useEffect(() => {
+    void useAgentsStore.getState().reloadRoles(params.explorerRoot);
+    // ...and so do its instructions and model config (team.rs).
+    void loadProject(params.explorerRoot);
+  }, [params.explorerRoot]);
   const ref = useRef(params);
   // A Compare tab asks about what was on screen before it.
   const comparing = params.tabs.some(
@@ -146,6 +155,7 @@ export function useAiLiveBridge(params: Params) {
         return true;
       },
       openCompare: () => ref.current.openCompareTab(),
+      openMission: () => ref.current.openMissionTab(),
       spawnManagedAgent: (prompt: string, sessionId: string) => {
         const trimmed = prompt.trim();
         if (!trimmed) return null;

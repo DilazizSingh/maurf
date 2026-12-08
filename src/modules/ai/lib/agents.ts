@@ -7,7 +7,13 @@ export type AgentIconId =
   | "reviewer"
   | "security"
   | "designer"
-  | "spark";
+  | "spark"
+  | "tester"
+  | "debugger"
+  | "docs"
+  | "refactor"
+  | "devops"
+  | "backend";
 
 export type Agent = {
   id: string;
@@ -16,8 +22,22 @@ export type Agent = {
   instructions: string;
   icon: AgentIconId;
   builtIn: boolean;
-  /** Set for a specialist from `agent-roles.toml`: its role id. */
+  /** Set for a specialist from `agent-roles.toml` or an agent file: its role id. */
   roleId?: string;
+  /** An agent file's color (agent_defs.rs COLORS). */
+  color?: string;
+};
+
+/** An agent file's color: its icon's text and the chip behind it. The 700 and
+ *  300 shades keep the icon at 3:1 or more on light and dark surfaces. */
+export const AGENT_COLOR: Record<string, { text: string; chip: string }> = {
+  lime: { text: "text-brand-strong", chip: "bg-brand-strong/12" },
+  sky: { text: "text-sky-700 dark:text-sky-300", chip: "bg-sky-500/12" },
+  teal: { text: "text-teal-700 dark:text-teal-300", chip: "bg-teal-500/12" },
+  violet: { text: "text-violet-700 dark:text-violet-300", chip: "bg-violet-500/12" },
+  rose: { text: "text-rose-700 dark:text-rose-300", chip: "bg-rose-500/12" },
+  amber: { text: "text-amber-700 dark:text-amber-300", chip: "bg-amber-500/12" },
+  slate: { text: "text-slate-600 dark:text-slate-300", chip: "bg-slate-500/12" },
 };
 
 /** Agent ids of specialists are `role:<role id>`. */
@@ -29,15 +49,25 @@ const ROLE_ICONS: Record<string, AgentIconId> = {
   testing: "reviewer",
 };
 
-export function roleAgent(r: { id: string; name: string; description: string; instructions: string }): Agent {
+export function roleAgent(r: {
+  id: string;
+  name: string;
+  description: string;
+  instructions: string;
+  icon?: string;
+  color?: string;
+  custom?: boolean;
+}): Agent {
   return {
     id: `${ROLE_PREFIX}${r.id}`,
     name: r.name,
     description: r.description,
     instructions: r.instructions,
-    icon: ROLE_ICONS[r.id] ?? "spark",
-    builtIn: true,
+    icon: (r.icon as AgentIconId | undefined) ?? ROLE_ICONS[r.id] ?? "spark",
+    // An agent file's agent is the user's: listed with their own.
+    builtIn: !r.custom,
     roleId: r.id,
+    color: r.color,
   };
 }
 

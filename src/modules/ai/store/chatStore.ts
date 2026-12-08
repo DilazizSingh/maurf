@@ -42,6 +42,8 @@ export type Live = {
   openPreview: (url: string) => boolean;
   /** Shows the Compare tab (compareStore). */
   openCompare: () => void;
+  /** Shows the Mission Control tab: the plans' agents at work. */
+  openMission: () => void;
   spawnManagedAgent: (
     prompt: string,
     sessionId: string,
@@ -207,6 +209,7 @@ const NOOP_LIVE: Live = {
   getContextSignals: () => ({ active: null, open: [], selection: null, terminal: null, cwd: null }),
   openPreview: () => false,
   openCompare: () => {},
+  openMission: () => {},
   spawnManagedAgent: () => null,
   readLeafBuffer: () => null,
   openFileAt: () => {},

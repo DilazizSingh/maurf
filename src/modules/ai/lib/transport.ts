@@ -44,6 +44,8 @@ type Deps = {
   /** Auto, between the steps of a run: true when `getModelId` changed. */
   onNextStep?: (messages: UIMessage[]) => Promise<boolean>;
   getCustomInstructions: () => string;
+  /** The project's trusted instructions, read for each request. */
+  getProjectInstructions?: () => Promise<string>;
   getAgentPersona: () => { name: string; instructions: string } | null;
   getLive: () => LiveSnapshot;
   getLmstudioBaseURL?: () => string | undefined;
@@ -135,6 +137,7 @@ export function createContextAwareTransport(deps: Deps) {
       keys: deps.getKeys(),
       modelId,
       customInstructions: deps.getCustomInstructions(),
+      projectInstructions: (await deps.getProjectInstructions?.()) ?? null,
       agentPersona: deps.getAgentPersona(),
       toolContext: deps.toolContext,
       onStep: deps.onStep,

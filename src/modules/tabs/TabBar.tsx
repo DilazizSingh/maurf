@@ -38,6 +38,7 @@ import {
   Globe02Icon,
   IncognitoIcon,
   LayoutThreeColumnIcon,
+  AiNetworkIcon,
   Message02Icon,
   PencilEdit02Icon,
   Tick02Icon,
@@ -736,6 +737,16 @@ export function TabIcon({ tab }: { tab: Tab }) {
     return (
       <HugeiconsIcon
         icon={Clock01Icon}
+        size={14}
+        strokeWidth={2}
+        className="shrink-0"
+      />
+    );
+  }
+  if (tab.kind === "mission") {
+    return (
+      <HugeiconsIcon
+        icon={AiNetworkIcon}
         size={14}
         strokeWidth={2}
         className="shrink-0"

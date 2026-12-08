@@ -12,6 +12,7 @@ import { cleanUpPlan, cleanUpWorkspace, mergeWorkspace, openWorkspaceReview } fr
 import { boardOfChild, useBoardStore } from "../store/boardStore";
 import { stopRun } from "../store/chatRuntime";
 import { useChatStore } from "../store/chatStore";
+import { useMissionStore } from "../store/missionStore";
 import { useTaskStore } from "../store/taskStore";
 import { providerWaitLabel, RoleBadge } from "./AgentTaskHeader";
 import { Chip } from "./HistoryView";
@@ -38,8 +39,8 @@ const BOARD_STATE: Partial<Record<Board["state"], string>> = {
 };
 
 /** The user's decisions; a refusal (limits, attempts) is Rust's to explain. */
-const orSay = (work: Promise<unknown>) => work.catch((e) => toast.error("Not possible", { description: String(e) }));
-const act = (session: string, action: BoardAction) => orSay(actOnPlan(session, action));
+export const orSay = (work: Promise<unknown>) => work.catch((e) => toast.error("Not possible", { description: String(e) }));
+export const act = (session: string, action: BoardAction) => orSay(actOnPlan(session, action));
 
 type Tab = "tasks" | "changes" | "messages" | "shared";
 
@@ -124,6 +125,17 @@ export function PlanBoard({ sessionId }: { sessionId: string }) {
             className={cn("shrink-0 text-muted-foreground transition-transform", open ? "" : "-rotate-90")}
           />
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            useMissionStore.getState().pick(sessionId);
+            useChatStore.getState().live.openMission();
+          }}
+          title="Watch and steer this plan's agents in Mission Control"
+          className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Mission Control
+        </button>
         {live ? (
           <button
             type="button"
@@ -201,7 +213,7 @@ export function PlanBoard({ sessionId }: { sessionId: string }) {
 }
 
 /** The plan can't go on by itself: why, and the ways forward. */
-function Decision({ board }: { board: Board }) {
+export function Decision({ board }: { board: Board }) {
   const { session, hold, merge, state } = board;
   const why =
     hold ??
@@ -306,7 +318,7 @@ const VERIFIED: Partial<Record<BoardMerge["state"], string>> = {
 };
 
 /** The checks in the project, after the user accepted changes. */
-function Verified({ board }: { board: Board }) {
+export function Verified({ board }: { board: Board }) {
   const v = board.verified;
   if (!v || !VERIFIED[v.state]) return null;
   const stop = () =>
@@ -337,7 +349,7 @@ function Verified({ board }: { board: Board }) {
 }
 
 /** What the agents made together, and how its checks went. */
-function Result({ board, review: openReview }: { board: Board; review: () => void }) {
+export function Result({ board, review: openReview }: { board: Board; review: () => void }) {
   const m = board.merge;
   const review = useBoardStore((s) => (m?.workspace ? s.reviews[m.workspace] : undefined));
   const [busy, setBusy] = useState(false);
@@ -399,7 +411,7 @@ const DOT: Partial<Record<NonNullable<Board["merge"]>["state"], string>> = {
   ask: "bg-amber-500",
 };
 
-function GitQuestion({ answer }: { answer: (useGit: boolean) => void }) {
+export function GitQuestion({ answer }: { answer: (useGit: boolean) => void }) {
   return (
     <div className="mx-2 mb-2 rounded-md border border-amber-500/40 bg-amber-500/8 px-2.5 py-2 text-[11.5px]">
       <p className="font-medium text-foreground">How should agents get their own working copy?</p>
@@ -550,7 +562,7 @@ function SubtaskRow({ s, board }: { s: Subtask; board: Board }) {
 }
 
 /** Another agent or model for a subtask; a running one starts over. */
-function Reassign({ s, board, done }: { s: Subtask; board: Board; done: () => void }) {
+export function Reassign({ s, board, done }: { s: Subtask; board: Board; done: () => void }) {
   const [role, setRole] = useState(s.role);
   const [model, setModel] = useState(s.model);
   return (

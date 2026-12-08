@@ -21,6 +21,7 @@ import {
   type Snippet,
 } from "@/modules/ai/lib/snippets";
 import { newAgentId, useAgentsStore } from "@/modules/ai/store/agentsStore";
+import { useMissionStore } from "@/modules/ai/store/missionStore";
 import {
   newSnippetId,
   useSnippetsStore,
@@ -50,6 +51,30 @@ const ICON_OPTIONS: AgentIconId[] = [
   "designer",
   "spark",
 ];
+
+/** Custom agents with their own tools and permissions live in Mission Control. */
+function LibraryLink() {
+  const count = useAgentsStore((s) => s.library?.agents.length ?? 0);
+  return (
+    <section className="flex items-center gap-3 rounded-md border border-border bg-card/60 px-3 py-2.5">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-[12px] font-medium text-foreground">Agent library</span>
+        <span className="text-[11px] leading-snug text-muted-foreground">
+          {count ? `${count} custom agent${count === 1 ? "" : "s"}. ` : ""}
+          Build agents with their own tools, permissions and model, start from ten templates, and share them as files.
+        </span>
+      </span>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-7 shrink-0 px-2 text-[11px]"
+        onClick={() => useMissionStore.getState().openLibrary()}
+      >
+        Open library
+      </Button>
+    </section>
+  );
+}
 
 export function AgentsSection() {
   const customInstructions = usePreferencesStore((s) => s.customInstructions);
@@ -87,6 +112,8 @@ export function AgentsSection() {
       <AgentTeamBlock />
 
       <MemoryBlock />
+
+      <LibraryLink />
 
       <SpecialistsBlock />
 

@@ -65,6 +65,8 @@ export type TestSummary = {
 
 export type ActionInput = {
   tool: string;
+  /** The task's agent: its definition may forbid the action. */
+  agent?: string | null;
   command?: string | null;
   paths: string[];
   root: string | null;
@@ -189,7 +191,60 @@ export type AgentRole = {
   /** The only tools a task with this role is given. */
   tools: string[];
   model: string | null;
+  /** A file-defined agent's step limit (agent_defs.rs). */
+  max_steps?: number | null;
+  icon?: string;
+  color?: string;
+  /** Defined by an agent file, not agent-roles.toml. */
+  custom?: boolean;
 };
+
+/** A custom agent as its file says (agent_defs.rs). */
+export type AgentDef = {
+  name: string;
+  description: string;
+  icon: string;
+  color: string;
+  /** A model id, "coding", "reasoning" or "fast"; "" or "routing" lets routing choose. */
+  model: string;
+  max_steps?: number | null;
+  tools: string[];
+  instructions: string;
+  permissions: { files: "read-only" | "edit"; commands: string[]; network: boolean };
+  context: { focus: string[]; ignore: string[] };
+};
+
+export type AgentProblem = { level: "error" | "warning"; field: string; message: string };
+
+export type LoadedAgent = {
+  /** `<name>` for the user's, `@<name>` for a project's, `template:…` for templates. */
+  id: string;
+  source: "global" | "project" | "template" | "user-template";
+  file: string;
+  markdown: boolean;
+  def: AgentDef;
+  /** The tools it gets: those it lists that its permissions allow. */
+  tools: string[];
+  persona: string;
+  elevated: boolean;
+  enabled: boolean;
+  why_disabled: string | null;
+  problems: AgentProblem[];
+};
+
+export type AgentLibrary = {
+  agents: LoadedAgent[];
+  templates: LoadedAgent[];
+  errors: { file: string; error: string }[];
+  project: { root: string; hash: string; trusted: boolean; needs_trust: boolean } | null;
+  global_dir: string;
+  project_dir: string | null;
+  known_tools: string[];
+  icons: string[];
+  colors: string[];
+};
+
+export type AgentScope = "global" | "project" | "template";
 
 export type RolesLoad = {
   roles: AgentRole[];
@@ -243,6 +298,9 @@ export type Subtask = {
   attempts: number;
   /** The subtask whose agent handed this work over. */
   from: string | null;
+  /** What its agents' requests used, every attempt included. */
+  tokens: number;
+  cost: number;
 };
 
 export type BoardLimits = {
@@ -316,7 +374,106 @@ export type BoardAction =
   | { kind: "run"; shared: string | null; reviewed: boolean }
   | { kind: "retry" | "skip" | "accept"; id: string }
   | { kind: "assign"; id: string; role: string; model: string | null }
+  | { kind: "revise"; id: string; title: string; prompt: string }
   | { kind: "raise" | "recheck" | "finish" | "replan" | "cancel" };
+
+/** One plan in the run history (agent_board.rs). */
+export type RunSummary = {
+  session: string;
+  goal: string;
+  state: Board["state"];
+  created_ms: number;
+  root: string;
+  tokens: number;
+  cost: number;
+  unpriced: boolean;
+  max_cost: number;
+  subtasks: number;
+  done: number;
+  failed: number;
+  outcome:
+    | "review"
+    | "running"
+    | "checking"
+    | "replanning"
+    | "passed"
+    | "unchecked"
+    | "checks-failed"
+    | "conflicts"
+    | "done"
+    | "stopped"
+    | "interrupted";
+};
+
+/** A project instructions file (team.rs). */
+export type InstructionSource = {
+  file: "AGENTS.md" | ".maurf/instructions.md";
+  path: string;
+  status: "missing" | "new" | "changed" | "trusted" | "declined";
+  content: string;
+  hash: string;
+  tokens: number;
+  clipped: boolean;
+  error: string | null;
+};
+
+export type ProjectInstructions = {
+  sources: InstructionSource[];
+  /** What every request of the project gets: the trusted files, in order. */
+  text: string;
+  tokens: number;
+  clipped: boolean;
+};
+
+export type TeamChoice = "accept" | "merge" | "ignore";
+
+/** `.maurf/models.toml`; models are written provider/model. */
+export type TeamModels = {
+  recommended: string[];
+  routing: Record<string, string[]>;
+  budgets: { run?: number | null; daily?: number | null; monthly?: number | null; hard_stop: boolean };
+};
+
+export type TeamModelsView = {
+  file: string;
+  exists: boolean;
+  config: TeamModels | null;
+  error: string | null;
+  hash: string;
+  choice: TeamChoice | null;
+  pending: boolean;
+  models: { reference: string; provider: string; available: boolean }[];
+  /** Providers the config uses that the user has no key for. */
+  missing: string[];
+  rules: Record<string, string>;
+};
+
+/** One item of a shared conversation (share.rs). */
+export type ShareItem = {
+  id: number;
+  kind: "prompt" | "context" | "reply" | "tool" | "diff" | "outcome";
+  title: string;
+  text: string;
+  redacted: number;
+};
+
+export type SharedConversation = {
+  format: string;
+  version: number;
+  title: string;
+  kind: "chat" | "run";
+  created_ms: number;
+  items: ShareItem[];
+};
+
+export type ShareSource = {
+  title: string;
+  kind: "chat" | "run";
+  messages?: unknown[];
+  run?: unknown;
+  diffs?: { file: string; diff: string }[];
+  outcome?: string | null;
+};
 
 /** A message between a plan's agents, the orchestrator and the user (agent_bus.rs). */
 export type BusMessage = {
@@ -698,6 +855,61 @@ export const native = {
   historyClear: () => invoke<void>("agent_history_clear"),
   /** Specialist roles from `agent-roles.toml` (agent_roles.rs). */
   rolesLoad: () => invoke<RolesLoad>("agent_roles_load"),
+  /** What a team shares through the project's files (team.rs). */
+  teamInstructions: (root: string) =>
+    invoke<ProjectInstructions>("team_instructions", { root, workspace: currentWorkspaceEnv() }),
+  teamInstructionsTrust: (root: string, file: string, hash: string, trusted: boolean) =>
+    invoke<ProjectInstructions>("team_instructions_trust", { root, file, hash, trusted, workspace: currentWorkspaceEnv() }),
+  teamInstructionsSave: (root: string, file: string, content: string) =>
+    invoke<ProjectInstructions>("team_instructions_save", { root, file, content, workspace: currentWorkspaceEnv() }),
+  teamModels: (root: string, connected: string[]) =>
+    invoke<TeamModelsView>("team_models", { root, connected, workspace: currentWorkspaceEnv() }),
+  teamModelsChoose: (root: string, hash: string, choice: TeamChoice | null, connected: string[]) =>
+    invoke<TeamModelsView>("team_models_choose", { root, hash, choice, connected, workspace: currentWorkspaceEnv() }),
+  teamModelsSave: (root: string, connected: string[], config: TeamModels | null, from: string | null) =>
+    invoke<TeamModelsView>("team_models_save", { root, connected, config, from, workspace: currentWorkspaceEnv() }),
+  teamModelsExport: (config: TeamModels, path: string) => invoke<void>("team_models_export", { config, path }),
+  /** Conversations and runs as files a team shares (share.rs). */
+  sharePreview: (source: ShareSource) => invoke<SharedConversation>("share_preview", { source }),
+  shareSave: (shared: SharedConversation, path: string | null, root: string | null) =>
+    invoke<string>("share_save", { shared, path, root, workspace: currentWorkspaceEnv() }),
+  shareList: (root: string) =>
+    invoke<{ file: string; title: string; kind: "chat" | "run"; created_ms: number; items: number }[]>("share_list", {
+      root,
+      workspace: currentWorkspaceEnv(),
+    }),
+  shareOpen: (path: string) =>
+    invoke<{ shared: SharedConversation; turns: { role: "user" | "assistant"; text: string }[]; file: string }>(
+      "share_open",
+      { path },
+    ),
+  /** Custom agents and templates from their files (agent_defs.rs). */
+  defsLoad: (root: string | null) =>
+    invoke<AgentLibrary>("agent_defs_load", { root, workspace: currentWorkspaceEnv() }),
+  defsCheck: (def: AgentDef) =>
+    invoke<{ problems: AgentProblem[]; tools: string[]; elevated: boolean }>("agent_defs_check", { def }),
+  defsSave: (root: string | null, scope: AgentScope, id: string | null, def: AgentDef, markdown: boolean) =>
+    invoke<{ id: string; library: AgentLibrary }>("agent_defs_save", {
+      root,
+      scope,
+      id,
+      def,
+      markdown,
+      workspace: currentWorkspaceEnv(),
+    }),
+  defsDelete: (root: string | null, id: string) =>
+    invoke<AgentLibrary>("agent_defs_delete", { root, id, workspace: currentWorkspaceEnv() }),
+  defsTrust: (root: string | null, hash: string, trusted: boolean) =>
+    invoke<AgentLibrary>("agent_defs_trust", { root, hash, trusted, workspace: currentWorkspaceEnv() }),
+  defsImport: (root: string | null, path: string, scope: AgentScope) =>
+    invoke<{ imported: { added: string[]; skipped: { file: string; error: string }[] }; library: AgentLibrary }>(
+      "agent_defs_import",
+      { root, path, scope, workspace: currentWorkspaceEnv() },
+    ),
+  defsExport: (root: string | null, ids: string[], path: string) =>
+    invoke<void>("agent_defs_export", { root, ids, path, workspace: currentWorkspaceEnv() }),
+  defsDraft: (target: ModelTarget, description: string) =>
+    invoke<AgentDef>("agent_defs_draft", { target, description }),
   /** The coordinator's task board; limits are enforced in agent_board.rs.
    *  Every change also comes as an `agent-board` event. */
   boardPlan: (
@@ -747,6 +959,8 @@ export const native = {
    *  chat with its agent. */
   boardRestore: () => invoke<[chat: string, agent: string][]>("agent_board_restore"),
   boardGet: (session: string) => invoke<Board | null>("agent_board_get", { session }),
+  /** Every chat's newest plan, newest first. */
+  boardList: () => invoke<RunSummary[]>("agent_board_list"),
   /** Messages and shared context of a plan's agents (agent_bus.rs). `chat` is a
    *  running subtask's chat: Rust signs what it sends with that subtask. */
   busAsk: (chat: string, to: string, question: string, target: ModelTarget | null) =>

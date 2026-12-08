@@ -302,6 +302,7 @@ export type RunAgentOptions = {
   mode?: AgentMode;
   /** A specialist role's tools (null: every tool the mode allows). */
   allowedTools?: readonly string[] | null;
+  maxSteps?: number;
   projectMemory?: string | null;
   uiMessages: UIMessage[];
   abortSignal?: AbortSignal;
@@ -348,6 +349,7 @@ export async function setUpModel(opts: SetUpOptions, modelId: string, tools: Too
 
 export async function runAgentStream(opts: RunAgentOptions) {
   const tools = buildTools(opts.toolContext, opts.mode ?? "agent", opts.allowedTools);
+  const maxSteps = opts.maxSteps ?? MAX_AGENT_STEPS;
   const first = await setUpModel(opts, opts.modelId ?? DEFAULT_MODEL_ID, tools);
   const history = await convertToModelMessages(opts.uiMessages);
   const prunedHistory = pruneMessages({
@@ -380,7 +382,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
         ? { providerOptions, messages: fitted }
         : { model, providerOptions, ...now.prepare(fitted) };
     },
-    stopWhen: stepCountIs(MAX_AGENT_STEPS),
+    stopWhen: stepCountIs(maxSteps),
     abortSignal: opts.abortSignal,
     onStepFinish: (step) => {
       const { modelId } = ran[stepsSeen] ?? first;
@@ -414,7 +416,7 @@ export async function runAgentStream(opts: RunAgentOptions) {
       const finishReason =
         (result as { finishReason?: string } | undefined)?.finishReason ?? "";
       opts.onFinishMeta?.({
-        hitStepCap: stepsSeen >= MAX_AGENT_STEPS,
+        hitStepCap: stepsSeen >= maxSteps,
         finishReason,
       });
     },

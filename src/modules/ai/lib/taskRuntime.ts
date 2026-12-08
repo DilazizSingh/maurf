@@ -7,6 +7,7 @@ import {
   type TaskState,
   useTaskStore,
 } from "../store/taskStore";
+import { boardOfChild } from "../store/boardStore";
 import { useTodosStore } from "../store/todoStore";
 import { toolLabel } from "./agent";
 import { native } from "./native";
@@ -212,16 +213,19 @@ async function acquireSlot(task: TaskRun, maxActive: number, signal?: AbortSigna
 
 /**
  * A running task owns the files it changed. Another task about to write one
- * of them waits until the owner settles (only possible with a limit above 1).
+ * of them waits until the owner settles (only possible with a limit above 1,
+ * or between a plan's agents).
  */
 async function waitForFiles(task: TaskRun, paths: string[], signal?: AbortSignal) {
   const norm = (p: string) => p.replace(/\\/g, "/").toLowerCase();
   const wanted = new Set(paths.map(norm));
+  // The chat that runs the plan waits for its agents, so they don't wait for it.
+  const parent = boardOfChild(task.sessionId)?.board.session;
   let announced = false;
   for (;;) {
     if (!isTaskActive(getTask(task.sessionId))) throw abortError();
-    const owner = runningIn(task.root, task.sessionId).find((t) =>
-      t.filesChanged.some((f) => wanted.has(norm(f))),
+    const owner = runningIn(task.root, task.sessionId).find(
+      (t) => t.sessionId !== parent && t.filesChanged.some((f) => wanted.has(norm(f))),
     );
     if (!owner) break;
     const waitingFor = describeSession(owner.sessionId);

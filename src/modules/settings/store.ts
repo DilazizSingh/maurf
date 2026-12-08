@@ -42,6 +42,21 @@ export type ComparePrefs = {
   judgeModel: string | null;
 };
 
+/** How plans of several agents run. Rust (agent_board.rs) enforces the limits. */
+export type AgentTeamPrefs = {
+  /** Start a plan without showing it for review first. */
+  autoRun: boolean;
+  maxRunning: number;
+  /** Agents started in one plan, retries included. */
+  maxAgents: number;
+  /** Model requests: of a whole plan, and of one agent. */
+  maxSteps: number;
+  maxAgentSteps: number;
+  maxTokens: number;
+  /** Dollars a plan may cost; 0 for no limit. */
+  maxCost: number;
+};
+
 /** How Auto picks models (ai_models/routing.rs). */
 export type RoutingPrefs = {
   /** Option keys (`ModelOption.key`) by kind of work; the rest is automatic. */
@@ -219,6 +234,7 @@ export type Preferences = {
   approvalStrictness: ApprovalStrictness;
   /** Agent tasks that may run at once in one project; more wait in a queue. */
   maxActiveAgents: number;
+  agentTeam: AgentTeamPrefs;
   /** Project memory the agent proposes is saved without asking. */
   memoryAutoSave: boolean;
   /** Project memory is also kept in the project, at .maurf/memory.md. */
@@ -328,6 +344,7 @@ const KEY_AGENT_NOTIFICATIONS = "agentNotifications";
 const KEY_AGENT_NOTIFICATION_SOUND = "agentNotificationSound";
 const KEY_APPROVAL_STRICTNESS = "approvalStrictness";
 const KEY_MAX_ACTIVE_AGENTS = "maxActiveAgents";
+const KEY_AGENT_TEAM = "agentTeam";
 const KEY_MEMORY_AUTO_SAVE = "memoryAutoSave";
 const KEY_MEMORY_IN_PROJECT = "memoryInProject";
 const KEY_AGENT_LAUNCH_COMMANDS = "agentLaunchCommands";
@@ -434,6 +451,15 @@ export const DEFAULT_PREFERENCES: Preferences = {
   agentNotificationSound: true,
   approvalStrictness: "risky_only",
   maxActiveAgents: 1,
+  agentTeam: {
+    autoRun: false,
+    maxRunning: 3,
+    maxAgents: 16,
+    maxSteps: 200,
+    maxAgentSteps: 40,
+    maxTokens: 10_000_000,
+    maxCost: 5,
+  },
   memoryAutoSave: false,
   memoryInProject: false,
   agentLaunchCommands: DEFAULT_AGENT_LAUNCH_COMMANDS,
@@ -653,6 +679,7 @@ export async function loadPreferences(): Promise<Preferences> {
       get<unknown>(KEY_APPROVAL_STRICTNESS),
     ),
     maxActiveAgents: clampMaxActiveAgents(get<unknown>(KEY_MAX_ACTIVE_AGENTS)),
+    agentTeam: { ...DEFAULT_PREFERENCES.agentTeam, ...get<AgentTeamPrefs>(KEY_AGENT_TEAM) },
     memoryAutoSave: get<boolean>(KEY_MEMORY_AUTO_SAVE) ?? DEFAULT_PREFERENCES.memoryAutoSave,
     memoryInProject: get<boolean>(KEY_MEMORY_IN_PROJECT) ?? DEFAULT_PREFERENCES.memoryInProject,
     agentLaunchCommands: normalizeAgentLaunchCommands(
@@ -1113,6 +1140,10 @@ export async function setMaxActiveAgents(value: number): Promise<void> {
   await writePref(KEY_MAX_ACTIVE_AGENTS, clampMaxActiveAgents(value));
 }
 
+export async function setAgentTeam(value: AgentTeamPrefs): Promise<void> {
+  await writePref(KEY_AGENT_TEAM, value);
+}
+
 export async function setMemoryAutoSave(value: boolean): Promise<void> {
   await writePref(KEY_MEMORY_AUTO_SAVE, value);
 }
@@ -1209,6 +1240,7 @@ export async function onPreferencesChange(
     [KEY_AGENT_NOTIFICATION_SOUND]: "agentNotificationSound",
     [KEY_APPROVAL_STRICTNESS]: "approvalStrictness",
     [KEY_MAX_ACTIVE_AGENTS]: "maxActiveAgents",
+    [KEY_AGENT_TEAM]: "agentTeam",
     [KEY_MEMORY_AUTO_SAVE]: "memoryAutoSave",
     [KEY_MEMORY_IN_PROJECT]: "memoryInProject",
     [KEY_AGENT_LAUNCH_COMMANDS]: "agentLaunchCommands",

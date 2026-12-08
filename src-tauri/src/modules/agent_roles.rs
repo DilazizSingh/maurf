@@ -7,6 +7,9 @@
 //! agent may call, and the app gives a task only its role's tools. A broken
 //! file never leaves the user without roles: the defaults load and the error
 //! is reported.
+//!
+//! Custom agents from the app's settings can take subtasks too, with the
+//! `DELEGATED_TOOLS`. `best_agent` finds who suits a subtask.
 
 use std::collections::HashSet;
 use std::fs;
@@ -56,6 +59,85 @@ pub const KNOWN_TOOLS: &[&str] = &[
     "memory_delete",
 ];
 
+/// What a custom agent may use in a subtask: files, code, commands and tests,
+/// but not the user's terminal, preview or app.
+const DELEGATED_TOOLS: &[&str] = &[
+    "read_file",
+    "list_directory",
+    "grep",
+    "glob",
+    "edit",
+    "multi_edit",
+    "write_file",
+    "create_directory",
+    "bash_run",
+    "run_tests",
+    "todo_write",
+    "find_definition",
+    "find_references",
+    "get_callers",
+    "project_architecture",
+    "project_graph",
+    "memory_read",
+];
+
+/// Someone a subtask can be given to: a role or a custom agent.
+#[derive(Deserialize, Clone, Debug)]
+pub struct Agent {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub tools: Vec<String>,
+}
+
+impl Agent {
+    pub fn writes(&self) -> bool {
+        self.tools.iter().any(|t| matches!(t.as_str(), "edit" | "multi_edit" | "write_file"))
+    }
+}
+
+/// Kinds of work: the words that name them, and the files they are done in.
+const AREAS: &[(&[&str], &[&str])] = &[
+    (&["test", "tests", "testing", "qa", "coverage", "e2e"], &["test", "spec"]),
+    (
+        &["frontend", "ui", "ux", "css", "style", "styles", "styling", "restyle", "design", "layout", "component", "components", "page", "pages", "screen", "react", "vue"],
+        &[".tsx", ".jsx", ".css", ".scss", ".html", ".vue", ".svelte"],
+    ),
+    (
+        &["backend", "api", "apis", "server", "service", "services", "data", "database", "endpoint", "endpoints", "route", "schema", "migration", "query"],
+        &[".rs", ".go", ".py", ".java", ".kt", ".rb", ".php", ".cs", ".sql"],
+    ),
+    (&["docs", "documentation", "readme", "changelog"], &[".md", ".mdx", ".rst"]),
+];
+
+fn words(text: &str) -> HashSet<String> {
+    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 1).map(str::to_owned).collect()
+}
+
+/// The agent whose field fits the subtask's words and files best, among those
+/// able to write when files will change. The first one listed wins a tie.
+pub fn best_agent<'a>(agents: &'a [Agent], text: &str, files: &[String]) -> Option<&'a Agent> {
+    let text = words(text);
+    // A test file is the tester's, whatever language it is in.
+    let area_of = |file: &String| {
+        let name = file.to_lowercase();
+        AREAS.iter().position(|(_, marks)| marks.iter().any(|m| if m.starts_with('.') { name.ends_with(m) } else { name.contains(m) }))
+    };
+    let files: Vec<Option<usize>> = files.iter().map(area_of).collect();
+    let score = |a: &Agent| {
+        let field = words(&format!("{} {} {}", a.id, a.name, a.description));
+        let own = field.iter().filter(|w| w.len() > 3 && text.contains(*w)).count();
+        let areas = AREAS.iter().enumerate().filter(|(_, (names, _))| names.iter().any(|n| field.contains(*n)));
+        own * 2 + areas.map(|(i, (names, _))| names.iter().filter(|n| text.contains(**n)).count() * 2 + files.iter().filter(|f| **f == Some(i)).count() * 3).sum::<usize>()
+    };
+    let able: Vec<&Agent> = agents.iter().filter(|a| files.is_empty() || a.writes()).collect();
+    let able = if able.is_empty() { agents.iter().collect() } else { able };
+    able.into_iter().rev().max_by_key(|a| score(a))
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Role {
     pub id: String,
@@ -87,6 +169,8 @@ pub struct RolesLoad {
     pub path: String,
     /// Why the file was not used (the defaults are loaded instead).
     pub error: Option<String>,
+    /// The tools a custom agent gets in a subtask.
+    pub delegated_tools: &'static [&'static str],
 }
 
 pub fn parse(text: &str) -> Result<Vec<Role>, String> {
@@ -131,14 +215,15 @@ fn load(dir: &Path) -> RolesLoad {
     let path = dir.join(FILE);
     let shown = path.to_string_lossy().into_owned();
     let defaults = || parse(DEFAULTS).expect("built-in roles parse");
+    let loaded = |roles, error| RolesLoad { roles, path: shown, error, delegated_tools: DELEGATED_TOOLS };
     if !path.exists() {
         // First run: give the user a file to edit. Failing to write it is not fatal.
         let _ = fs::create_dir_all(dir).and_then(|_| write_atomic(&path, DEFAULTS.as_bytes()));
     }
     match fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| parse(&t)) {
-        Ok(roles) => RolesLoad { roles, path: shown, error: None },
-        Err(e) if !path.exists() => RolesLoad { roles: defaults(), path: shown, error: Some(format!("could not create the roles file: {e}")) },
-        Err(e) => RolesLoad { roles: defaults(), path: shown, error: Some(format!("{FILE}: {e}. Using the built-in roles.")) },
+        Ok(roles) => loaded(roles, None),
+        Err(e) if !path.exists() => loaded(defaults(), Some(format!("could not create the roles file: {e}"))),
+        Err(e) => loaded(defaults(), Some(format!("{FILE}: {e}. Using the built-in roles."))),
     }
 }
 
@@ -165,6 +250,28 @@ mod tests {
         assert_eq!(ids, ["frontend", "backend", "testing"]);
         assert!(roles.iter().all(|r| r.model.is_none() && !r.instructions.is_empty()));
         assert!(roles[2].tools.contains(&"run_tests".to_string()));
+    }
+
+    #[test]
+    fn subtasks_find_the_agent_for_their_words_and_files() {
+        let mut agents: Vec<Agent> = parse(DEFAULTS)
+            .unwrap()
+            .into_iter()
+            .map(|r| Agent { id: r.id, name: r.name, description: r.description, tools: r.tools })
+            .collect();
+        agents.push(Agent { id: "a-1".into(), name: "Shader wizard".into(), description: "WebGL shaders".into(), tools: vec!["edit".into()] });
+        agents.push(Agent { id: "a-2".into(), name: "Reader".into(), description: "Explains shaders".into(), tools: vec!["read_file".into()] });
+        let best = |text: &str, files: &[&str]| {
+            let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
+            best_agent(&agents, text, &files).unwrap().id.clone()
+        };
+        assert_eq!(best("Add the login endpoint", &["src/auth.rs"]), "backend");
+        assert_eq!(best("Add the login form", &["src/Login.tsx", "src/login.css"]), "frontend");
+        assert_eq!(best("Cover the login flow", &["src/auth.test.ts"]), "testing");
+        assert_eq!(best("Write the fog shaders", &["fog.glsl"]), "a-1");
+        assert_eq!(best("Something else entirely", &[]), "frontend", "the first one listed");
+        assert!(best_agent(&[], "x", &[]).is_none());
+        assert!(DELEGATED_TOOLS.iter().all(|t| KNOWN_TOOLS.contains(t)));
     }
 
     #[test]

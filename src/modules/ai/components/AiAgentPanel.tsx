@@ -296,7 +296,7 @@ function ChatWithComposer({ sessionId }: { sessionId: string }) {
   });
   return (
     <>
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-24 flex-1 flex-col">
         <Body
           docked
           sessionId={sessionId}

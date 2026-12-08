@@ -13,6 +13,11 @@
 //! changed since is a conflict and is shown merged with conflict markers, never
 //! written over. Applying a file checks the project file is still what the
 //! review showed.
+//!
+//! A workspace can start from other agents' finished work. Where two of them
+//! changed the same file their edits are merged line by line, and only edits
+//! that overlap leave conflict markers. `merge` brings a whole run together
+//! this way.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -57,6 +62,12 @@ pub struct Workspace {
     /// The chat that works here, for its checkpoints (merge bases).
     #[serde(default)]
     pub session: Option<String>,
+    /// The workspaces whose work it started from.
+    #[serde(default)]
+    pub overlays: Vec<String>,
+    /// Files in which those overlap: left with conflict markers.
+    #[serde(default)]
+    pub conflicts: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,7 +149,7 @@ fn stamp(path: &Path) -> Option<Stamp> {
 }
 
 /// Project files that belong in a working copy, by `/`-separated relative path.
-fn walk(root: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
+pub fn walk(root: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
     let mut out = BTreeMap::new();
     let mut bytes = 0u64;
     let walker = ignore::WalkBuilder::new(root)
@@ -262,6 +273,98 @@ fn changes_of(r: &Record) -> Result<Vec<(String, &'static str)>, String> {
     Ok(out)
 }
 
+/// `rel` as it was when the workspace was made: what its agent started from.
+/// Looked up where that version still is; `None` when it is gone.
+fn base_text(data: &Path, r: &Record, rel: &str) -> Option<String> {
+    let Some(stamp) = r.base.get(rel) else { return Some(String::new()) };
+    let overlays = r.ws.overlays.iter().filter_map(|id| Some(PathBuf::from(load(data, id).ok()?.ws.path)));
+    let path = std::iter::once(PathBuf::from(&r.ws.root)).chain(overlays).map(|dir| dir.join(rel)).find(|p| hash_file(p) == Some(stamp.hash));
+    if let Some(path) = path {
+        return text_of(&fs::read(path).ok()?);
+    }
+    let agent = to_canon(Path::new(&r.ws.path).join(rel));
+    let bytes = original_before(data, r.ws.session.as_deref()?, None, &agent)?;
+    text_of(&bytes.unwrap_or_default())
+}
+
+/// Both versions whole, when there is no base to merge from.
+fn both(ours: &str, theirs: &str, label: &str) -> String {
+    let nl = |s: &str| if s.is_empty() || s.ends_with('\n') { "" } else { "\n" };
+    format!("<<<<<<< {label}\n{ours}{}=======\n{theirs}{}>>>>>>> agent\n", nl(ours), nl(theirs))
+}
+
+/// Conflict blocks `overlay` left in a file.
+fn markers(path: &Path) -> usize {
+    let text = fs::read(path).ok().and_then(|b| text_of(&b)).unwrap_or_default();
+    text.lines().filter(|l| *l == "<<<<<<< other agents").count()
+}
+
+/// Brings the changes of finished workspaces into `dir`, in order. Returns the
+/// files where they overlap; those hold conflict markers, or the version that
+/// still has the file.
+fn overlay(data: &Path, dir: &Path, sources: &[String]) -> Result<Vec<String>, String> {
+    let mut conflicts = Vec::new();
+    for id in sources {
+        // Cleaned up since: applied to the project already, or not wanted.
+        let Ok(r) = load(data, id) else { continue };
+        let from = PathBuf::from(&r.ws.path);
+        for (rel, kind) in changes_of(&r)? {
+            let (src, dst) = (join_rel(&from, &rel)?, join_rel(dir, &rel)?);
+            let gone = kind == "deleted";
+            let now = hash_file(&dst);
+            let theirs = if gone { None } else { hash_file(&src) };
+            if now == theirs {
+                continue;
+            }
+            if now == r.base.get(&rel).map(|b| b.hash) {
+                if gone {
+                    fs::remove_file(&dst).map_err(|e| format!("{rel}: {e}"))?;
+                } else {
+                    copy_into(&src, &dst)?;
+                }
+                // An agent given the overlap to resolve did so.
+                if gone || markers(&src) == 0 {
+                    conflicts.retain(|c| c != &rel);
+                }
+                continue;
+            }
+            let texts = || Some((text_of(&fs::read(&dst).ok()?)?, text_of(&fs::read(&src).ok()?)?));
+            let clashes = match (gone, now, texts()) {
+                (true, ..) => true,
+                (_, None, _) => {
+                    copy_into(&src, &dst)?;
+                    true
+                }
+                (_, _, Some((ours, theirs))) => {
+                    let (text, clashes) = match base_text(data, &r, &rel) {
+                        Some(base) => {
+                            let m = merge3(&base, &ours, &theirs, "other agents", "agent");
+                            (m.text, m.conflicts > 0)
+                        }
+                        None => (both(&ours, &theirs, "other agents"), true),
+                    };
+                    write_atomic(&dst, text.as_bytes()).map_err(|e| e.to_string())?;
+                    clashes
+                }
+                _ => true, // binary: the first one stays
+            };
+            if clashes && !conflicts.contains(&rel) {
+                conflicts.push(rel);
+            }
+        }
+    }
+    Ok(conflicts)
+}
+
+/// Where a workspace's base is taken: what its own changes are told from.
+#[derive(Clone, Copy, PartialEq)]
+enum Base {
+    /// With the overlays: the work of other agents is not its own.
+    Overlaid,
+    /// The project: the overlays are the changes.
+    Project,
+}
+
 fn create(
     data: &Path,
     root: &Path,
@@ -269,6 +372,37 @@ fn create(
     use_git: bool,
     session: Option<String>,
     overlays: &[String],
+) -> Result<Workspace, String> {
+    create_from(data, root, id, use_git, session, overlays, Base::Overlaid)
+}
+
+/// One workspace with the work of all `sources` (oldest first) as its changes.
+/// Replaces an earlier one with the same id.
+pub fn merge(data: &Path, root: &Path, id: &str, sources: &[String]) -> Result<(Workspace, Vec<String>), String> {
+    if let Ok(old) = load(data, id) {
+        remove(data, old.ws, false)?;
+    }
+    let ws = create_from(data, root, id, false, None, sources, Base::Project)?;
+    let files = changes_of(&load(data, id)?)?.into_iter().map(|(rel, _)| rel).collect();
+    Ok((ws, files))
+}
+
+/// Why this project can't have isolated copies, if so.
+fn unsupported(root: &Path, env: &WorkspaceEnv) -> Option<String> {
+    if env.is_wsl() {
+        return Some("isolated agent workspaces are not supported in WSL workspaces yet".into());
+    }
+    walk(root).err()
+}
+
+fn create_from(
+    data: &Path,
+    root: &Path,
+    id: &str,
+    use_git: bool,
+    session: Option<String>,
+    overlays: &[String],
+    base_is: Base,
 ) -> Result<Workspace, String> {
     if !valid_id(id) {
         return Err("invalid workspace id".into());
@@ -294,33 +428,22 @@ fn create(
         created_ms: now_ms(),
         files: 0,
         session,
+        overlays: overlays.to_vec(),
+        conflicts: Vec::new(),
     };
     let built = (|| {
         sync(root, &dir)?;
-        // Work finished by the subtasks this one depends on.
-        for dep in overlays {
-            let d = load(data, dep)?;
-            let from = PathBuf::from(&d.ws.path);
-            for (rel, kind) in changes_of(&d)? {
-                let dst = join_rel(&dir, &rel)?;
-                if kind == "deleted" {
-                    let _ = fs::remove_file(dst);
-                } else {
-                    copy_into(&join_rel(&from, &rel)?, &dst)?;
-                }
-            }
-        }
-        let mut base = BTreeMap::new();
-        for (rel, path) in walk(&dir)? {
-            if let Some(s) = stamp(&path) {
-                base.insert(rel, s);
-            }
-        }
-        Ok::<_, String>(base)
+        let stamps = || {
+            let files = walk(&dir)?.into_iter();
+            Ok::<BTreeMap<String, Stamp>, String>(files.filter_map(|(rel, path)| Some((rel, stamp(&path)?))).collect())
+        };
+        let project = if base_is == Base::Project { Some(stamps()?) } else { None };
+        let conflicts = overlay(data, &dir, overlays)?;
+        Ok::<_, String>((project.map_or_else(stamps, Ok)?, conflicts))
     })();
     match built {
-        Ok(base) => {
-            let rec = Record { ws: Workspace { files: base.len(), ..ws }, base };
+        Ok((base, conflicts)) => {
+            let rec = Record { ws: Workspace { files: base.len(), conflicts, ..ws }, base };
             save(data, &rec)?;
             Ok(rec.ws)
         }
@@ -370,6 +493,11 @@ fn review(data: &Path, r: &Record) -> Result<Vec<FileReview>, String> {
             continue; // protected files (keys, .env) are never reviewed or applied
         }
         let main_bytes = fs::read(&main).ok();
+        let agent_bytes = if kind == "deleted" { None } else { fs::read(&agent).ok() };
+        if main_bytes == agent_bytes {
+            continue; // already in the project
+        }
+        let agent_bytes = Some(agent_bytes.unwrap_or_default());
         let main_hash = main_bytes.as_ref().and_then(|_| hash_file(&main));
         let expect = main_hash.map(hex);
         let base = r.base.get(&rel);
@@ -380,28 +508,24 @@ fn review(data: &Path, r: &Record) -> Result<Vec<FileReview>, String> {
             (None, Some(_)) => true,
             (None, None) => false,
         };
-        let agent_bytes = if kind == "deleted" { Some(Vec::new()) } else { fs::read(&agent).ok() };
+        // Agents' changes that overlap are the user's to decide as well.
+        let open = if r.ws.conflicts.contains(&rel) { markers(&agent) } else { 0 };
         let (original, theirs) = (main_bytes.as_deref().map(text_of), agent_bytes.as_deref().map(text_of));
         let binary = matches!(original, Some(None)) || matches!(theirs, Some(None));
         let original = original.flatten().unwrap_or_default();
         let theirs = theirs.flatten().unwrap_or_default();
         let (proposed, conflicts) = if !conflict || binary {
-            (theirs, 0)
+            (theirs, open)
         } else {
-            let abs = to_canon(&agent);
-            let base_text = r.ws.session.as_deref().and_then(|s| original_before(data, s, None, &abs)).map(|b| text_of(&b.unwrap_or_default()));
-            match base_text {
-                Some(Some(base)) => {
+            match base_text(data, r, &rel) {
+                Some(base) => {
                     let m = merge3(&base, &original, &theirs, "project", "agent");
-                    (m.text, m.conflicts)
+                    (m.text, m.conflicts + open)
                 }
-                // No base to merge from: show both versions whole.
-                _ => {
-                    let nl = |s: &str| if s.is_empty() || s.ends_with('\n') { "" } else { "\n" };
-                    (format!("<<<<<<< project\n{original}{}=======\n{theirs}{}>>>>>>> agent\n", nl(&original), nl(&theirs)), 1)
-                }
+                None => (both(&original, &theirs, "project"), 1 + open),
             }
         };
+        let conflict = conflict || r.ws.conflicts.contains(&rel);
         out.push(FileReview { rel, path: to_canon(&main), kind, conflict, binary, original, proposed, conflicts, expect });
     }
     Ok(out)
@@ -454,19 +578,32 @@ fn data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 
 /// Lets the agent's file tools work in the workspace: derived from the
 /// project, so it stops counting when the project is closed.
-fn grant(app: &tauri::AppHandle, ws: &Workspace) -> Result<(), String> {
+pub fn grant(app: &tauri::AppHandle, ws: &Workspace) -> Result<(), String> {
     app.state::<WorkspaceRegistry>()
         .authorize_derived(Path::new(&ws.path), Path::new(&ws.root))
         .map(|_| ())
         .map_err(|e| format!("workspace access: {e}"))
 }
 
-fn authorized_root(app: &tauri::AppHandle, root: &str) -> Result<PathBuf, String> {
+pub fn authorized_root(app: &tauri::AppHandle, root: &str) -> Result<PathBuf, String> {
     let canonical = fs::canonicalize(root).map_err(|e| format!("{root}: {e}"))?;
     if !app.state::<WorkspaceRegistry>().is_authorized(&canonical) {
         return Err("the project folder is not open".into());
     }
     Ok(PathBuf::from(to_canon(&canonical)))
+}
+
+/// Why agents can't get isolated copies of `root`: they share it then.
+#[tauri::command]
+pub async fn agent_workspace_unsupported(app: tauri::AppHandle, root: String, workspace: Option<WorkspaceEnv>) -> Result<Option<String>, String> {
+    let env = WorkspaceEnv::from_option(workspace);
+    crate::modules::fs::blocking(move || {
+        if env.is_wsl() {
+            return Ok(unsupported(Path::new(&root), &env));
+        }
+        Ok(unsupported(&authorized_root(&app, &root)?, &env))
+    })
+    .await
 }
 
 /// Whether `root` is a Git repository (a file check; runs no Git command).
@@ -485,8 +622,8 @@ pub async fn agent_workspace_create(
     overlays: Vec<String>,
     workspace: Option<WorkspaceEnv>,
 ) -> Result<Workspace, String> {
-    if WorkspaceEnv::from_option(workspace).is_wsl() {
-        return Err("isolated agent workspaces are not supported in WSL workspaces yet".into());
+    if let Some(why) = workspace.filter(WorkspaceEnv::is_wsl).and_then(|env| unsupported(Path::new(&root), &env)) {
+        return Err(why);
     }
     let data = data_root(&app)?;
     let root = authorized_root(&app, &root)?;
@@ -653,6 +790,59 @@ mod tests {
         remove(&data, ws.clone(), false).unwrap();
         assert!(!PathBuf::from(&ws.path).exists());
         assert!(!branches(&root).contains("maurf/agent-g1"));
+    }
+
+    #[test]
+    fn a_run_is_merged_line_by_line_and_overlaps_are_marked() {
+        let (_t, root, data) = project();
+        let lines = |a: &str, b: &str, c: &str| format!("{a}\nkeep\nkeep\n{b}\nkeep\nkeep\n{c}\n");
+        fs::write(root.join("src/a.txt"), lines("1", "2", "3")).unwrap();
+        let make = |id: &str, deps: &[&str]| {
+            let deps: Vec<String> = deps.iter().map(|d| d.to_string()).collect();
+            create(&data, &root, id, false, None, &deps).unwrap()
+        };
+        let file = |ws: &Workspace, rel: &str| PathBuf::from(&ws.path).join(rel);
+        let (one, two, three) = (make("one", &[]), make("two", &[]), make("three", &[]));
+        fs::write(file(&one, "src/a.txt"), lines("ONE", "2", "3")).unwrap();
+        fs::write(file(&two, "src/a.txt"), lines("1", "2", "TWO")).unwrap();
+        fs::write(file(&two, "src/new.txt"), "new\n").unwrap();
+        fs::write(file(&three, "src/a.txt"), lines("three", "2", "3")).unwrap();
+        fs::remove_file(file(&three, "src/b.txt")).unwrap();
+
+        // Built on both, as their merge.
+        let next = make("next", &["one", "two"]);
+        assert!(next.conflicts.is_empty());
+        assert_eq!(fs::read_to_string(file(&next, "src/a.txt")).unwrap(), lines("ONE", "2", "TWO"));
+        fs::write(file(&next, "src/a.txt"), lines("ONE", "NEXT", "TWO")).unwrap();
+
+        let all = |ids: &[&str]| ids.iter().map(|i| i.to_string()).collect::<Vec<_>>();
+        let (merged, files) = merge(&data, &root, "m1", &all(&["one", "two", "next"])).unwrap();
+        assert!(merged.conflicts.is_empty());
+        assert_eq!(files, ["src/a.txt", "src/new.txt"]);
+        assert_eq!(fs::read_to_string(file(&merged, "src/a.txt")).unwrap(), lines("ONE", "NEXT", "TWO"));
+        let shown = review(&data, &load(&data, "m1").unwrap()).unwrap();
+        assert!(shown.len() == 2 && shown.iter().all(|f| !f.conflict));
+
+        let (clash, files) = merge(&data, &root, "m2", &all(&["one", "three"])).unwrap();
+        assert_eq!((clash.conflicts.as_slice(), files.len()), (&["src/a.txt".to_string()][..], 2));
+        assert!(fs::read_to_string(file(&clash, "src/a.txt")).unwrap().contains("<<<<<<< other agents"));
+        assert!(!file(&clash, "src/b.txt").exists());
+        let shown = review(&data, &load(&data, "m2").unwrap()).unwrap();
+        let a = shown.iter().find(|f| f.rel == "src/a.txt").unwrap();
+        assert!(a.conflict && a.conflicts == 1, "markers never go into the project unseen");
+
+        // An agent resolves the overlap; merging again uses its version.
+        let fix = make("fix", &["one", "three"]);
+        assert_eq!(fix.conflicts, ["src/a.txt"]);
+        fs::write(file(&fix, "src/a.txt"), lines("both", "2", "3")).unwrap();
+        let (solved, _) = merge(&data, &root, "m2", &all(&["one", "three", "fix", "gone"])).unwrap();
+        assert!(solved.conflicts.is_empty());
+        assert_eq!(fs::read_to_string(file(&solved, "src/a.txt")).unwrap(), lines("both", "2", "3"));
+
+        // What the project already has is not shown again.
+        fs::write(root.join("src/new.txt"), "new\n").unwrap();
+        assert_eq!(review(&data, &load(&data, "m1").unwrap()).unwrap().len(), 1);
+        assert!(unsupported(&root, &WorkspaceEnv::Local).is_none());
     }
 
     #[test]

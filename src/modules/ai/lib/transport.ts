@@ -70,6 +70,7 @@ type Deps = {
   onFinishMeta?: (info: { hitStepCap: boolean; finishReason: string }) => void;
   getMode?: () => AgentMode;
   getAllowedTools?: () => readonly string[] | null;
+  getMaxSteps?: () => number | undefined;
   /** Runs before each model request; may wait (queued or paused task). */
   onRequestStart?: (
     messages: UIMessage[],
@@ -150,6 +151,7 @@ export function createContextAwareTransport(deps: Deps) {
       ...settings(),
       mode: deps.getMode?.(),
       allowedTools: deps.getAllowedTools?.() ?? null,
+      maxSteps: deps.getMaxSteps?.(),
       projectMemory,
       uiMessages: messagesForRun,
       abortSignal: options.abortSignal,

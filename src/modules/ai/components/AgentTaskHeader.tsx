@@ -11,7 +11,7 @@ import {
   type ModelId,
 } from "../config";
 import type { Todo } from "../lib/todos";
-import { useAgentsStore } from "../store/agentsStore";
+import { delegateName, useAgentsStore } from "../store/agentsStore";
 import { useChatStore } from "../store/chatStore";
 import {
   isTaskActive,
@@ -376,6 +376,8 @@ function planStep(todos: Todo[]): PlanStep {
 function detail(task: TaskRun, step: PlanStep): string {
   const parts: string[] = [];
   if (step) parts.push(`Step ${step.index}/${step.total}${step.title ? ` · ${step.title}` : ""}`);
+  const wait = providerWaitLabel(task);
+  if (wait) parts.push(wait);
   if (task.state === "tool" && task.step) parts.push(task.step);
   if (task.state === "failed" && task.error) parts.push(task.error);
   if (task.state === "queued" && task.waitingFor) parts.push(`waiting for “${task.waitingFor}”`);
@@ -386,9 +388,18 @@ function detail(task: TaskRun, step: PlanStep): string {
   return parts.join(" · ");
 }
 
+/** Its next request waits because of the provider's limits. */
+export function providerWaitLabel(task: TaskRun | undefined): string | null {
+  const wait = task?.providerWait;
+  if (!wait || !isTaskActive(task)) return null;
+  return wait.seconds > 0
+    ? `${wait.label} is limiting requests, waiting ${wait.seconds}s`
+    : `waiting its turn at ${wait.label}`;
+}
+
 /** Which specialist is acting in this task. */
 export function RoleBadge({ roleId }: { roleId: string }) {
-  const name = useAgentsStore((s) => s.roles.find((r) => r.id === roleId)?.name ?? roleId);
+  const name = useAgentsStore((s) => delegateName(s, roleId));
   return (
     <span
       className="shrink-0 rounded bg-brand-strong/15 px-1.5 py-px text-[10px] font-medium text-brand-strong"

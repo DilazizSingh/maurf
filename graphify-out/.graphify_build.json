@@ -1,0 +1,1 @@
+{"excludes": ["/.agents/", "/.agent/", "/.claude/", "/.gemini/", "*.GIF", "*.ICNS", "*.ICO", "*.JPEG", "*.JPG", "*.MP3", "*.PNG", "*.SVG", "*.WEBP", "*.gif", "*.icns", "*.ico", "*.jpeg", "*.jpg", "*.mp3", "*.png", "*.svg", "*.webp"]}

@@ -108,14 +108,49 @@ fn run_blocking(
     dur: Duration,
     live: Option<Live>,
 ) -> Result<CommandOutput, String> {
-    let mut cmd = build_oneshot_command(&command, &workspace, cwd.as_deref())?;
-    if let (WorkspaceEnv::Local, Some(dir)) = (&workspace, cwd) {
+    run_command(&mut oneshot(&command, &workspace, cwd)?, dur, live)
+}
+
+fn oneshot(command: &str, workspace: &WorkspaceEnv, cwd: Option<String>) -> Result<Command, String> {
+    let mut cmd = build_oneshot_command(command, workspace, cwd.as_deref())?;
+    if let (WorkspaceEnv::Local, Some(dir)) = (workspace, cwd) {
         cmd.current_dir(dir);
     }
+    Ok(cmd)
+}
+
+/// Runs a build or test command without anyone at the keyboard (`CI` is set).
+/// `run_id` cancels it like a live run; `wanted` is asked once that works.
+/// Blocks until it ends; nothing it started outlives it.
+pub(crate) fn run_check(
+    app: &tauri::AppHandle,
+    run_id: &str,
+    command: &str,
+    workspace: &WorkspaceEnv,
+    cwd: String,
+    timeout: Duration,
+    wanted: impl FnOnce() -> bool + Send + 'static,
+) -> Result<CommandOutput, String> {
+    let mut cmd = oneshot(command, workspace, Some(cwd))?;
+    cmd.env("CI", "true");
+    let (key, registry) = (run_id.to_string(), app.clone());
+    let on_spawn = Box::new(move |kill: Killer| {
+        let shell = registry.state::<ShellState>();
+        shell.runs.lock().unwrap().insert(key.clone(), kill);
+        if !wanted() {
+            shell.cancel_run(&key);
+        }
+    });
+    let out = run_command(&mut cmd, timeout, Some(Live { tap: Arc::new(|_| {}), on_spawn }));
+    app.state::<ShellState>().runs.lock().unwrap().remove(run_id);
+    out
+}
+
+fn run_command(cmd: &mut Command, dur: Duration, live: Option<Live>) -> Result<CommandOutput, String> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    crate::modules::proc::hide_console(&mut cmd);
+    crate::modules::proc::hide_console(cmd);
 
     let limits = Limits {
         stdout: MAX_OUTPUT_BYTES,
@@ -123,8 +158,8 @@ fn run_blocking(
         stop_on_stdout_cap: false,
     };
     let captured = match live {
-        Some(live) => capture::run_tree(&mut cmd, dur, limits, live.tap, live.on_spawn),
-        None => capture::run(&mut cmd, dur, limits),
+        Some(live) => capture::run_tree(cmd, dur, limits, live.tap, live.on_spawn),
+        None => capture::run(cmd, dur, limits),
     }
     .map_err(|e| {
         log::warn!("shell_run_command failed: {e}");
@@ -330,10 +365,7 @@ fn print_file_command(path: &str) -> String {
 /// Kills a live run and everything it started. Unknown or finished ids are a no-op.
 #[tauri::command]
 pub fn shell_run_cancel(state: tauri::State<ShellState>, run_id: String) {
-    let kill = state.runs.lock().unwrap().remove(&run_id);
-    if let Some(kill) = kill {
-        kill();
-    }
+    state.cancel_run(&run_id);
 }
 
 #[tauri::command]
@@ -417,6 +449,13 @@ pub async fn shell_bg_kill_under(app: tauri::AppHandle, root: String) -> Result<
 }
 
 impl ShellState {
+    pub(crate) fn cancel_run(&self, run_id: &str) {
+        let kill = self.runs.lock().unwrap().remove(run_id);
+        if let Some(kill) = kill {
+            kill();
+        }
+    }
+
     fn kill_bg_where(&self, pred: impl Fn(&BackgroundProc) -> bool) {
         let doomed: Vec<_> = self
             .bg

@@ -46,6 +46,8 @@ export type TaskRun = {
   role?: string | null;
   /** Why the task is paused at a hard budget limit (usage.rs). */
   budgetHold?: string | null;
+  /** Its next request waits for the provider's limits: seconds, 0 for its turn. */
+  providerWait?: { label: string; seconds: number } | null;
   /** What its model requests cost so far, as Rust priced them. */
   spent?: { cost: number; unpriced: boolean; tokens: number };
 };

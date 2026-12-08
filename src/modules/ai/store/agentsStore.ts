@@ -23,6 +23,8 @@ type AgentsState = {
   roles: AgentRole[];
   rolesPath: string | null;
   rolesError: string | null;
+  /** What the user's own agents may use in a subtask (agent_roles.rs). */
+  delegatedTools: string[];
   /** All agents: builtin, specialists, then custom. */
   all: () => Agent[];
   hydrate: () => Promise<void>;
@@ -46,11 +48,12 @@ export const useAgentsStore = create<AgentsState>((set, get) => ({
   roles: [],
   rolesPath: null,
   rolesError: null,
+  delegatedTools: [],
   all: () => [...BUILTIN_AGENTS, ...get().roles.map(roleAgent), ...get().customAgents],
   reloadRoles: async () => {
     try {
       const r = await native.rolesLoad();
-      set({ roles: r.roles, rolesPath: r.path, rolesError: r.error });
+      set({ roles: r.roles, rolesPath: r.path, rolesError: r.error, delegatedTools: r.delegated_tools });
     } catch (e) {
       set({ rolesError: String(e) });
     }
@@ -98,5 +101,22 @@ export const useAgentsStore = create<AgentsState>((set, get) => ({
     void saveCustomAgents(list).then(broadcast);
   },
 }));
+
+/** Who a subtask can be given to: the specialists, then the user's own agents. */
+export function delegates(s: Pick<AgentsState, "roles" | "customAgents" | "delegatedTools">): AgentRole[] {
+  const own = s.customAgents.map(({ id, name, description, instructions }) => ({
+    id,
+    name,
+    description,
+    instructions,
+    tools: s.delegatedTools,
+    model: null,
+  }));
+  return [...s.roles, ...own];
+}
+
+export function delegateName(s: Pick<AgentsState, "roles" | "customAgents">, id: string): string {
+  return [...s.roles, ...s.customAgents].find((a) => a.id === id)?.name ?? id;
+}
 
 export { newAgentId };

@@ -308,11 +308,15 @@ struct Prices {
     published: HashMap<Key, Price>,
 }
 
+/// Tells the app. A closure, so unit tests don't link the windowing code,
+/// which their executable can't load on Windows.
+type Notify = Box<dyn Fn(&str, Value) + Send + Sync>;
+
 pub struct Store {
     db: Mutex<Connection>,
     prices: RwLock<Prices>,
     config: RwLock<Config>,
-    app: Option<AppHandle>,
+    notify: Option<Notify>,
 }
 
 static STORE: OnceLock<Store> = OnceLock::new();
@@ -383,7 +387,7 @@ fn backfill(db: &Connection, source: &str) -> rusqlite::Result<usize> {
 }
 
 impl Store {
-    fn open(path: &Path, app: Option<AppHandle>) -> Result<Self, String> {
+    fn open(path: &Path, notify: Option<Notify>) -> Result<Self, String> {
         let db = Connection::open(path).map_err(sql_err)?;
         db.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(())).map_err(sql_err)?;
         db.pragma_update(None, "synchronous", "NORMAL").map_err(sql_err)?;
@@ -410,7 +414,7 @@ impl Store {
                 };
             }
         }
-        let store = Self { db: Mutex::new(db), prices: RwLock::new(prices), config: RwLock::new(config), app };
+        let store = Self { db: Mutex::new(db), prices: RwLock::new(prices), config: RwLock::new(config), notify };
         store.purge().map_err(sql_err)?;
         Ok(store)
     }
@@ -601,9 +605,9 @@ impl Store {
             .is_ok_and(|found| found.is_some())
     }
 
-    fn emit(&self, event: &str, payload: impl Serialize + Clone) {
-        if let Some(app) = &self.app {
-            let _ = app.emit(event, payload);
+    fn emit(&self, event: &str, payload: impl Serialize) {
+        if let (Some(notify), Ok(payload)) = (&self.notify, serde_json::to_value(payload)) {
+            notify(event, payload);
         }
     }
 }
@@ -615,7 +619,10 @@ pub fn init(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         let opened = blocking(move || {
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            Store::open(&dir.join(FILE), Some(app))
+            let notify: Notify = Box::new(move |event, payload| {
+                let _ = app.emit(event, payload);
+            });
+            Store::open(&dir.join(FILE), Some(notify))
         })
         .await;
         match opened {
@@ -728,6 +735,10 @@ impl Meter {
         }
     }
 
+    pub fn tag(&self) -> &Tag {
+        &self.tag
+    }
+
     /// `Err` with words for the user when a hard limit blocks the request. Its
     /// input is counted only when a hard limit applies; a broken store lets it go.
     pub async fn admit(&self, input: impl FnOnce() -> String) -> Result<(), String> {
@@ -760,6 +771,7 @@ impl Meter {
         };
         let cost = if counts.input + counts.output == 0 { Some(0.0) } else { price.map(|p| cost(p, &counts)) };
         let summary = json!({ "cost": cost, "estimated": estimated });
+        super::agent_board::spent(&self.tag.session, counts.input + counts.output, cost);
         let Some(store) = store else { return summary };
         let refresh = cost.is_none() && self.provider == "openrouter";
         let record = Record {

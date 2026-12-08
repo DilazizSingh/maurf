@@ -1,5 +1,6 @@
-//! Finds how to run and test a project from the files at its root.
+//! Finds how to run, build and test a project from the files at its root.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde::Serialize;
@@ -15,12 +16,29 @@ pub struct Candidate {
 pub struct ProjectCommands {
     pub run: Vec<Candidate>,
     pub test: Vec<Candidate>,
+    /// Commands that only check that it compiles.
+    pub build: Vec<Candidate>,
 }
 
 const PY: &str = if cfg!(windows) { "python" } else { "python3" };
 
 fn read(root: &Path, name: &str) -> Option<String> {
     std::fs::read_to_string(root.join(name)).ok()
+}
+
+/// The commands that tell whether the project still works: for each project
+/// file one build and one test command. A Makefile only wraps the others.
+pub fn checks(root: &Path, max: usize) -> Vec<String> {
+    let found = detect(root);
+    let mut out: Vec<Candidate> = Vec::new();
+    for list in [found.build, found.test] {
+        let mut seen = HashSet::new();
+        out.extend(list.into_iter().filter(|c| seen.insert(c.source)));
+    }
+    if out.iter().any(|c| c.source != "Makefile") {
+        out.retain(|c| c.source != "Makefile");
+    }
+    out.into_iter().map(|c| c.command).take(max).collect()
 }
 
 pub fn detect(root: &Path) -> ProjectCommands {
@@ -50,6 +68,11 @@ pub fn detect(root: &Path) -> ProjectCommands {
                 add(&mut out.run, format!("{pm} run {name}"), "package.json");
             }
         }
+        for name in ["typecheck", "type-check", "check-types", "build"] {
+            if scripts.is_some_and(|s| s.contains_key(name)) {
+                add(&mut out.build, format!("{pm} run {name}"), "package.json");
+            }
+        }
         // npm init's placeholder test script only prints an error.
         let test = scripts.and_then(|s| s.get("test")).and_then(|t| t.as_str());
         if test.is_some_and(|t| !t.contains("no test specified")) {
@@ -65,6 +88,7 @@ pub fn detect(root: &Path) -> ProjectCommands {
 
     if has("go.mod") {
         add(&mut out.run, "go run .".into(), "go.mod");
+        add(&mut out.build, "go build ./...".into(), "go.mod");
         add(&mut out.test, "go test -v ./...".into(), "go.mod");
     }
 
@@ -150,6 +174,18 @@ mod tests {
             commands(&c.test),
             ["pnpm test", "cargo test", "go test -v ./...", &format!("{PY} -m pytest"), "make test"]
         );
+    }
+
+    #[test]
+    fn checks_take_one_build_and_one_test_per_project_file() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        write(p, "Makefile", "test:\n\techo\ncheck:\n\techo\n");
+        assert_eq!(checks(p, 4), ["make test"]);
+        write(p, "package.json", r#"{"scripts":{"build":"tsc && vite build","check-types":"tsc","test":"vitest run"}}"#);
+        write(p, "Cargo.toml", "[package]\nname='x'");
+        assert_eq!(checks(p, 4), ["npm run check-types", "npm test", "cargo test"]);
+        assert_eq!(checks(p, 1).len(), 1);
     }
 
     #[test]

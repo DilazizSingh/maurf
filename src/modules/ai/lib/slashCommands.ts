@@ -1,6 +1,7 @@
 import {
   CheckListIcon,
   ClaudeIcon,
+  HierarchyIcon,
   SparklesIcon,
 } from "@hugeicons/core-free-icons";
 import { usePlanStore } from "../store/planStore";
@@ -29,6 +30,18 @@ You are the orchestrator, not the implementer. Do not write the code yourself.
 2. If none is active: turn the request into one clear, complete, self-contained prompt (state the concrete goal, relevant constraints, and what "done" looks like) and call spawn_coding_agent with it.
 3. If one is active: read its latest output, then craft a precise follow-up and call send_to_agent.
 Sharpen vague requests into precise engineering instructions; keep each agent prompt focused on one coherent unit of work.`;
+}
+
+function teamDirective(goal: string): string {
+  return `Coordinate several agents on this goal; do not do the work yourself.
+
+<goal>
+${goal}
+</goal>
+
+1. Look at the code the goal touches (read, search), enough to split it well.
+2. Call delegate_tasks with self-contained subtasks: what to do, the expected output, the files each will likely touch, and what it depends on. Keep subtasks that can run in parallel off each other's files.
+3. When the result comes back, write the user a short summary.`;
 }
 
 const INIT_PROMPT = `Scan this workspace and produce MAURF.md at the workspace root with:
@@ -60,6 +73,12 @@ export const SLASH_COMMANDS: Record<string, SlashCommandMeta> = {
     invocation: "/plan",
     label: "Plan mode",
     icon: CheckListIcon,
+  },
+  team: {
+    name: "team",
+    invocation: "/team",
+    label: "Work on a goal with several agents",
+    icon: HierarchyIcon,
   },
   "claude-code": {
     name: "claude-code",
@@ -100,6 +119,12 @@ export function tryRunSlashCommand(input: string): SlashOutcome {
         prompt: INIT_PROMPT,
         commandName: "init",
       };
+    }
+    case "team": {
+      if (!tail) return { kind: "handled", toast: "Usage: /team <goal>" };
+      // Ask and Plan have no agents to hand work to.
+      usePlanStore.getState().setMode("agent");
+      return { kind: "send-prompt", prompt: teamDirective(tail), commandName: "team" };
     }
     case "claude-code": {
       if (!tail) {

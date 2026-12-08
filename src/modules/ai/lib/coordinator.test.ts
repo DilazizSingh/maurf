@@ -1,148 +1,283 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Board, BoardAction, BoardStart, NewSubtask, Subtask } from "./native";
 
-// A tiny in-memory stand-in for agent_board.rs: deps gate starts.
-const board = vi.hoisted(() => {
-  type S = { id: string; title: string; role: string; prompt: string; deps: string[]; state: string; child: string | null; workspace: string | null; result: string | null; files: string[]; steps: number };
-  const st = { b: null as null | { session: string; goal: string; state: string; steps: number; subtasks: S[]; limits: Record<string, number> } };
-  const clone = () => JSON.parse(JSON.stringify(st.b));
+// A small in-memory stand-in for agent_board.rs: deps gate starts, the user's
+// actions move the plan on. Its rules are tested in Rust.
+const rust = vi.hoisted(() => {
+  const st = { b: null as Board | null, merge: "passed" as "passed" | "failed" };
   const cur = () => {
-    if (!st.b) throw new Error("no board");
+    if (!st.b) throw new Error("no plan for this chat");
     return st.b;
+  };
+  const find = (id: string) => cur().subtasks.find((s) => s.id === id) as Subtask;
+  const reply = (): Board => {
+    const b = cur();
+    b.rev++;
+    const state = (s: string) => b.subtasks.filter((x) => x.state === s).length;
+    if (b.state === "running" && b.subtasks.every((s) => s.state === "done" || s.state === "skipped")) b.state = "merging";
+    b.waiting = (b.state === "running" && !state("running") && !state("pending")) || (b.state === "merging" && b.merge?.state === "failed");
+    return structuredClone(b);
   };
   return {
     st,
     native: {
-      boardPlan: vi.fn(async (session: string, goal: string, subtasks: Array<{ id: string; title: string; role: string; prompt: string; depends_on?: string[] }>) => {
-        st.b = {
-          session, goal, state: "running", steps: 0,
-          limits: { max_subtasks: 8, max_running: 3, max_total_steps: 150, max_subtask_steps: 40 },
-          subtasks: subtasks.map((s) => ({ ...s, deps: s.depends_on ?? [], state: "pending", child: null, workspace: null, result: null, files: [], steps: 0 })),
-        };
-        return clone();
+      boardPlan: vi.fn(async (session: string, root: string, goal: string, subtasks: NewSubtask[]) => {
+        const kept = st.b?.state === "replan" ? st.b.subtasks.filter((s) => s.state === "done") : [];
+        const fresh = subtasks.map((s) => ({ ...s, deps: s.depends_on ?? [], state: "pending", child: null, workspace: null, result: null, files: [], attempts: 0, model: s.model ?? null }));
+        st.b = { session, root, goal, state: "draft", rev: st.b?.rev ?? 0, shared: null, merge: null, hold: null, waiting: false, subtasks: [...kept, ...fresh] } as unknown as Board;
+        return reply();
+      }),
+      boardAct: vi.fn(async (_s: string, a: BoardAction) => {
+        const b = cur();
+        if (b.state === "done" || b.state === "cancelled") throw new Error("this plan has ended");
+        if (a.kind === "run") Object.assign(b, { state: "running", shared: a.shared });
+        if (a.kind === "retry") find(a.id).state = "pending";
+        if (a.kind === "skip") find(a.id).state = "skipped";
+        if (a.kind === "assign") Object.assign(find(a.id), { state: "pending", role: a.role, model: a.model, child: null });
+        if (a.kind === "replan" || a.kind === "finish") b.state = a.kind === "finish" ? "done" : "replan";
+        if (a.kind === "cancel") {
+          b.state = "cancelled";
+          for (const s of b.subtasks) if (s.state !== "done") s.state = "cancelled";
+        }
+        return reply();
       }),
       boardStart: vi.fn(async () => {
         const b = cur();
-        const starts = b.subtasks
-          .filter((s) => s.state === "pending" && s.deps.every((d) => b.subtasks.find((x) => x.id === d)?.state === "done"))
-          .map((s) => {
-            s.state = "running";
-            const deps = b.subtasks.filter((d) => s.deps.includes(d.id));
-            return { id: s.id, title: s.title, role: s.role, prompt: `${s.prompt}|${deps.map((d) => d.result).join(",")}`, overlays: deps.map((d) => d.workspace) };
-          });
-        if (b.subtasks.every((s) => s.state !== "pending" && s.state !== "running")) b.state = "done";
-        return [clone(), starts];
+        const ok = (d: string) => ["done", "skipped"].includes(find(d).state);
+        const ready = b.state === "running" ? b.subtasks.filter((s) => s.state === "pending" && s.deps.every(ok)) : [];
+        const starts = ready.map((s) => {
+          s.state = "running";
+          s.attempts++;
+          const deps = b.subtasks.filter((d) => s.deps.includes(d.id));
+          return { id: s.id, title: s.title, role: s.role, model: s.model, attempt: s.attempts, prompt: `${s.prompt}|${deps.map((d) => d.result).join(",")}`, overlays: deps.map((d) => d.workspace) } as BoardStart;
+        });
+        return [reply(), starts] as [Board, BoardStart[]];
       }),
-      boardAttach: vi.fn(async (_p: string, id: string, child: string, ws: string) => {
-        const s = cur().subtasks.find((x) => x.id === id);
-        if (s) Object.assign(s, { child, workspace: ws });
-        return clone();
+      boardAttach: vi.fn(async (_p: string, id: string, attempt: number, child: string, workspace: string | null) => {
+        const s = find(id);
+        if (s.state !== "running" || s.attempts !== attempt) throw new Error("this subtask no longer runs");
+        Object.assign(s, { child, workspace });
+        return reply();
       }),
-      boardFinish: vi.fn(async (_p: string, id: string, ok: boolean, result: string, files: string[], steps: number) => {
-        const s = cur().subtasks.find((x) => x.id === id);
-        if (s?.state === "running") Object.assign(s, { state: ok ? "done" : "failed", result, files, steps });
-        if (cur().subtasks.every((x) => x.state !== "pending" && x.state !== "running")) cur().state = "done";
-        return clone();
+      boardFinish: vi.fn(async (_p: string, id: string, attempt: number, ok: boolean, result: string, files: string[]) => {
+        const s = find(id);
+        if (s.state === "running" && s.attempts === attempt) Object.assign(s, { state: ok ? "done" : "failed", result, files });
+        return reply();
       }),
-      boardCancel: vi.fn(async () => {
-        for (const s of cur().subtasks) if (s.state === "pending" || s.state === "running") s.state = "cancelled";
-        cur().state = "cancelled";
-        return clone();
+      boardMerge: vi.fn(async () => {
+        const b = cur();
+        b.merge = { state: st.merge, workspace: "m", files: ["src/x.ts"], conflicts: [], error: null, checks: [{ command: "pnpm test", state: st.merge, output: "1 failed", ms: 5 }] };
+        if (st.merge === "passed") b.state = "done";
+        return reply();
       }),
-      boardGet: vi.fn(async () => clone()),
+      workspaceUnsupported: vi.fn(async (): Promise<string | null> => null),
       workspaceIsGit: vi.fn(async () => false),
-      workspaceCreate: vi.fn(async (_root: string, id: string, _git: boolean, session: string, overlays: string[]) => ({ id, path: `/ws/${id}`, root: "/p", mode: "copy", branch: null, created_ms: 0, files: 1, session, overlays })),
+      workspaceCreate: vi.fn(async (_root: string, id: string, _git: boolean, _session: string, overlays: string[]) => ({ id, path: `/ws/${id}`, conflicts: overlays.length > 1 ? ["src/both.ts"] : [] })),
       workspaceChanges: vi.fn(async () => [{ rel: "src/x.ts", kind: "modified", conflict: false }]),
-      workspaceList: vi.fn(async () => []),
+      workspaceDiscard: vi.fn(async () => {}),
+      shellBgKillSession: vi.fn(async () => {}),
     },
   };
 });
-vi.mock("./native", () => ({ native: board.native }));
-vi.mock("@/modules/agents/components/AgentToast", () => ({ showAgentToast: vi.fn() }));
-vi.mock("./backgroundTasks", () => ({ openSession: vi.fn() }));
+vi.mock("./native", () => ({ native: rust.native }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("@/modules/agents/components/AgentToast", () => ({ showAgentToast: toast }));
+vi.mock("./backgroundTasks", () => ({ openSession: vi.fn(), sessionTitle: (s: string) => s }));
 vi.mock("./agents", () => ({ loadGitWorktreeChoice: vi.fn(async () => null), saveGitWorktreeChoice: vi.fn() }));
+const prefs = vi.hoisted(() => ({ approvalStrictness: "risky_only", agentTeam: { autoRun: false } }));
+vi.mock("@/modules/settings/preferences", () => ({ usePreferencesStore: { getState: () => prefs } }));
+const held = vi.hoisted(() => ({ resumeTask: vi.fn() }));
+vi.mock("./taskRuntime", () => held);
 vi.mock("../store/agentsStore", () => ({
-  useAgentsStore: { getState: () => ({ roles: [{ id: "backend", name: "Backend" }, { id: "frontend", name: "Frontend" }] }) },
+  useAgentsStore: { getState: () => ({}) },
+  delegates: () => [{ id: "backend" }, { id: "frontend" }],
+  delegateName: (_s: unknown, id: string) => id,
 }));
 
 const runtime = vi.hoisted(() => ({
   sent: [] as Array<{ session: string; text: string }>,
   /** How each child chat ends. */
-  outcome: (_s: string): "done" | "hang" => "done",
+  outcome: (_s: string): "done" | "failed" | "hang" => "done",
 }));
 vi.mock("../store/chatRuntime", async () => {
   const { useTaskStore } = await import("../store/taskStore");
-  const finish = (session: string, state: string) =>
-    useTaskStore.getState().set({ id: "u", sessionId: session, state, tools: [], filesChanged: [] } as never);
+  const settle = (session: string, state: string) =>
+    useTaskStore.getState().set({ id: "u", sessionId: session, state, tools: [], filesChanged: ["/p/src/y.ts"], error: state === "failed" ? "boom" : null } as never);
   return {
     childRoles: new Map(),
     childRoots: new Map(),
+    childModels: new Map(),
     setCoordinatorTools: vi.fn(),
-    stopRun: vi.fn(async (session: string) => finish(session, "stopped")),
+    stopRun: vi.fn(async (session: string) => settle(session, "stopped")),
     getOrCreateChat: (session: string) => ({
       messages: [{ id: "a", role: "assistant", parts: [{ type: "text", text: `report from ${session}` }] }],
       sendMessage: ({ text }: { text: string }) => {
         runtime.sent.push({ session, text });
-        finish(session, "thinking");
-        if (runtime.outcome(session) === "done") setTimeout(() => finish(session, "done"), 0);
+        settle(session, "thinking");
+        const end = runtime.outcome(session);
+        if (end !== "hang") setTimeout(() => settle(session, end), 0);
       },
     }),
   };
 });
-let sessions = 0;
+const chats = vi.hoisted(() => ({ n: 0, active: "parent", openPanel: vi.fn(), deleteSession: vi.fn() }));
 vi.mock("../store/chatStore", () => ({
   useChatStore: {
     getState: () => ({
       live: { getWorkspaceRoot: () => "/p" },
-      addBackgroundSession: () => `child-${++sessions}`,
+      activeSessionId: chats.active,
+      openPanel: chats.openPanel,
+      deleteSession: chats.deleteSession,
+      addBackgroundSession: () => `child-${++chats.n}`,
     }),
   },
 }));
 
-import { childRoles, childRoots, stopRun } from "../store/chatRuntime";
 import { useBoardStore } from "../store/boardStore";
-import { runBoard } from "./coordinator";
+import { childModels, childRoles, childRoots, stopRun } from "../store/chatRuntime";
+import { useTaskStore } from "../store/taskStore";
+import { actOnPlan, runBoard, runPlan } from "./coordinator";
+
+const API: NewSubtask = { id: "api", title: "API", role: "backend", prompt: "build api" };
+const UI: NewSubtask = { id: "ui", title: "UI", role: "frontend", prompt: "build ui", depends_on: ["api"] };
+const board = () => useBoardStore.getState().bySession.parent;
 
 beforeEach(() => {
+  vi.clearAllMocks();
+  rust.st.b = null;
+  rust.st.merge = "passed";
   runtime.sent.length = 0;
   runtime.outcome = () => "done";
-  sessions = 0;
+  chats.n = 0;
+  chats.active = "parent";
+  prefs.agentTeam.autoRun = false;
+  useBoardStore.setState({ bySession: {} });
+  useTaskStore.setState({ bySession: {} });
 });
 
-describe("runBoard", () => {
-  it("runs subtasks in dependency order, each in its own workspace and role, and returns every report", async () => {
-    const out = await runBoard("parent", "Ship login", [
-      { id: "api", title: "API", role: "backend", prompt: "build api" },
-      { id: "ui", title: "UI", role: "frontend", prompt: "build ui", depends_on: ["api"] },
-    ]);
+/** Starts a plan and runs it like the user's click on "Run plan". */
+async function start(subtasks: NewSubtask[], signal?: AbortSignal) {
+  const run = runBoard("parent", "Ship login", subtasks, signal);
+  run.catch(() => {});
+  await vi.waitFor(() => expect(board()?.state).toBe("draft"));
+  await runPlan("parent", true);
+  return run;
+}
+
+describe("a plan of several agents", () => {
+  it("waits for the user, then runs in dependency order and merges", async () => {
+    const run = runBoard("parent", "Ship login", [API, UI]);
+    await vi.waitFor(() => expect(chats.openPanel).toHaveBeenCalled());
+    expect(rust.native.boardStart).not.toHaveBeenCalled();
+    await runPlan("parent", true);
+    const out = await run;
     expect(runtime.sent.map((m) => m.session)).toEqual(["child-1", "child-2"]);
     // The UI agent's prompt carries the API agent's report; its workspace starts from the API's.
     expect(runtime.sent[1].text).toContain("report from child-1");
-    expect(board.native.workspaceCreate.mock.calls[1][4]).toEqual([board.native.workspaceCreate.mock.calls[0][1]]);
+    expect(rust.native.workspaceCreate.mock.calls[1][4]).toEqual([rust.native.workspaceCreate.mock.calls[0][1]]);
     expect(childRoles.get("child-2")).toBe("frontend");
     expect(childRoots.get("child-1")).toMatch(/^\/ws\//);
+    expect(rust.native.shellBgKillSession).toHaveBeenCalledWith("child-1");
     expect(out).toMatchObject({
       state: "done",
-      subtasks: [
-        { id: "api", state: "done", files: ["src/x.ts"] },
-        { id: "ui", state: "done" },
-      ],
+      subtasks: [{ id: "api", state: "done", files: ["src/x.ts"] }, { id: "ui", state: "done" }],
+      verification: { result: "passed", checks: [{ command: "pnpm test", result: "passed" }] },
     });
-    expect(useBoardStore.getState().bySession.parent.state).toBe("done");
   });
 
-  it("Stop cancels the plan and stops running subtasks", async () => {
+  it("starts by itself only with auto-run, and never as reviewed", async () => {
+    prefs.agentTeam.autoRun = true;
+    await runBoard("parent", "g", [API]);
+    expect(rust.native.boardAct.mock.calls[0][1]).toEqual({ kind: "run", shared: null, reviewed: false });
+  });
+
+  it("calls the user about a failure, and goes on with a retry on another model", async () => {
+    chats.active = "elsewhere";
+    runtime.outcome = (s) => (s === "child-1" ? "failed" : "done");
+    const run = start([API, UI]);
+    await vi.waitFor(() => expect(board()?.subtasks[0].state).toBe("failed"));
+    expect(board().subtasks[0].result).toContain("boom");
+    await actOnPlan("parent", { kind: "assign", id: "api", role: "frontend", model: "m" });
+    expect(await run).toMatchObject({ state: "done" });
+    expect(childModels.get("child-2")).toBe("m");
+    expect(toast.mock.calls.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("stops a running agent before its subtask goes to another", async () => {
+    runtime.outcome = (s) => (s === "child-1" ? "hang" : "done");
+    const run = start([API]);
+    await vi.waitFor(() => expect(runtime.sent).toHaveLength(1));
+    await actOnPlan("parent", { kind: "assign", id: "api", role: "frontend", model: null });
+    expect(stopRun).toHaveBeenCalledWith("child-1");
+    const out = await run;
+    expect(runtime.sent.map((m) => m.session)).toEqual(["child-1", "child-2"]);
+    expect(out).toMatchObject({ subtasks: [{ state: "done", report: "report from child-2" }] });
+  });
+
+  it("hands failed checks back for a new plan that keeps what is done", async () => {
+    rust.st.merge = "failed";
+    const run = start([API]);
+    await vi.waitFor(() => expect(board()?.waiting).toBe(true));
+    await actOnPlan("parent", { kind: "replan" });
+    expect(await run).toMatchObject({
+      state: "new_plan_wanted",
+      verification: { result: "failed", checks: [{ output: "1 failed" }] },
+    });
+    rust.st.merge = "passed";
+    const out = await start([{ ...UI, id: "fix" }]);
+    expect(out).toMatchObject({ state: "done", subtasks: [{ id: "api" }, { id: "fix" }] });
+  });
+
+  it("lets agents held at a limit go on once it is raised", async () => {
     runtime.outcome = () => "hang";
     const ac = new AbortController();
-    const run = runBoard("parent", "g", [{ id: "a", title: "A", role: "backend", prompt: "p" }], ac.signal);
+    void start([API], ac.signal).catch(() => {});
+    await vi.waitFor(() => expect(runtime.sent).toHaveLength(1));
+    useTaskStore.getState().patch("child-1", { state: "paused", budgetHold: "The plan used its steps." });
+    await actOnPlan("parent", { kind: "raise" });
+    expect(held.resumeTask).toHaveBeenCalledWith("child-1");
+    ac.abort();
+  });
+
+  it("works in the project itself when there can be no copies", async () => {
+    rust.native.workspaceUnsupported.mockResolvedValueOnce("WSL");
+    const out = await start([API]);
+    expect(rust.native.workspaceCreate).not.toHaveBeenCalled();
+    expect(childRoots.get("child-1")).toBe("/p");
+    expect(out).toMatchObject({ subtasks: [{ files: ["src/y.ts"] }], note: expect.stringContaining("project itself") });
+  });
+
+  it("tells an agent about overlaps it starts from", async () => {
+    await start([API, { ...API, id: "db" }, { ...UI, depends_on: ["api", "db"] }]);
+    expect(runtime.sent[2].text).toContain("src/both.ts");
+  });
+
+  it("Stop cancels the plan at once and stops running agents", async () => {
+    runtime.outcome = () => "hang";
+    const ac = new AbortController();
+    const run = start([API], ac.signal);
     await vi.waitFor(() => expect(runtime.sent).toHaveLength(1));
     ac.abort();
     await expect(run).rejects.toThrow();
     expect(stopRun).toHaveBeenCalledWith("child-1");
-    expect(board.st.b?.state).toBe("cancelled");
+    expect(rust.st.b?.state).toBe("cancelled");
   });
 
-  it("refuses without an open project or with a bad plan", async () => {
-    board.native.boardPlan.mockRejectedValueOnce("unknown role");
-    expect(await runBoard("parent", "g", [{ id: "a", title: "A", role: "x", prompt: "p" }])).toEqual({ error: "unknown role" });
+  it("Stop ends a check that is running", async () => {
+    let fail = (_: unknown) => {};
+    rust.native.boardMerge.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    const ac = new AbortController();
+    const run = start([API], ac.signal);
+    await vi.waitFor(() => expect(rust.native.boardMerge).toHaveBeenCalled());
+    ac.abort();
+    await vi.waitFor(() => expect(rust.st.b?.state).toBe("cancelled"));
+    fail("the plan was stopped");
+    await expect(run).rejects.toBeTruthy();
+  });
+
+  it("reports a bad plan to the model", async () => {
+    rust.native.boardPlan.mockRejectedValueOnce("the dependencies form a cycle");
+    expect(await runBoard("parent", "g", [API])).toEqual({ error: "the dependencies form a cycle" });
   });
 });

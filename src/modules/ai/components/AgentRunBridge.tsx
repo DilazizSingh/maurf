@@ -9,7 +9,7 @@ import {
   useChatStore,
   type AgentRunStatus,
 } from "../store/chatStore";
-import { getOrCreateChat } from "../store/chatRuntime";
+import { childRoots, getOrCreateChat } from "../store/chatRuntime";
 import { installCoordinator } from "../lib/coordinator";
 import { watchHistory } from "../lib/history";
 import { setWorkspaceDiffOpener } from "../lib/workspaceReview";
@@ -245,7 +245,7 @@ function Bridge({
 
     let cancelled = false;
     void (async () => {
-      const cwd = useChatStore.getState().live.getCwd();
+      const cwd = childRoots.get(sessionId) ?? useChatStore.getState().live.getCwd();
       for (const p of pending) {
         if (cancelled) return;
         // Mark as opened up-front so a re-render mid-await doesn't double-open.
@@ -283,7 +283,7 @@ function Bridge({
     return () => {
       cancelled = true;
     };
-  }, [messages, fileMutationFingerprint, openAiDiffTab, settleAiDiffTab]);
+  }, [sessionId, messages, fileMutationFingerprint, openAiDiffTab, settleAiDiffTab]);
 
   return null;
 }

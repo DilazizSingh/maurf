@@ -4,6 +4,7 @@ pub mod agent_board;
 pub mod agent_checkpoints;
 pub mod agent_guard;
 pub mod agent_history;
+pub mod agent_merge;
 pub mod agent_roles;
 pub mod agent_workspace;
 pub mod agent_tasks;

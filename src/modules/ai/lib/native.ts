@@ -188,17 +188,36 @@ export type AgentRole = {
   model: string | null;
 };
 
-export type RolesLoad = { roles: AgentRole[]; path: string; error: string | null };
+export type RolesLoad = {
+  roles: AgentRole[];
+  path: string;
+  error: string | null;
+  /** What the user's own agents may use in a subtask. */
+  delegated_tools: string[];
+};
 
 export type NewSubtask = {
   id: string;
   title: string;
-  role: string;
+  /** Left out: the agent that suits the subtask best. */
+  role?: string;
   prompt: string;
   depends_on?: string[];
+  expected_output?: string;
+  /** Files it will likely touch. */
+  files?: string[];
+  /** An option key; null for the agent's own model. */
+  model?: string | null;
 };
 
-export type SubtaskState = "pending" | "running" | "done" | "failed" | "skipped" | "cancelled";
+export type SubtaskState =
+  | "pending"
+  | "running"
+  | "done"
+  | "failed"
+  | "blocked"
+  | "skipped"
+  | "cancelled";
 
 export type Subtask = {
   id: string;
@@ -211,29 +230,86 @@ export type Subtask = {
   workspace: string | null;
   result: string | null;
   files: string[];
+  /** Model requests of the current attempt. */
   steps: number;
+  expected: string;
+  likely_files: string[];
+  model: string | null;
+  attempts: number;
+};
+
+export type BoardLimits = {
+  max_running: number;
+  max_agents: number;
+  max_total_steps: number;
+  max_subtask_steps: number;
+  max_tokens: number;
+  max_cost: number;
+};
+
+/** The merged result of a plan and its checks (agent_merge.rs). */
+export type BoardMerge = {
+  state:
+    | "merging"
+    | "checking"
+    | "ask"
+    | "passed"
+    | "unchecked"
+    | "failed"
+    | "conflicts"
+    | "error"
+    | "cancelled";
+  workspace: string | null;
+  files: string[];
+  conflicts: string[];
+  checks: {
+    command: string;
+    state: "waiting" | "running" | "passed" | "failed" | "cancelled";
+    output: string;
+    ms: number;
+  }[];
+  error: string | null;
 };
 
 export type Board = {
   session: string;
   goal: string;
-  state: "running" | "done" | "cancelled";
+  state: "draft" | "running" | "merging" | "replan" | "done" | "cancelled";
   created_ms: number;
   steps: number;
   subtasks: Subtask[];
-  limits: {
-    max_subtasks: number;
-    max_running: number;
-    max_total_steps: number;
-    max_subtask_steps: number;
-  };
+  limits: BoardLimits & { max_subtasks: number; max_attempts: number; max_replans: number };
+  rev: number;
+  root: string;
+  tokens: number;
+  cost: number;
+  unpriced: boolean;
+  agents: number;
+  replans: number;
+  /** Why agents work in the project itself instead of isolated copies. */
+  shared: string | null;
+  checks: string[];
+  merge: BoardMerge | null;
+  /** The limit that holds the run until the user raises it. */
+  hold: string | null;
+  /** Nothing goes on without the user. */
+  waiting: boolean;
 };
+
+/** What the user does with a plan; agents have no way to. */
+export type BoardAction =
+  | { kind: "run"; shared: string | null; reviewed: boolean }
+  | { kind: "retry" | "skip"; id: string }
+  | { kind: "assign"; id: string; role: string; model: string | null }
+  | { kind: "raise" | "recheck" | "finish" | "replan" | "cancel" };
 
 export type BoardStart = {
   id: string;
   title: string;
   role: string;
+  model: string | null;
   prompt: string;
+  attempt: number;
   overlays: string[];
 };
 
@@ -246,6 +322,8 @@ export type AgentWorkspace = {
   created_ms: number;
   files: number;
   session: string | null;
+  /** Files in which the work it started from overlaps. */
+  conflicts: string[];
 };
 
 export type WorkspaceChange = {
@@ -522,25 +600,53 @@ export const native = {
   historyClear: () => invoke<void>("agent_history_clear"),
   /** Specialist roles from `agent-roles.toml` (agent_roles.rs). */
   rolesLoad: () => invoke<RolesLoad>("agent_roles_load"),
-  /** The coordinator's task board; limits are enforced in agent_board.rs. */
-  boardPlan: (session: string, goal: string, subtasks: NewSubtask[], roles: string[]) =>
-    invoke<Board>("agent_board_plan", { session, goal, subtasks, roles }),
+  /** The coordinator's task board; limits are enforced in agent_board.rs.
+   *  Every change also comes as an `agent-board` event. */
+  boardPlan: (
+    session: string,
+    root: string,
+    goal: string,
+    subtasks: NewSubtask[],
+    agents: AgentRole[],
+    limits: BoardLimits,
+  ) =>
+    invoke<Board>("agent_board_plan", {
+      session,
+      root,
+      goal,
+      subtasks,
+      agents,
+      limits,
+      workspace: currentWorkspaceEnv(),
+    }),
+  boardEdit: (session: string, subtasks: NewSubtask[], checks: string[], agents: AgentRole[]) =>
+    invoke<Board>("agent_board_edit", { session, subtasks, checks, agents }),
+  boardAct: (session: string, action: BoardAction, agents: AgentRole[]) =>
+    invoke<Board>("agent_board_act", { session, action, agents }),
   boardStart: (session: string) =>
     invoke<[Board, BoardStart[]]>("agent_board_start", { session }),
-  boardAttach: (session: string, id: string, child: string, workspace: string | null) =>
-    invoke<Board>("agent_board_attach", { session, id, child, workspace }),
+  boardAttach: (session: string, id: string, attempt: number, child: string, workspace: string | null) =>
+    invoke<Board>("agent_board_attach", { session, id, attempt, child, workspace }),
   boardFinish: (
     session: string,
     id: string,
+    attempt: number,
     ok: boolean,
     result: string,
     files: string[],
-    steps: number,
-  ) => invoke<Board>("agent_board_finish", { session, id, ok, result, files, steps }),
-  boardCancel: (session: string) => invoke<Board | null>("agent_board_cancel", { session }),
+  ) => invoke<Board>("agent_board_finish", { session, id, attempt, ok, result, files }),
+  /** Merges the finished agents' work and runs the plan's checks. */
+  boardMerge: (session: string, strictness: ActionInput["strictness"]) =>
+    invoke<Board>("agent_board_merge", { session, strictness, workspace: currentWorkspaceEnv() }),
+  /** Stops what an earlier run of the app's chats left; returns every subtask
+   *  chat with its agent. */
+  boardRestore: () => invoke<[chat: string, agent: string][]>("agent_board_restore"),
   boardGet: (session: string) => invoke<Board | null>("agent_board_get", { session }),
   /** Isolated working copies for delegated agents (agent_workspace.rs). */
   workspaceIsGit: (root: string) => invoke<boolean>("agent_workspace_is_git", { root }),
+  /** Why `root` can't have isolated copies, if so. */
+  workspaceUnsupported: (root: string) =>
+    invoke<string | null>("agent_workspace_unsupported", { root, workspace: currentWorkspaceEnv() }),
   workspaceCreate: (
     root: string,
     id: string,

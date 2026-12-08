@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import { showAgentToast } from "@/modules/agents/components/AgentToast";
 import { usePreferencesStore } from "@/modules/settings/preferences";
+import { boardOfChild } from "../store/boardStore";
 import { useChatStore } from "../store/chatStore";
 import { getTask, type TaskRun } from "../store/taskStore";
 
@@ -31,6 +32,8 @@ export function notifyIfBackground(sessionId: string): void {
   if (!task) return;
   const what = SETTLED[task.state];
   if (!what) return;
+  // The plan calls the user itself when it ends or can't go on.
+  if (task.state !== "awaiting-approval" && boardOfChild(sessionId)?.subtask.state === "running") return;
   showAgentToast({
     agent: AGENT,
     title: `“${sessionTitle(sessionId)}” ${what}`,

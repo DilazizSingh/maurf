@@ -3,6 +3,7 @@ import type { ToolSet } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./native", () => ({ native: { checkpointRecord: vi.fn(async () => undefined) } }));
+import { useBoardStore } from "../store/boardStore";
 import { getTask, useTaskStore } from "../store/taskStore";
 const run = (tools: ToolSet, name: string, input: unknown, options: unknown = {}) => {
   const execute = tools[name]?.execute;
@@ -135,6 +136,17 @@ describe("background tasks", () => {
     finishRequest("a", [], { isAbort: false, isError: false });
     await w;
     expect(wrote).toBe(true);
+  });
+
+  it("an agent does not wait for the files of the chat that runs its plan", async () => {
+    for (const s of ["a", "plan"]) await startRequest(s, [user(`u${s}`, s)], { ...info, maxActive: 9 });
+    useTaskStore.getState().patch("plan", { filesChanged: ["/p/plan.ts"] });
+    useBoardStore.setState({
+      bySession: { plan: { session: "plan", subtasks: [{ child: "a", state: "running" }] } as never },
+    });
+    await checkpointBeforeWrite("a", ["/p/plan.ts"]);
+    expect(getTask("a")?.state).toBe("thinking");
+    useBoardStore.setState({ bySession: {} });
   });
 
   it("pause holds the next tool call until resumed", async () => {

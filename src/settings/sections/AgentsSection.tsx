@@ -38,6 +38,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useRef, useState } from "react";
 import { SectionHeader } from "../components/SectionHeader";
 import { AgentSafetyBlock } from "./AgentSafetyBlock";
+import { AgentTeamBlock } from "./AgentTeamBlock";
 import { MemoryBlock } from "./MemoryBlock";
 import { SpecialistsBlock } from "./SpecialistsBlock";
 
@@ -82,6 +83,8 @@ export function AgentsSection() {
       <CustomInstructionsBlock value={customInstructions} />
 
       <AgentSafetyBlock />
+
+      <AgentTeamBlock />
 
       <MemoryBlock />
 

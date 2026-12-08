@@ -16,6 +16,7 @@ import { usePreferencesStore } from "@/modules/settings/preferences";
 import type { Preferences } from "@/modules/settings/store";
 import { BUILTIN_AGENTS, ROLE_PREFIX } from "../lib/agents";
 import type { AgentRole } from "../lib/native";
+import { boardOfChild } from "./boardStore";
 import { isCategory, type ModelCategory, refKey, useCapsStore } from "../lib/modelCaps";
 import {
   buildModelGroups,
@@ -29,7 +30,7 @@ import {
 } from "../lib/modelOptions";
 import { contextForRequest } from "../lib/promptContext";
 import { routeChat, routeNextStep, routeOf } from "../lib/routing";
-import { useAgentsStore } from "./agentsStore";
+import { delegates, useAgentsStore } from "./agentsStore";
 import { useContextStore } from "./contextStore";
 import { type AgentMode, usePlanStore } from "./planStore";
 import { createContextAwareTransport, type LiveSnapshot } from "../lib/transport";
@@ -57,7 +58,7 @@ import {
 } from "../lib/backgroundTasks";
 import type { FileDrift } from "../lib/native";
 import { RESUMABLE, resumePrompt } from "../lib/taskResume";
-import { getTask, useTaskStore } from "./taskStore";
+import { getTask, isTaskActive, useTaskStore } from "./taskStore";
 import { useTodosStore } from "./todoStore";
 import {
   chats,
@@ -80,6 +81,10 @@ setBudgetHold(holdForBudget);
 export const childRoles = new Map<string, string>();
 /** ...and the isolated working copy each one works in, instead of the project. */
 export const childRoots = new Map<string, string>();
+/** ...and the model (an option key) the user gave that subtask alone. */
+export const childModels = new Map<string, string>();
+
+const runsSubtask = (sessionId: string) => boardOfChild(sessionId)?.subtask.state === "running";
 
 /** Adds the coordinator's tools to chats that are not themselves subtasks. */
 let coordinatorTools: ((sessionId: string, ctx: ToolContext) => ToolSet) | null = null;
@@ -88,7 +93,7 @@ export function setCoordinatorTools(fn: (sessionId: string, ctx: ToolContext) =>
 }
 
 function findRole(id: string | null | undefined): AgentRole | undefined {
-  return id ? useAgentsStore.getState().roles.find((r) => r.id === id) : undefined;
+  return id ? delegates(useAgentsStore.getState()).find((r) => r.id === id) : undefined;
 }
 
 /** The role a new task in `sessionId` starts with: a delegated chat's, else the picked specialist. */
@@ -134,6 +139,8 @@ export function roleModel(
  *  Auto chooses one for each prompt. */
 function modelForChat(sessionId: string): ModelChoice<Preferences> {
   const prefs = usePreferencesStore.getState();
+  const own = childModels.get(sessionId);
+  if (own) return choiceOf(own, prefs);
   const pinned = roleModel(findRole(getTask(sessionId)?.role));
   const route = routeOf(sessionId);
   if (pinned || !route)
@@ -204,7 +211,12 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       modeOf(sessionId) === "agent" && routeNextStep(sessionId, messages),
     getCustomInstructions: () =>
       usePreferencesStore.getState().customInstructions,
-    getAllowedTools: () => findRole(getTask(sessionId)?.role)?.tools ?? null,
+    // A subtask whose agent was deleted since still gets no more than agents do.
+    getAllowedTools: () =>
+      findRole(getTask(sessionId)?.role)?.tools ??
+      (childRoles.has(sessionId) ? useAgentsStore.getState().delegatedTools : null),
+    // Rust counts and limits a subtask's steps (agent_board.rs).
+    getMaxSteps: () => (runsSubtask(sessionId) ? 1000 : undefined),
     // A task keeps the role it started with, whatever is picked later.
     getAgentPersona: () => personaOf(getTask(sessionId)?.role),
     getLive: () => {
@@ -245,14 +257,17 @@ function makeChat(sessionId: string): Chat<UIMessage> {
         sessionId,
         messages,
         {
-          modelId: roleModel(findRole(role)) ?? useChatStore.getState().selectedModelId,
+          modelId:
+            (childModels.has(sessionId) ? modelForChat(sessionId).modelId : roleModel(findRole(role))) ??
+            useChatStore.getState().selectedModelId,
           root: childRoot() ?? useChatStore.getState().live.getWorkspaceRoot(),
-          maxActive: usePreferencesStore.getState().maxActiveAgents,
+          // The plan decides how many of its agents run, and its own chat holds the slot.
+          maxActive: runsSubtask(sessionId) ? Infinity : usePreferencesStore.getState().maxActiveAgents,
           role,
         },
         abortSignal,
       );
-      const pinned = roleModel(findRole(getTask(sessionId)?.role));
+      const pinned = childModels.has(sessionId) || roleModel(findRole(getTask(sessionId)?.role));
       await routeChat(sessionId, messages, modeOf(sessionId), !!pinned);
     },
     onStep: (step) => {
@@ -411,6 +426,12 @@ export async function stopRun(sessionId: string): Promise<void> {
   await c.stop();
   // After the abort, so a paused tool call wakes to a stopped run, not a go.
   releasePause(sessionId);
+}
+
+/** Stops every agent in every chat, with the plans and processes they run. */
+export async function stopAllRuns(): Promise<void> {
+  const active = Object.values(useTaskStore.getState().bySession).filter(isTaskActive);
+  await Promise.all(active.map((t) => stopRun(t.sessionId)));
 }
 
 /** Tool calls the stopped run left without a result. */

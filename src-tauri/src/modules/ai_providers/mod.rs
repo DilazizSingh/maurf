@@ -12,6 +12,7 @@ pub mod call;
 pub mod catalog;
 mod chat;
 mod gemini;
+mod limit;
 mod repair;
 mod responses;
 mod stream;
@@ -27,11 +28,11 @@ use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::ipc::{JavaScriptChannelId, Request};
-use tauri::{Manager, State, WebviewWindow};
+use tauri::{Emitter as _, Manager, State, WebviewWindow};
 
 use super::ai_models::{self, Caps, ModelRef};
 use super::net::{self, AiStreamState, Reach};
-use super::{ai_budget, usage};
+use super::{agent_board, ai_budget, usage};
 use call::{Call, Message, Part};
 use repair::Fix;
 use stream::{scrub, Emitter, Sse};
@@ -190,16 +191,18 @@ struct Failure {
     message: String,
     /// How long the provider asked to wait.
     wait: Headers,
+    /// Tried often enough (limit.rs): the caller must not retry.
+    last: bool,
 }
 
 impl Failure {
     fn new(message: String) -> Self {
-        Self { status: Some(400), code: None, message, wait: Headers::new() }
+        Self { status: Some(400), code: None, message, wait: Headers::new(), last: false }
     }
 
     /// A hard budget limit (usage.rs) stopped the request before it was sent.
     fn over_budget(message: String) -> Self {
-        Self { status: Some(402), code: Some("budget_exceeded".into()), message, wait: Headers::new() }
+        Self { status: Some(402), code: Some("budget_exceeded".into()), ..Self::new(message) }
     }
 
     fn unreachable(target: &Target, cause: &str) -> Self {
@@ -209,7 +212,7 @@ impl Failure {
         } else {
             format!("Couldn't reach {label}. Check that the server is running and its base URL is right. ({cause})")
         };
-        Self { status: None, code: None, message: scrub(&message, &target.secrets()), wait: Headers::new() }
+        Self { status: None, ..Self::new(scrub(&message, &target.secrets())) }
     }
 
     fn refused(target: &Target, status: u16, wait: Headers, body: &str) -> Self {
@@ -245,11 +248,25 @@ impl Failure {
                 _ => (code, format!("{label} returned error {status}: {detail}")),
             }
         };
-        Self { status: Some(status), code, message: scrub(&message, &target.secrets()), wait }
+        Self { status: Some(status), code, message: scrub(&message, &target.secrets()), wait, last: false }
+    }
+
+    /// The provider can't take more requests right now.
+    fn busy(&self) -> bool {
+        self.retryable() && (matches!(self.status, Some(429 | 529)) || (self.status == Some(503) && !self.wait.is_empty()))
+    }
+
+    /// The wait it asked for in seconds. shortcut: a date in `retry-after` is
+    /// ignored, read it when a provider sends one.
+    fn asked_wait(&self) -> Option<Duration> {
+        let number = |name: &str| self.wait.get(name)?.trim().parse::<f64>().ok();
+        let seconds = number("retry-after-ms").map(|ms| ms / 1000.0).or_else(|| number("retry-after"))?;
+        Duration::try_from_secs_f64(seconds).ok()
     }
 
     fn retryable(&self) -> bool {
-        self.code.as_deref() != Some("insufficient_quota")
+        !self.last
+            && self.code.as_deref() != Some("insufficient_quota")
             && self.status.is_none_or(|s| matches!(s, 408 | 409 | 429) || s >= 500)
     }
 
@@ -376,12 +393,16 @@ impl Metered {
         Self { meter, call }
     }
 
-    /// The meter, and the call back for sending.
+    /// The meter, and the call back for sending. A subtask's agent must also
+    /// be inside its plan's limits.
     async fn admit(self) -> Result<Self, Failure> {
         let call = &self.call;
-        match self.meter.admit(|| call.text()).await {
+        self.meter.admit(|| call.text()).await.map_err(Failure::over_budget)?;
+        let tag = self.meter.tag();
+        match agent_board::admit(&tag.session, tag.overridden) {
             Ok(()) => Ok(self),
-            Err(message) => Err(Failure::over_budget(message)),
+            Err(agent_board::Refusal::Run(message)) => Err(Failure::over_budget(message)),
+            Err(agent_board::Refusal::Agent(message)) => Err(Failure { code: Some("step_limit".into()), ..Failure::new(message) }),
         }
     }
 
@@ -412,6 +433,7 @@ struct Reading<S> {
     done: bool,
     label: String,
     metered: Option<Metered>,
+    _permit: Option<limit::Permit>,
 }
 
 /// A reply dropped before its end (stopped, or the connection went) still
@@ -444,13 +466,13 @@ impl<S> Reading<S> {
 }
 
 /// A provider's event stream as one stream part per line.
-fn decode<S, E>(body: S, decoder: Box<dyn Decoder>, target: &Target, metered: Option<Metered>) -> net::ReplyBody
+fn decode<S, E>(body: S, decoder: Box<dyn Decoder>, target: &Target, metered: Option<Metered>, permit: Option<limit::Permit>) -> net::ReplyBody
 where
     S: futures_util::Stream<Item = Result<Bytes, E>> + Send + Unpin + 'static,
 {
     let out = Emitter::new(target.stamp(), target.secrets());
     let label = target.label.clone();
-    let reading = Reading { body, sse: Sse::default(), decoder, out, seen: false, done: false, label, metered };
+    let reading = Reading { body, sse: Sse::default(), decoder, out, seen: false, done: false, label, metered, _permit: permit };
     futures_util::stream::unfold(reading, |mut r| async move {
         loop {
             let ready = r.out.take();
@@ -505,6 +527,39 @@ struct StreamBody {
     call: Call,
 }
 
+/// How long a chat's request waits for its provider, in whole seconds; `None`
+/// when it goes on.
+#[derive(Serialize, Clone)]
+struct ProviderWait {
+    session: String,
+    label: String,
+    seconds: Option<u64>,
+}
+
+/// `open`, in turn with the other agents that use the same model.
+async fn open_in_turn(app: &tauri::AppHandle, target: &Target, metered: &Metered) -> Result<(reqwest::Response, Option<limit::Permit>), Failure> {
+    let tag = metered.meter.tag();
+    let Some(lane) = limit::lane(&tag.mode, &target.source(), &target.model) else {
+        return Ok((open(target, &metered.call).await?, None));
+    };
+    /// Also says so when the wait ends because the user stopped it.
+    struct Told<'a>(&'a tauri::AppHandle, ProviderWait);
+    impl Drop for Told<'_> {
+        fn drop(&mut self) {
+            if self.1.seconds.take().is_some() {
+                let _ = self.0.emit("ai-provider-wait", &self.1);
+            }
+        }
+    }
+    let told = std::sync::Mutex::new(Told(app, ProviderWait { session: tag.session.clone(), label: target.label.clone(), seconds: None }));
+    let waiting = |wait: Duration| {
+        let mut told = told.lock().unwrap_or_else(|e| e.into_inner());
+        told.1.seconds = Some(wait.as_secs_f64().ceil() as u64);
+        let _ = app.emit("ai-provider-wait", &told.1);
+    };
+    limit::send(&lane, || open(target, &metered.call), waiting).await.map(|(response, permit)| (response, Some(permit)))
+}
+
 /// Streams one model reply. Cancelled and acknowledged like `ai_http_stream`.
 #[tauri::command]
 pub async fn ai_model_stream(
@@ -521,18 +576,19 @@ pub async fn ai_model_stream(
     ai_models::ensure_loaded(window.app_handle());
     ai_models::adapt(&target.model_ref(), &target.caps(), &mut call);
     call.without_tools();
+    let app = window.app_handle().clone();
     net::deliver(&window, &state, &request_id, on_event, async move {
         let metered = match Metered::new(&target, call).admit().await {
             Ok(metered) => metered,
             Err(failure) => return Ok(failure.reply()),
         };
-        Ok(match open(&target, &metered.call).await {
-            Ok(response) => {
+        Ok(match open_in_turn(&app, &target, &metered).await {
+            Ok((response, permit)) => {
                 let decoder = target.provider()?.decoder();
                 net::Reply {
                     status: 200,
                     headers: Headers::from([("content-type".into(), "application/x-ndjson".into())]),
-                    body: decode(response.bytes_stream(), decoder, &target, Some(metered)),
+                    body: decode(response.bytes_stream(), decoder, &target, Some(metered), permit),
                 }
             }
             Err(failure) => {
@@ -569,7 +625,7 @@ pub async fn ask(target: &Target, mode: &str, question: &str, text: String, max_
             return Err(failure.message);
         }
     };
-    let mut parts = decode(response.bytes_stream(), target.provider()?.decoder(), target, Some(metered));
+    let mut parts = decode(response.bytes_stream(), target.provider()?.decoder(), target, Some(metered), None);
     let mut answer = Answer { text: String::new(), usage: Value::Null };
     while let Some(lines) = parts.next().await {
         for mut part in lines?.split(|b| *b == b'\n').filter_map(|line| serde_json::from_slice::<Value>(line).ok()) {
@@ -791,7 +847,7 @@ pub mod tests {
         assert!(first.starts_with("POST /v1/chat/completions"));
         assert!(first.to_lowercase().contains("authorization: bearer sk-local-1") && first.contains("stream_options"));
         assert!(!requests.recv().unwrap().contains("stream_options"));
-        let chunks: Vec<_> = decode(response.bytes_stream(), target.provider().unwrap().decoder(), &target, None).collect().await;
+        let chunks: Vec<_> = decode(response.bytes_stream(), target.provider().unwrap().decoder(), &target, None, None).collect().await;
         let bytes: Vec<u8> = chunks.into_iter().flat_map(|c| c.unwrap()).collect();
         let parts = lines(&bytes);
         assert_eq!(parts[0]["type"], "stream-start");
@@ -805,7 +861,7 @@ pub mod tests {
         let (base, _requests) = serve(vec![(200, whole)]);
         let target = custom(&base, "whole-test");
         let response = open(&target, &history()).await.unwrap_or_else(|f| panic!("{}", f.message));
-        let chunks: Vec<_> = decode(response.bytes_stream(), target.provider().unwrap().decoder(), &target, None).collect().await;
+        let chunks: Vec<_> = decode(response.bytes_stream(), target.provider().unwrap().decoder(), &target, None, None).collect().await;
         let parts = lines(&chunks.into_iter().flat_map(|c| c.unwrap()).collect::<Vec<u8>>());
         assert_eq!(joined(&parts, "text-delta"), "Hi");
         assert_eq!(of(&parts, "tool-call")[0]["toolName"], "grep");
@@ -831,7 +887,7 @@ pub mod tests {
     async fn an_empty_reply_and_a_dropped_connection_are_errors() {
         let target = target("groq", "m");
         let read = |chunks: Vec<Result<Bytes, String>>| {
-            decode(futures_util::stream::iter(chunks), target.provider().unwrap().decoder(), &target, None).collect::<Vec<_>>()
+            decode(futures_util::stream::iter(chunks), target.provider().unwrap().decoder(), &target, None, None).collect::<Vec<_>>()
         };
         let empty: Vec<u8> = read(vec![]).await.into_iter().flat_map(|c| c.unwrap()).collect();
         assert_eq!(of(&lines(&empty), "error")[0]["error"]["message"], "groq sent an empty reply.");
@@ -851,7 +907,7 @@ pub mod tests {
         let text = Bytes::from_static(b"data: {\"choices\":[{\"delta\":{\"content\":\"Hello back\"}}]}\n\n");
         let metered = Some(Metered::new(&target, call));
         let decoder = target.provider().unwrap().decoder();
-        let chunks: Vec<_> = decode(futures_util::stream::iter(vec![Ok::<_, String>(text)]), decoder, &target, metered).collect().await;
+        let chunks: Vec<_> = decode(futures_util::stream::iter(vec![Ok::<_, String>(text)]), decoder, &target, metered, None).collect().await;
         let parts = lines(&chunks.into_iter().flat_map(|c| c.unwrap()).collect::<Vec<u8>>());
         let finish = of(&parts, "finish")[0];
         let usage = &finish["providerMetadata"]["maurf"]["usage"];

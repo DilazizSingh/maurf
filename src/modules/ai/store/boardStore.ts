@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { AgentWorkspace, Board } from "../lib/native";
+import type { AgentWorkspace, Board, NewSubtask } from "../lib/native";
 
 /** Review progress of one agent workspace, per file. */
 export type WorkspaceReviewState = {
@@ -8,6 +8,9 @@ export type WorkspaceReviewState = {
   /** Cleaned up: the workspace (and its branch, unless kept) is gone. */
   closed: boolean;
 };
+
+/** The user's edits to a plan that has not started. */
+export type PlanDraft = { subtasks: Required<NewSubtask>[]; checks: string[] };
 
 const EMPTY_REVIEW: WorkspaceReviewState = { files: {}, conflicts: 0, closed: false };
 
@@ -19,6 +22,9 @@ type BoardStore = {
   workspaces: Record<string, AgentWorkspace>;
   /** A one-time question waiting for the user (docked in the plan board). */
   gitQuestion: { session: string; answer: (useGit: boolean) => void } | null;
+  /** Edits by coordinator chat, kept while another chat is open. */
+  drafts: Record<string, PlanDraft | undefined>;
+  setDraft: (session: string, draft: PlanDraft | undefined) => void;
   set: (board: Board) => void;
   setReview: (ws: string, patch: Partial<WorkspaceReviewState>) => void;
   addWorkspace: (ws: AgentWorkspace) => void;
@@ -30,7 +36,15 @@ export const useBoardStore = create<BoardStore>((set) => ({
   workspaces: {},
   gitQuestion: null,
   addWorkspace: (ws) => set((s) => ({ workspaces: { ...s.workspaces, [ws.id]: ws } })),
-  set: (board) => set((s) => ({ bySession: { ...s.bySession, [board.session]: board } })),
+  drafts: {},
+  setDraft: (session, draft) => set((s) => ({ drafts: { ...s.drafts, [session]: draft } })),
+  // Events and replies can cross: never go back to an older state.
+  set: (board) =>
+    set((s) =>
+      (s.bySession[board.session]?.rev ?? -1) > board.rev
+        ? s
+        : { bySession: { ...s.bySession, [board.session]: board } },
+    ),
   setReview: (ws, patch) =>
     set((s) => ({
       reviews: {

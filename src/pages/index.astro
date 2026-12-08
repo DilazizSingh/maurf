@@ -1,11 +1,257 @@
 ---
-import Welcome from '../components/Welcome.astro';
 import Layout from '../layouts/Layout.astro';
+import Logo from '../components/Logo.astro';
+import Journey from '../components/Journey.astro';
+import { ROLES, TIERS, credits, defaults } from '../scripts/credits.js';
 
-// Welcome to Astro! Wondering what to do next? Check out the Astro documentation at https://docs.astro.build
-// Don't want to use any of this? Delete everything in this file, the `assets`, `components`, and `layouts` directories, and start fresh.
+// swap: point at the real release download once builds are hosted (README rule: GitHub until then)
+const DOWNLOAD = 'https://github.com/DilazizSingh/maurf';
+const REPO = 'https://github.com/DilazizSingh/maurf';
+
+/* Tagline: "Many agents. One mind."
+   Alternatives (4 words each):
+   - "Plan cheap. Code sharp."
+   - "Right model, every role."
+   - "Big tasks, smaller bills." */
+const tagline = [['Many', 'agents.'], ['One', 'mind.']];
+
+const start = credits(defaults());
 ---
+<Layout
+  title="maurf: the desktop IDE where every agent role runs on the model you pick"
+  description="maurf splits big coding tasks into sub-agents (Planner, Coder, Reviewer, Tester) and lets you choose the model for each role. Open source, for macOS, Windows and Linux."
+>
+  <header class="nav" data-intro="ui">
+    <a class="nav-logo" href="#top" aria-label="maurf home"><Logo decorative /></a>
+    <nav class="nav-links" aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#roles">Roles</a>
+      <a href="#features">Features</a>
+      <a href="#compare">Compare</a>
+    </nav>
+    <a class="btn btn-lime btn-sm" href={DOWNLOAD}>Download</a>
+  </header>
 
-<Layout>
-	<Welcome />
+  <main id="main" tabindex="-1">
+    <!-- HERO -->
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero-media" data-intro="media" aria-hidden="true">
+        <!-- Source is attached by script on wide screens with motion allowed; phones and reduced motion keep the poster. -->
+        <video class="hero-video" autoplay muted loop playsinline preload="metadata" poster="/hero-poster.webp" data-src="/2104-154778744.mp4"></video>
+      </div>
+      <div class="hero-shade" aria-hidden="true"></div>
+      <div class="hero-grain" aria-hidden="true"></div>
+      <div class="hero-glow" aria-hidden="true"></div>
+
+      <h1 class="hero-title" id="hero-title">
+        <span class="sr-only">{tagline.map((l) => l.join(' ')).join(' ')}</span>
+        <span class="hero-title-art" aria-hidden="true" data-intro="title">
+          {tagline.map((line) => (
+            <span class="line">
+              {line.map((word) => (
+                <span class="w"><span class="wi" data-word={word}>{[...word].map((c) => <span class={c === '.' ? 'ch dotc' : 'ch'}>{c}</span>)}</span></span>
+              ))}
+            </span>
+          ))}
+        </span>
+      </h1>
+
+      <div class="hero-side">
+        <div class="hero-logo" data-intro="logo"><Logo /></div>
+        <p class="hero-sub" data-intro="ui">
+          maurf splits a big task across sub-agents: Planner, Coder, Reviewer, Tester. You choose the model each role runs on,
+          so premium credits only go where the work is hard.
+        </p>
+        <div class="hero-ctas" data-intro="ui">
+          <a class="btn btn-lime btn-magnet" href={DOWNLOAD}><span class="btn-label">Download for Desktop</span></a>
+          <a class="btn btn-ghost" href="#how">See how it works</a>
+        </div>
+        <p class="hero-fact mono" data-intro="ui">Free and open source. macOS, Windows and Linux.</p>
+      </div>
+    </section>
+
+    <!-- HOW IT WORKS -->
+    <Journey />
+
+    <!-- ROLE / MODEL PICKER -->
+    <section class="sec roles" id="roles" aria-labelledby="roles-title" tabindex="-1">
+      <div class="wrap roles-grid">
+        <header class="sec-head" data-reveal>
+          <h2 id="roles-title">Spend premium credits where they count.</h2>
+          <p>Pick a model tier for each role and watch the bill change. The Coder gets the strong model; the Writer rarely needs one.</p>
+          <dl class="tier-key mono">
+            {TIERS.map((t) => (
+              <div><dt>{t.name}</dt><dd>{t.cost === 0 ? 'free, on your machine' : `${t.cost} ${t.cost === 1 ? 'credit' : 'credits'} per unit of work`}</dd></div>
+            ))}
+          </dl>
+        </header>
+
+        <form class="app" data-reveal data-picker aria-label="Role and model picker">
+          <div class="app-bar" aria-hidden="true">
+            <span class="app-lights"><i></i><i></i><i></i></span>
+            <span class="app-title mono">Task: add OAuth login</span>
+          </div>
+          <div class="app-roles">
+            {ROLES.map((r) => (
+              <div class="role" role="radiogroup" aria-labelledby={`role-${r.id}`}>
+                <div class="role-meta">
+                  <span class="role-name" id={`role-${r.id}`}>{r.name}</span>
+                  <span class="role-job">{r.job}</span>
+                </div>
+                <div class="seg">
+                  {TIERS.map((t) => (
+                    <label>
+                      <input type="radio" name={r.id} value={t.id} checked={t.id === r.tier} />
+                      <span>{t.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div class="app-foot">
+            <div class="saved">
+              <span class="sr-only" aria-live="polite" data-live></span>
+              <span class="saved-label">Credits saved</span>
+              <span class="saved-num"><span data-saved>{start.saved}</span>%</span>
+            </div>
+            <div class="bars">
+              <div class="bar">
+                <span class="bar-label mono">One frontier model for every role</span>
+                <span class="bar-track"><span class="bar-fill is-base"></span></span>
+                <span class="bar-val mono">{start.baseline}</span>
+              </div>
+              <div class="bar">
+                <span class="bar-label mono">Your roles</span>
+                <span class="bar-track"><span class="bar-fill" data-bar style={`transform: scaleX(${start.spent / start.baseline})`}></span></span>
+                <span class="bar-val mono" data-spent>{start.spent}</span>
+              </div>
+            </div>
+            <p class="app-note mono">Example weights, not provider prices.</p>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- FEATURES -->
+    <section class="sec features" id="features" aria-labelledby="features-title" tabindex="-1">
+      <div class="wrap">
+        <header class="sec-head" data-reveal>
+          <h2 id="features-title">Built in Rust, for long agent sessions.</h2>
+          <p>A native desktop app with a Rust core. Your API keys stay in the OS keychain, and local models stay on your machine.</p>
+        </header>
+
+        <ul class="cards" data-reveal>
+          <li class="card">
+            <div class="card-vis vis-roles" aria-hidden="true">
+              <span class="chip"><i class="c-dot is-on"></i>Planner</span>
+              <span class="chip"><i class="c-dot is-on"></i>Coder</span>
+              <span class="chip"><i class="c-dot is-on"></i>Reviewer</span>
+              <span class="chip"><i class="c-dot"></i>Tester</span>
+              <span class="chip is-dashed">+ Your role</span>
+            </div>
+            <h3>Role-based agents</h3>
+            <p>Planner, Coder, Reviewer, Tester, Writer, or a role you define. Each sub-agent gets one job.</p>
+          </li>
+          <li class="card">
+            <div class="card-vis vis-models mono" aria-hidden="true">
+              <span>OpenAI</span><span>Anthropic</span><span>Gemini</span><span>xAI</span><span>Mistral</span><span>DeepSeek</span><span>Groq</span><span>Cerebras</span><span>OpenRouter</span><span>NVIDIA NIM</span><span class="is-local">Ollama</span><span class="is-local">LM Studio</span><span class="is-local">MLX</span><span>Custom</span>
+            </div>
+            <h3>A model per role</h3>
+            <p>Fourteen providers, cloud and local. Mix them inside one task: a frontier model codes while a local one writes the docs.</p>
+          </li>
+          <li class="card">
+            <div class="card-vis vis-spend mono" aria-hidden="true">
+              <div><span>Coder</span><b style="--w: .78"></b></div>
+              <div><span>Reviewer</span><b style="--w: .32"></b></div>
+              <div><span>Planner</span><b style="--w: .18"></b></div>
+              <div><span>Tester</span><b style="--w: .08"></b></div>
+            </div>
+            <h3>Credit control</h3>
+            <p>Token, cache and cost stats sit right in the chat, so you see what each role spends while it works.</p>
+          </li>
+          <li class="card">
+            <div class="card-vis vis-keys mono" aria-hidden="true">
+              <div class="key"><span>ANTHROPIC_API_KEY</span><span class="mask">••••••••••</span></div>
+              <div class="key"><span>OPENAI_API_KEY</span><span class="mask">••••••••••</span></div>
+              <div class="key-note"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M7 11V8a5 5 0 0 1 10 0v3M5.5 11h13v9.5h-13z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/></svg>OS keychain</div>
+            </div>
+            <h3>Local-first</h3>
+            <p>API keys live in the macOS Keychain, Windows Credential Manager or a private file on Linux. Local models stay local.</p>
+          </li>
+          <li class="card">
+            <div class="card-vis vis-term mono" aria-hidden="true">
+              <div><span class="p">$</span> maurf .</div>
+              <div class="dim">Tauri 2, Rust core</div>
+              <div class="dim">Ghostty GPU terminal</div>
+              <div><span class="p">●</span> ready<span class="caret"></span></div>
+            </div>
+            <h3>Desktop-native</h3>
+            <p>A real app for macOS, Windows and Linux, with native window chrome on each and a GPU terminal built on the Ghostty core.</p>
+          </li>
+          <li class="card">
+            <div class="card-vis vis-diff mono" aria-hidden="true">
+              <div class="del">- const key = process.env.KEY</div>
+              <div class="add">+ const key = await keychain.get()</div>
+              <div class="diff-actions"><span class="acc">Accept</span><span class="rej">Reject</span></div>
+            </div>
+            <h3>Review before trust</h3>
+            <p>Every agent edit shows up as a diff. Accept it or reject it in place, before anything lands in your branch.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- COMPARISON -->
+    <section class="sec compare" id="compare" aria-labelledby="compare-title" tabindex="-1">
+      <div class="wrap">
+        <header class="sec-head" data-reveal>
+          <h2 id="compare-title">Same task, a different split.</h2>
+          <p>In a single-agent setup, one model does the whole job. maurf gives each part of it to a role, and each role its own model.</p>
+        </header>
+        <table class="cmp" data-reveal>
+          <thead>
+            <tr><th scope="col"><span class="sr-only">Topic</span></th><th scope="col">The usual setup</th><th scope="col">With maurf</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Who does the work</th><td>One agent plans, codes, reviews and tests</td><td>Planner, Coder, Reviewer and Tester, each its own sub-agent</td></tr>
+            <tr><th scope="row">Which model</th><td>One model for every step</td><td>A model per role, mixed inside one task</td></tr>
+            <tr><th scope="row">Where credits go</th><td>Premium rates for docs and test boilerplate too</td><td>Premium credits only where the work is hard</td></tr>
+            <tr><th scope="row">Other agents</th><td>Each CLI agent in its own terminal or app</td><td>Claude, Codex, Gemini and other CLI agents in one review flow</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- CLOSE -->
+    <section class="sec close" aria-labelledby="close-title">
+      <div class="wrap close-inner" data-reveal>
+        <div class="close-crawl" aria-hidden="true">
+          {Array.from({ length: 9 }).map((_, i) => <span style={`--i: ${i}`}></span>)}
+        </div>
+        <h2 id="close-title">Give every role the right model.</h2>
+        <p>Free and open source under Apache-2.0. For macOS 13 and later, Windows 10 and 11, and Linux.</p>
+        <div class="close-ctas">
+          <a class="btn btn-lime btn-magnet" href={DOWNLOAD}><span class="btn-label">Download for Desktop</span></a>
+          <a class="btn btn-ghost" href={REPO}>View the source</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-inner">
+      <a class="foot-logo" href="#top" aria-label="Back to top"><Logo decorative /></a>
+      <nav class="foot-links" aria-label="Footer">
+        <a href="#how">How it works</a>
+        <a href={REPO}>GitHub</a>
+        <a href={`${REPO}/blob/main/LICENSE`}>License</a>
+      </nav>
+      <p class="foot-copy mono">© 2026 maurf</p>
+    </div>
+  </footer>
 </Layout>
+
+<script>
+  import '../scripts/main.js';
+</script>

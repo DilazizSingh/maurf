@@ -2,13 +2,16 @@ import type { Tab } from "./useTabs";
 
 /**
  * The workbench shows two tab regions: documents (editor, previews, diffs,
- * git history) in the editor area and terminals in the bottom panel. Tabs
- * stay one list per space; a region is a view over it.
+ * git history) in the editor area and terminals (with a firmware project's
+ * Output and Serial Monitor) in the bottom panel. Tabs stay one list per
+ * space; a region is a view over it.
  */
 export type TabRegion = "documents" | "terminals";
 
 export function regionOf(tab: Tab): TabRegion {
-  return tab.kind === "terminal" ? "terminals" : "documents";
+  return tab.kind === "terminal" || tab.kind === "embedded"
+    ? "terminals"
+    : "documents";
 }
 
 /**

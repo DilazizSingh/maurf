@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import { ComparePane } from "@/modules/ai/components/ComparePaneLazy";
 import { MissionControl } from "@/modules/ai/components/mission/lazy";
 import { AiDiffStack, EditorStack, GitDiffStack } from "@/modules/editor";
+import { EmbeddedPanel } from "@/modules/embedded";
 import { GitHistoryStack } from "@/modules/git-history";
 import { MarkdownStack } from "@/modules/markdown";
 import { PreviewStack } from "@/modules/preview";
@@ -77,11 +78,19 @@ export function WorkspaceSurface({
   pendingMarkdownFragment,
   onConsumePendingMarkdownFragment,
 }: Props) {
-  const kind = tabs.find((t) => t.id === activeId)?.kind;
+  const shown = tabs.find((t) => t.id === activeId);
+  const kind = shown?.kind;
   if (region === "terminals") {
     return (
       <div className="relative h-full min-h-0">
-        <div className={cn(LAYER, "px-3 pt-2 pb-2")}>
+        <div
+          className={cn(
+            LAYER,
+            "px-3 pt-2 pb-2",
+            kind === "embedded" && "invisible pointer-events-none",
+          )}
+          aria-hidden={kind === "embedded"}
+        >
           <TerminalStack
             tabs={tabs}
             activeId={activeId}
@@ -92,6 +101,11 @@ export function WorkspaceSurface({
             onFocusLeaf={onFocusLeaf}
           />
         </div>
+        {shown?.kind === "embedded" ? (
+          <div className={LAYER}>
+            <EmbeddedPanel view={shown.view} />
+          </div>
+        ) : null}
       </div>
     );
   }

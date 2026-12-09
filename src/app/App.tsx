@@ -89,7 +89,14 @@ import {
   ReferencesView,
   useCodeIntelStore,
 } from "@/modules/codeintel";
-import { EmbeddedPill, useEmbeddedStore } from "@/modules/embedded";
+import {
+  EmbeddedPill,
+  EmbeddedToolbar,
+  type RunAction,
+  useEmbeddedRun,
+  useEmbeddedStore,
+} from "@/modules/embedded";
+import { regionOf } from "@/modules/tabs/lib/tabRegions";
 import {
   SpaceSwitcher,
   useSpacePersistence,
@@ -236,6 +243,7 @@ export default function App() {
     openCommitHistoryTab,
     openCompareTab,
     openMissionTab,
+    openEmbeddedTab,
     openCommitFileDiffTab,
     closeTab,
     closeTabs,
@@ -1039,6 +1047,40 @@ export default function App() {
     [setActiveId, focusPane],
   );
 
+  /**
+   * Shows a firmware Output or Serial Monitor tab in the bottom panel. Without
+   * focus, the editor keeps it: the tab is shown once, so the panel opens on it.
+   */
+  const showEmbeddedTab = useCallback(
+    (view: "output" | "serial", focus: boolean) => {
+      const back = tabsRef.current.find((t) => t.id === activeIdRef.current);
+      openEmbeddedTab(view);
+      if (!focus && back && regionOf(back) === "documents")
+        requestAnimationFrame(() => setActiveId(back.id));
+    },
+    [openEmbeddedTab, setActiveId],
+  );
+
+  /** Verify and Upload build what is on disk: the project's open files are saved first, as in Arduino IDE. */
+  const runEmbedded = useCallback(
+    async (action: RunAction) => {
+      const root = useEmbeddedStore.getState().project?.root;
+      if (!root || useEmbeddedRun.getState().job) return;
+      showEmbeddedTab("output", false);
+      const norm = (p: string) => p.split("\\").join("/").toLowerCase();
+      const inside = `${norm(root).replace(/\/$/, "")}/`;
+      await Promise.all(
+        tabsRef.current
+          .filter(
+            (t) => t.kind === "editor" && t.dirty && norm(t.path).startsWith(inside),
+          )
+          .map((t) => editorRefs.current.get(t.id)?.save()),
+      );
+      await useEmbeddedRun.getState().run(action);
+    },
+    [showEmbeddedTab],
+  );
+
   const shortcutHandlers = useMemo<ShortcutHandlers>(
     () => ({
       "commandPalette.open": () => openCommandPalette("commands"),
@@ -1114,6 +1156,8 @@ export default function App() {
         editorRefs.current.get(activeId)?.triggerAiComplete(),
       "editor.codeComplete": () =>
         editorRefs.current.get(activeId)?.triggerCodeComplete(),
+      "embedded.verify": () => void runEmbedded("verify"),
+      "embedded.upload": () => void runEmbedded("upload"),
     }),
     [
       activeId,
@@ -1143,6 +1187,7 @@ export default function App() {
       zoomReset,
       activateAgentTarget,
       toggleTerminalPanel,
+      runEmbedded,
     ],
   );
 
@@ -1171,6 +1216,16 @@ export default function App() {
           e,
           () => isTerminalSurfaceTarget(target),
           () => !!captureActiveSelection()?.trim(),
+        );
+      }
+      if (id === "embedded.verify" || id === "embedded.upload") {
+        // Ctrl+R stays the shell's history search in a terminal.
+        const target =
+          (e.target as HTMLElement | null) ?? document.activeElement;
+        return (
+          !useEmbeddedStore.getState().project ||
+          activeTab?.kind === "terminal" ||
+          isTerminalSurfaceTarget(target)
         );
       }
       if (id === "terminal.clear") {
@@ -1350,6 +1405,7 @@ export default function App() {
     (id: number, dirty: boolean) => updateTab(id, { dirty }),
     [updateTab],
   );
+
 
   const handleRenameTab = useCallback(
     (id: number, title: string) => updateTab(id, { customTitle: title.trim() }),
@@ -1911,6 +1967,13 @@ export default function App() {
                         ].slice(0, 8)}
                         onOpenRecent={openFolderPath}
                         home={home}
+                      />
+                    }
+                    docToolbar={
+                      <EmbeddedToolbar
+                        onRun={(action) => void runEmbedded(action)}
+                        onOpenOutput={() => showEmbeddedTab("output", true)}
+                        onOpenSerial={() => showEmbeddedTab("serial", true)}
                       />
                     }
                     docStripEnd={

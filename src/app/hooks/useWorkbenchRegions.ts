@@ -48,6 +48,7 @@ export function revealsPanel(
   prevId: number | null,
 ): boolean {
   const active = tabs.find((t) => t.id === activeId);
+  if (active?.kind === "embedded") return true;
   if (active?.kind !== "terminal") return false;
   return !active.cold || (prevId !== null && tabs.some((t) => t.id === prevId));
 }
@@ -105,7 +106,8 @@ export function useWorkbenchRegions(
   // never opens the panel.
   const prevActiveRef = useRef<number | null>(null);
 
-  const liveTerms = termTabs.some((t) => !t.cold);
+  // Output and Serial Monitor tabs count as live: they exist only once opened.
+  const liveTerms = termTabs.some((t) => t.kind === "embedded" || !t.cold);
   // Show the panel whenever focus moves to a terminal (new, switched to or
   // reopened), hide it once no terminal runs, and never leave both regions
   // collapsed. Keyed on activeId, not just the region: focus moving from one

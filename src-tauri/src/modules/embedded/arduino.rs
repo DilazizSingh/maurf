@@ -188,6 +188,41 @@ pub fn search(cli: &Path, urls: &[String]) -> Result<Vec<Platform>, String> {
     run_json(&mut command(cli, &["core", "search"], urls), INDEX).map(|v| parse_platforms(&v))
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Board {
+    pub name: String,
+    pub fqbn: String,
+    /// The core it comes from ("Arduino AVR Boards").
+    pub platform: String,
+}
+
+/// `board listall --format json`: every board of the installed cores, by core then name.
+pub fn parse_boards(v: &Value) -> Vec<Board> {
+    let mut boards: Vec<Board> = v
+        .get("boards")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|b| {
+            let platform = non_empty(b.pointer("/platform/release/name")).or_else(|| non_empty(b.pointer("/platform/metadata/id"))).unwrap_or_default();
+            Some(Board { name: b.get("name")?.as_str()?.to_string(), fqbn: non_empty(b.get("fqbn"))?, platform })
+        })
+        .collect();
+    boards.sort_by(|a, b| (&a.platform, a.name.to_lowercase()).cmp(&(&b.platform, b.name.to_lowercase())));
+    boards.dedup_by(|a, b| a.fqbn == b.fqbn);
+    boards
+}
+
+pub fn boards(cli: &Path) -> Result<Vec<Board>, String> {
+    run_json(&mut command(cli, &["board", "listall"], &[]), QUICK).map(|v| parse_boards(&v))
+}
+
+/// The boards arduino-cli recognizes on each port (by USB id, from the installed cores).
+pub fn board_list(cli: &Path) -> Result<Vec<(String, Vec<super::ports::BoardMatch>)>, String> {
+    run_json(&mut command(cli, &["board", "list"], &[]), QUICK).map(|v| super::ports::parse_board_list(&v))
+}
+
 /// install, upgrade or uninstall one platform; returns arduino-cli's warnings.
 pub fn core_op(cli: &Path, action: &str, id: &str, urls: &[String], on_spawn: impl FnOnce(Killer)) -> Result<Vec<String>, String> {
     if !matches!(action, "install" | "upgrade" | "uninstall") {
@@ -307,6 +342,19 @@ pub fn downloaded(downloads: &Path, planned: &[Archive]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_installed_boards() {
+        let v = serde_json::json!({"boards": [
+            {"name": "Arduino Uno", "fqbn": "arduino:avr:uno", "platform": {"metadata": {"id": "arduino:avr"}, "release": {"name": "Arduino AVR Boards"}}},
+            {"name": "ESP32 Dev Module", "fqbn": "esp32:esp32:esp32", "platform": {"metadata": {"id": "esp32:esp32"}}},
+            {"name": "Arduino Nano", "fqbn": "arduino:avr:nano", "platform": {"release": {"name": "Arduino AVR Boards"}}},
+            {"name": "No fqbn"}
+        ]});
+        let got: Vec<String> = parse_boards(&v).into_iter().map(|b| b.fqbn).collect();
+        assert_eq!(got, ["arduino:avr:nano", "arduino:avr:uno", "esp32:esp32:esp32"]);
+        assert_eq!(parse_boards(&v)[2].platform, "esp32:esp32");
+    }
     use serde_json::json;
 
     #[test]

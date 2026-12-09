@@ -91,6 +91,8 @@ export const MAC_DEFAULTS: Readonly<Record<ShortcutId, readonly KeyBinding[]>> =
     "editor.save": [{ meta: true, key: "s" }],
     "editor.aiComplete": [{ alt: true, key: "\\" }],
     "editor.codeComplete": [{ ctrl: true, key: " " }],
+    "embedded.verify": [{ alt: true, meta: true, key: "r" }],
+    "embedded.upload": [{ alt: true, meta: true, key: "u" }],
   };
 
 const CS = { ctrl: true, shift: true } as const;
@@ -155,4 +157,6 @@ export const WIN_LINUX_DEFAULTS: Readonly<
   "editor.save": [{ ctrl: true, key: "s" }],
   "editor.aiComplete": [{ alt: true, key: "\\" }],
   "editor.codeComplete": [{ ctrl: true, key: " " }],
+  "embedded.verify": [{ ctrl: true, key: "r" }],
+  "embedded.upload": [{ ctrl: true, alt: true, key: "Enter" }],
 };

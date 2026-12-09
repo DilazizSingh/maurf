@@ -99,6 +99,8 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 tar = "0.4"
 flate2 = "1"
+# Serial ports for boards (modules/embedded). No libudev: on Linux it reads USB ids from sysfs, so no new system package.
+serialport = { version = "4.10", default-features = false }
 
 [dev-dependencies]
 maurf-cli = { path = "crates/maurf-cli" }

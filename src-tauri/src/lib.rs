@@ -321,6 +321,7 @@ pub fn run() {
         .manage(fs::index::FileIndexState::default())
         .manage(modules::code_intel::CodeIntelState::default())
         .manage(modules::embedded::EmbeddedState::default())
+        .manage(modules::embedded::serial::SerialState::default())
         .manage({
             let registry = workspace::WorkspaceRegistry::default();
             workspace::bootstrap_registry(&registry);
@@ -391,6 +392,15 @@ pub fn run() {
             modules::embedded::arduino_cores,
             modules::embedded::arduino_core,
             modules::embedded::platformio_status,
+            modules::embedded::embedded_ports,
+            modules::embedded::arduino_boards,
+            modules::embedded::embedded_choice_get,
+            modules::embedded::embedded_choice_set,
+            modules::embedded::embedded_run,
+            modules::embedded::serial_open,
+            modules::embedded::serial_close,
+            modules::embedded::serial_write,
+            modules::embedded::serial_status,
             modules::code_intel::code_index_status,
             modules::code_intel::code_query,
             modules::code_intel::code_import_report,

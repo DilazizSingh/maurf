@@ -4,9 +4,13 @@
 //! in the background and downloads arduino-cli only when asked.
 
 pub mod arduino;
+pub mod build;
+pub mod choice;
 pub mod detect;
 pub mod install;
 pub mod platformio;
+pub mod ports;
+pub mod serial;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,6 +30,10 @@ use crate::modules::workspace::{resolve_path, WorkspaceEnv, WorkspaceRegistry};
 const PROJECT_EVENT: &str = "embedded:project";
 /// Payload: `Progress`.
 const PROGRESS_EVENT: &str = "embedded:progress";
+/// Payload: `ports::Ports`.
+const PORTS_EVENT: &str = "embedded:ports";
+/// How often the port list is re-read while a firmware project is open.
+const PORT_POLL: Duration = Duration::from_secs(1);
 const SETTINGS_FILE: &str = "embedded.json";
 const CLI_TASK: &str = "arduino-cli";
 const INDEX_TASK: &str = "index";
@@ -38,8 +46,13 @@ pub const ESP8266_INDEX: &str = "https://arduino.esp8266.com/stable/package_esp8
 pub struct EmbeddedState {
     open: Mutex<Open>,
     tap: OnceLock<u64>,
-    /// The one arduino-cli job that may change cores or the CLI at a time.
+    /// The one toolchain job at a time: a core download, the CLI update, or a build or upload.
     job: Mutex<Option<Job>>,
+    ports: Mutex<ports::Ports>,
+    /// Stops the port watcher; set while a firmware project is open.
+    port_watch: Mutex<Option<Arc<AtomicBool>>>,
+    /// The sketch root and source fingerprint of the last good Arduino build.
+    last_build: Mutex<Option<(String, u64)>>,
 }
 
 #[derive(Default)]
@@ -88,7 +101,86 @@ fn apply(app: &AppHandle, root: Option<PathBuf>, force_emit: bool) -> Option<Emb
     if changed || force_emit {
         let _ = app.emit(PROJECT_EVENT, &project);
     }
+    set_port_watch(app, project.is_some());
     project
+}
+
+// ---------------------------------------------------------------- ports
+
+/// Watches serial ports only while a firmware project is open.
+fn set_port_watch(app: &AppHandle, on: bool) {
+    let state = app.state::<EmbeddedState>();
+    let mut watch = lock(&state.port_watch);
+    match (on, watch.as_ref()) {
+        (true, None) => {
+            let stop = Arc::new(AtomicBool::new(false));
+            let (handle, flag) = (app.clone(), stop.clone());
+            if std::thread::Builder::new().name("embedded-ports".into()).spawn(move || watch_ports(&handle, &flag)).is_ok() {
+                *watch = Some(stop);
+            }
+        }
+        (false, Some(stop)) => {
+            stop.store(true, Ordering::Relaxed);
+            *watch = None;
+        }
+        _ => {}
+    }
+}
+
+fn publish_ports(app: &AppHandle, list: Vec<ports::Port>) {
+    let snapshot = ports::Ports { hint: ports::hint(&list), ports: list };
+    let state = app.state::<EmbeddedState>();
+    *lock(&state.ports) = snapshot.clone();
+    let _ = app.emit(PORTS_EVENT, &snapshot);
+}
+
+/// arduino-cli's board matches, when it has cores to match against. Skipped
+/// before its serial-discovery tool is installed, which it would download.
+fn board_matches(app: &AppHandle) -> Option<Vec<(String, Vec<ports::BoardMatch>)>> {
+    let cli = cli_path(app).ok()?;
+    let dirs = arduino::dirs(&cli).ok()?;
+    if !dirs.data.join("packages").join("builtin").join("tools").join("serial-discovery").is_dir() {
+        return None;
+    }
+    arduino::board_list(&cli).ok()
+}
+
+/// Listing ports takes milliseconds and opens nothing; arduino-cli runs only
+/// when the set changes, so a plugged-in board shows within about two seconds.
+fn watch_ports(app: &AppHandle, stop: &AtomicBool) {
+    let mut seen = None;
+    while !stop.load(Ordering::Relaxed) {
+        let mut found = ports::scan();
+        let key = ports::key(&found);
+        if seen.as_ref() != Some(&key) {
+            seen = Some(key);
+            {
+                // Keep the last known board names until arduino-cli answers again.
+                let state = app.state::<EmbeddedState>();
+                let old = lock(&state.ports);
+                for p in &mut found {
+                    if let Some(o) = old.ports.iter().find(|o| o.address == p.address && o.vid == p.vid && o.pid == p.pid) {
+                        p.boards = o.boards.clone();
+                    }
+                }
+            }
+            publish_ports(app, found.clone());
+            if found.iter().any(|p| p.usb) {
+                if let Some(matches) = board_matches(app) {
+                    ports::merge(&mut found, matches);
+                    if !stop.load(Ordering::Relaxed) {
+                        publish_ports(app, found);
+                    }
+                }
+            }
+        }
+        std::thread::sleep(PORT_POLL);
+    }
+}
+
+#[tauri::command]
+pub fn embedded_ports(state: tauri::State<'_, EmbeddedState>) -> ports::Ports {
+    lock(&state.ports).clone()
 }
 
 /// Re-detects when the open folder (or its `.cargo`) changes on disk.
@@ -225,8 +317,12 @@ impl JobGuard {
     fn begin(app: &AppHandle, task: &str) -> Result<Self, String> {
         let state = app.state::<EmbeddedState>();
         let mut job = lock(&state.job);
-        if job.is_some() {
-            return Err("Another board download is still running. Wait for it or cancel it first.".into());
+        if let Some(running) = job.as_ref() {
+            return Err(if running.task == build::BUILD_TASK {
+                "A build or upload is still running. Stop it first.".into()
+            } else {
+                "A board download is still running. Wait for it or cancel it first.".into()
+            });
         }
         let cancelled = Arc::new(AtomicBool::new(false));
         *job = Some(Job { task: task.into(), cancelled: cancelled.clone(), kill: None });
@@ -374,6 +470,83 @@ pub async fn arduino_core(app: AppHandle, action: String, id: String, version: O
         result.map_err(|e| if job.was_cancelled() { "Cancelled".into() } else { e })
     })
     .await
+}
+
+/// The boards of the installed cores, for the board selector.
+#[tauri::command]
+pub async fn arduino_boards(app: AppHandle) -> Result<Vec<arduino::Board>, String> {
+    blocking(move || arduino::boards(&cli_path(&app)?)).await
+}
+
+// ---------------------------------------------------------------- build and upload
+
+fn open_project(app: &AppHandle) -> Result<EmbeddedProject, String> {
+    let state = app.state::<EmbeddedState>();
+    let project = lock(&state.open).project.clone();
+    project.ok_or_else(|| "Open a firmware project first.".into())
+}
+
+fn choice_place(app: &AppHandle) -> Result<(PathBuf, String, Option<PathBuf>), String> {
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    Ok(match open_project(app)? {
+        EmbeddedProject::Arduino { root, .. } => {
+            let yaml = choice::sketch_yaml(&root);
+            (config, root, Some(yaml))
+        }
+        EmbeddedProject::Platformio { root, .. } | EmbeddedProject::Rust { root, .. } => (config, root, None),
+    })
+}
+
+/// The open project's board (or environment) and port.
+#[tauri::command]
+pub async fn embedded_choice_get(app: AppHandle) -> Result<choice::ChoiceInfo, String> {
+    blocking(move || {
+        let (config, root, yaml) = choice_place(&app)?;
+        Ok(choice::get(&config, &root, yaml.as_deref()))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn embedded_choice_set(app: AppHandle, board: Option<String>, port: Option<String>) -> Result<choice::ChoiceInfo, String> {
+    blocking(move || {
+        let (config, root, yaml) = choice_place(&app)?;
+        choice::set(&config, &root, yaml.as_deref(), choice::Choice { board, port })
+    })
+    .await
+}
+
+/// Verify or Upload in the background; Stop is `embedded_cancel("build")`.
+#[tauri::command]
+pub async fn embedded_run(app: AppHandle, action: build::Action, board: Option<String>, port: Option<String>) -> Result<build::Outcome, String> {
+    blocking(move || build::run(&app, build::Request { action, board, port })).await
+}
+
+#[tauri::command]
+pub async fn serial_open(app: AppHandle, port: String, baud: u32) -> Result<serial::Status, String> {
+    if !choice::valid(&port) || !(50..=4_000_000).contains(&baud) {
+        return Err("Pick a port and baud rate.".into());
+    }
+    blocking(move || serial::open(&app, &port, baud)).await
+}
+
+#[tauri::command]
+pub async fn serial_close(app: AppHandle) -> Result<(), String> {
+    blocking(move || {
+        serial::close(&app);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn serial_write(app: AppHandle, data: String) -> Result<(), String> {
+    blocking(move || serial::write(&app, &data)).await
+}
+
+#[tauri::command]
+pub fn serial_status(app: AppHandle) -> serial::Status {
+    serial::status(&app)
 }
 
 // ---------------------------------------------------------------- PlatformIO

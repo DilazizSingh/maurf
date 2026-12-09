@@ -20,6 +20,7 @@ export {
   type GitHistoryTab,
   type CompareTab,
   type MissionTab,
+  type EmbeddedTab,
   type GitCommitFileDiffTab,
   type AiDiffStatus,
 } from "./lib/useTabs";

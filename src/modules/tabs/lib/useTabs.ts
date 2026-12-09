@@ -140,6 +140,14 @@ export type MissionTab = TabBase & {
   title: string;
 };
 
+/** A firmware project's build Output or Serial Monitor, in the bottom panel. */
+export type EmbeddedTab = TabBase & {
+  id: number;
+  kind: "embedded";
+  title: string;
+  view: "output" | "serial";
+};
+
 export type Tab =
   | TerminalTab
   | EditorTab
@@ -150,7 +158,8 @@ export type Tab =
   | GitHistoryTab
   | GitCommitFileDiffTab
   | CompareTab
-  | MissionTab;
+  | MissionTab
+  | EmbeddedTab;
 
 export type TabPatch = Partial<{
   title: string;
@@ -489,11 +498,12 @@ export function planCloseOtherTabs(
 // shows it.
 export function canReplaceLastTab(
   tab: Tab,
-): tab is GitHistoryTab | CompareTab | MissionTab | TerminalTab {
+): tab is GitHistoryTab | CompareTab | MissionTab | EmbeddedTab | TerminalTab {
   return (
     tab.kind === "git-history" ||
     tab.kind === "compare" ||
     tab.kind === "mission" ||
+    tab.kind === "embedded" ||
     tab.kind === "terminal"
   );
 }
@@ -1313,6 +1323,25 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     setActiveId(id);
   }, [setTabs, setActiveId]);
 
+  /** Shows the space's Output or Serial Monitor tab, opening it if needed. */
+  const openEmbeddedTab = useCallback(
+    (view: EmbeddedTab["view"]) => {
+      const spaceId = activeSpaceIdRef.current;
+      const open = tabsRef.current.find(
+        (t) => t.kind === "embedded" && t.view === view && t.spaceId === spaceId,
+      );
+      const id = open?.id ?? nextIdRef.current++;
+      if (!open) {
+        const title = view === "output" ? "Output" : "Serial Monitor";
+        const tab: EmbeddedTab = { id, kind: "embedded", spaceId, title, view };
+        tabsRef.current = [...tabsRef.current, tab];
+        setTabs(tabsRef.current);
+      }
+      setActiveId(id);
+    },
+    [setTabs, setActiveId],
+  );
+
   const openCommitFileDiffTab = useCallback(
     (input: {
       repoRoot: string;
@@ -1706,6 +1735,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     openCommitHistoryTab,
     openCompareTab,
     openMissionTab,
+    openEmbeddedTab,
     openCommitFileDiffTab,
     setAiDiffStatus,
     settleAiDiffTab,

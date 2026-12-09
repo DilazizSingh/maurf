@@ -39,7 +39,9 @@ import {
   IncognitoIcon,
   LayoutThreeColumnIcon,
   AiNetworkIcon,
+  ComputerTerminal01Icon,
   Message02Icon,
+  TaskDone01Icon,
   PencilEdit02Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
@@ -737,6 +739,16 @@ export function TabIcon({ tab }: { tab: Tab }) {
     return (
       <HugeiconsIcon
         icon={Clock01Icon}
+        size={14}
+        strokeWidth={2}
+        className="shrink-0"
+      />
+    );
+  }
+  if (tab.kind === "embedded") {
+    return (
+      <HugeiconsIcon
+        icon={tab.view === "output" ? TaskDone01Icon : ComputerTerminal01Icon}
         size={14}
         strokeWidth={2}
         className="shrink-0"

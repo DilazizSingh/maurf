@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Tab } from "@/modules/tabs";
+import { regionOf } from "@/modules/tabs/lib/tabRegions";
 import { revealsPanel } from "./useWorkbenchRegions";
 
 const term = (id: number, cold = false): Tab =>
@@ -28,6 +29,18 @@ describe("revealsPanel", () => {
     // The bug: panel hidden from its own header (focus stays on terminal 1),
     // then New Terminal focuses terminal 2 and the panel must come back.
     expect(revealsPanel([term(1), term(2)], 2, 1)).toBe(true);
+  });
+
+  it("reveals a build Output or Serial Monitor tab, which sit in the panel", () => {
+    const output = {
+      id: 3,
+      kind: "embedded",
+      spaceId: "a",
+      title: "Output",
+      view: "output",
+    } as Tab;
+    expect(revealsPanel([doc(1), output], 3, 1)).toBe(true);
+    expect(regionOf(output)).toBe("terminals");
   });
 
   it("reveals a cold terminal the user switched to", () => {

@@ -15,6 +15,7 @@ export function labelFor(t: Tab): string {
   if (t.kind === "git-history") return t.title;
   if (t.kind === "compare") return t.title;
   if (t.kind === "mission") return t.title;
+  if (t.kind === "embedded") return t.title;
   if (t.kind === "git-commit-file") return t.title;
   if (t.customTitle) return t.customTitle;
   if (!t.cwd) return t.title;

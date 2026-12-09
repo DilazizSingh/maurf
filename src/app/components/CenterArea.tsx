@@ -52,6 +52,8 @@ type Props = {
   welcome: ReactNode;
   /** Right end of the editor tab strip (language server, diagnostics). */
   docStripEnd?: ReactNode;
+  /** A slim bar above the editor tab strip (firmware board, port, build). */
+  docToolbar?: ReactNode;
   /** Terminal panel header, before its actions (cwd, private pill). */
   termStripEnd?: ReactNode;
   compact: boolean;
@@ -75,6 +77,7 @@ export function CenterArea({
   footer,
   welcome,
   docStripEnd,
+  docToolbar,
   termStripEnd,
   compact,
 }: Props) {
@@ -141,6 +144,7 @@ export function CenterArea({
                 activeRegion === "documents" && "maurf-pane-focused",
               )}
             >
+              {docToolbar}
               <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border/70 px-1.5">
                 <div className="min-w-0 flex-1">
                   {strip(docTabs, docId, termTabs.length)}

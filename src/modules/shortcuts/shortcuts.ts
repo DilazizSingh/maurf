@@ -55,7 +55,9 @@ export type ShortcutId =
   | "editor.redo"
   | "editor.save"
   | "editor.aiComplete"
-  | "editor.codeComplete";
+  | "editor.codeComplete"
+  | "embedded.verify"
+  | "embedded.upload";
 
 export type ShortcutGroup =
   | "General"
@@ -342,6 +344,18 @@ const SHORTCUT_META: Omit<Shortcut, "defaultBindings">[] = [
   {
     id: "editor.codeComplete",
     label: "Trigger code completion",
+    group: "Editor",
+  },
+  // Arduino IDE's Ctrl+R / Ctrl+U are taken here (private tab and terminal
+  // input on macOS, the editor's undo selection on Windows and Linux).
+  {
+    id: "embedded.verify",
+    label: "Verify firmware (compile)",
+    group: "Editor",
+  },
+  {
+    id: "embedded.upload",
+    label: "Upload firmware to the board",
     group: "Editor",
   },
 ];

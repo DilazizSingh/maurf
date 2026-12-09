@@ -36,8 +36,8 @@ const related = posts
   <Fragment slot="hero">
     <p class="post-meta mono">
       <time datetime={published.slice(0, 10)}>{formatDate(published)}</time>
-      {updated && <> · Updated <time datetime={updated.slice(0, 10)}>{formatDate(updated)}</time></>}
-      · {minutes} min read · By the Maurf team
+      {updated && <>{' · Updated '}<time datetime={updated.slice(0, 10)}>{formatDate(updated)}</time></>}
+      {` · ${minutes} min read · By the Maurf team`}
     </p>
   </Fragment>
   <article class="wrap-narrow prose">

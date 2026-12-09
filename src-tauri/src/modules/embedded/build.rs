@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::{arduino, platformio, serial, EmbeddedProject, EmbeddedState, JobGuard};
+use super::{arduino, crash, platformio, serial, EmbeddedProject, EmbeddedState, JobGuard};
 use crate::modules::proc::capture::{self, Captured, Limits, Tap};
 use crate::modules::shell::diagnose::{self, Problem};
 
@@ -223,7 +223,7 @@ fn check_with(pattern: &Regex, what: &str, where_: &str) -> Result<(), String> {
 }
 
 /// Values of `keys` in platformio.ini's `[env]` and `[env:NAME]` sections, continuation lines included.
-fn pio_values(ini: &str, env: &str, keys: &[&str]) -> String {
+pub(super) fn pio_values(ini: &str, env: &str, keys: &[&str]) -> String {
     let mut out = String::new();
     let (mut section, mut taking) = (String::new(), false);
     for raw in ini.lines() {
@@ -659,10 +659,30 @@ pub fn run(app: &AppHandle, req: Request) -> Result<Outcome, String> {
 fn with_port_released<T>(app: &AppHandle, port: Option<&str>, upload: impl FnOnce() -> T) -> T {
     let held = serial::release(app, port);
     let result = upload();
-    if let Some((port, baud)) = held {
-        serial::reconnect(app, port, baud);
+    if held {
+        serial::resume(app);
     }
     result
+}
+
+/// The open project's last build, for decoding a crash the monitor saw.
+pub fn crash_build(app: &AppHandle) -> crash::Build {
+    let project = super::open_project(app).ok();
+    let rust = matches!(project, Some(EmbeddedProject::Rust { .. }));
+    let root = project.map(|p| match p {
+        EmbeddedProject::Arduino { root, .. }
+        | EmbeddedProject::Platformio { root, .. }
+        | EmbeddedProject::Rust { root, .. } => PathBuf::from(root),
+    });
+    let meta = root
+        .as_deref()
+        .and_then(|r| build_dir(app, r).ok())
+        .and_then(|d| crash::load_meta(&d));
+    crash::Build {
+        meta,
+        fingerprint: Box::new(move |board| root.as_deref().map_or(0, |r| fingerprint(r, board))),
+        rust,
+    }
 }
 
 fn build_dir(app: &AppHandle, root: &Path) -> Result<PathBuf, String> {
@@ -816,6 +836,24 @@ fn arduino_run(
             return Ok(failed(problems, &error));
         }
         *lock(&state.last_build) = Some((root_key, stamp));
+        let props: Vec<&str> = v
+            .pointer("/builder_result/build_properties")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if let Some(name) = props.iter().find_map(|p| p.strip_prefix("build.project_name=")) {
+            crash::save_meta(
+                &build,
+                &crash::ElfMeta {
+                    elf: build.join(format!("{name}.elf")),
+                    addr2line: crash::arduino_addr2line(&props),
+                    fingerprint: stamp,
+                    board: fqbn.to_string(),
+                },
+            );
+        }
         usage = arduino_usage(&v);
         if req.action == Action::Verify {
             return Ok(Outcome {
@@ -934,6 +972,20 @@ fn pio_run(app: &AppHandle, job: &JobGuard, root: &Path, req: &Request) -> Resul
     let problems = redacted_problems(&text, root);
     let usage = pio_usage(&text);
     if out.exit_code == Some(0) {
+        let elf = root.join(".pio").join("build").join(env).join("firmware.elf");
+        if let (true, Ok(dir)) = (elf.is_file(), build_dir(app, root)) {
+            let ini = std::fs::read_to_string(root.join("platformio.ini")).unwrap_or_default();
+            let esp8266 = pio_values(&ini, env, &["platform"]).contains("8266");
+            crash::save_meta(
+                &dir,
+                &crash::ElfMeta {
+                    addr2line: crash::pio_addr2line(&elf, esp8266),
+                    elf,
+                    fingerprint: fingerprint(root, env),
+                    board: env.to_string(),
+                },
+            );
+        }
         return Ok(Outcome {
             ok: true,
             cancelled: false,

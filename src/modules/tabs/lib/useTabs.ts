@@ -145,7 +145,7 @@ export type EmbeddedTab = TabBase & {
   id: number;
   kind: "embedded";
   title: string;
-  view: "output" | "serial";
+  view: "output" | "serial" | "plotter";
 };
 
 export type Tab =
@@ -1328,11 +1328,17 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     (view: EmbeddedTab["view"]) => {
       const spaceId = activeSpaceIdRef.current;
       const open = tabsRef.current.find(
-        (t) => t.kind === "embedded" && t.view === view && t.spaceId === spaceId,
+        (t) =>
+          t.kind === "embedded" && t.view === view && t.spaceId === spaceId,
       );
       const id = open?.id ?? nextIdRef.current++;
       if (!open) {
-        const title = view === "output" ? "Output" : "Serial Monitor";
+        const title =
+          view === "output"
+            ? "Output"
+            : view === "serial"
+              ? "Serial Monitor"
+              : "Serial Plotter";
         const tab: EmbeddedTab = { id, kind: "embedded", spaceId, title, view };
         tabsRef.current = [...tabsRef.current, tab];
         setTabs(tabsRef.current);

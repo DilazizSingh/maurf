@@ -57,7 +57,8 @@ export type ShortcutId =
   | "editor.aiComplete"
   | "editor.codeComplete"
   | "embedded.verify"
-  | "embedded.upload";
+  | "embedded.upload"
+  | "embedded.serialMonitor";
 
 export type ShortcutGroup =
   | "General"
@@ -356,6 +357,12 @@ const SHORTCUT_META: Omit<Shortcut, "defaultBindings">[] = [
   {
     id: "embedded.upload",
     label: "Upload firmware to the board",
+    group: "Editor",
+  },
+  // Arduino IDE's Ctrl+Shift+M opens the editor's lint panel here.
+  {
+    id: "embedded.serialMonitor",
+    label: "Open the Serial Monitor",
     group: "Editor",
   },
 ];

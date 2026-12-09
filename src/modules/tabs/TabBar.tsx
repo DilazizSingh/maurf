@@ -39,6 +39,7 @@ import {
   IncognitoIcon,
   LayoutThreeColumnIcon,
   AiNetworkIcon,
+  ChartLineData01Icon,
   ComputerTerminal01Icon,
   Message02Icon,
   TaskDone01Icon,
@@ -748,7 +749,13 @@ export function TabIcon({ tab }: { tab: Tab }) {
   if (tab.kind === "embedded") {
     return (
       <HugeiconsIcon
-        icon={tab.view === "output" ? TaskDone01Icon : ComputerTerminal01Icon}
+        icon={
+          tab.view === "output"
+            ? TaskDone01Icon
+            : tab.view === "serial"
+              ? ComputerTerminal01Icon
+              : ChartLineData01Icon
+        }
         size={14}
         strokeWidth={2}
         className="shrink-0"

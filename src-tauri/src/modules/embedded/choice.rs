@@ -19,11 +19,45 @@ pub struct Choice {
     pub port: Option<String>,
 }
 
+/// The Serial Monitor and Plotter settings of one project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SerialSettings {
+    pub baud: u32,
+    /// Sent after each message: "", "\n", "\r" or "\r\n".
+    pub ending: String,
+    pub timestamps: bool,
+    pub hex: bool,
+    pub dtr: bool,
+    pub rts: bool,
+    /// The plotter's time window in seconds.
+    pub window: u32,
+}
+
+impl Default for SerialSettings {
+    fn default() -> Self {
+        Self {
+            baud: 115_200,
+            ending: "\n".into(),
+            timestamps: false,
+            hex: false,
+            dtr: true,
+            rts: true,
+            window: 10,
+        }
+    }
+}
+
+pub fn valid_baud(baud: u32) -> bool {
+    (50..=4_000_000).contains(&baud)
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Remembered {
     recent_boards: Vec<String>,
     projects: BTreeMap<String, Choice>,
+    serial: BTreeMap<String, SerialSettings>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -154,6 +188,29 @@ pub fn set(
     })
 }
 
+/// The project's serial settings; `default_baud` (PlatformIO's monitor_speed) until saved.
+pub fn serial_get(config_dir: &Path, root: &str, default_baud: Option<u32>) -> SerialSettings {
+    remembered(config_dir)
+        .serial
+        .remove(root)
+        .unwrap_or_else(|| SerialSettings {
+            baud: default_baud.filter(|b| valid_baud(*b)).unwrap_or(115_200),
+            ..SerialSettings::default()
+        })
+}
+
+pub fn serial_set(config_dir: &Path, root: &str, settings: SerialSettings) -> Result<(), String> {
+    if !valid_baud(settings.baud)
+        || !["", "\n", "\r", "\r\n"].contains(&settings.ending.as_str())
+        || !(1..=3600).contains(&settings.window)
+    {
+        return Err("Not valid serial settings.".into());
+    }
+    let mut r = remembered(config_dir);
+    r.serial.insert(root.to_string(), settings);
+    save(config_dir, &r)
+}
+
 pub fn sketch_yaml(root: &str) -> PathBuf {
     Path::new(root).join("sketch.yaml")
 }
@@ -189,6 +246,21 @@ mod tests {
             set_yaml_key("", "default_port", Some("/dev/ttyUSB0")),
             "default_port: /dev/ttyUSB0\n"
         );
+    }
+
+    #[test]
+    fn remembers_serial_settings_per_project() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = tmp.path();
+        assert_eq!(serial_get(cfg, "C:/a", Some(9600)).baud, 9600);
+        assert_eq!(serial_get(cfg, "C:/a", Some(7)).baud, 115_200);
+        let mine = SerialSettings { baud: 74_880, hex: true, ..SerialSettings::default() };
+        serial_set(cfg, "C:/a", mine.clone()).unwrap();
+        assert_eq!(serial_get(cfg, "C:/a", Some(9600)), mine);
+        assert_eq!(serial_get(cfg, "C:/b", None), SerialSettings::default());
+        let bad = SerialSettings { ending: "x".into(), ..SerialSettings::default() };
+        assert!(serial_set(cfg, "C:/a", bad).is_err());
+        assert!(serial_set(cfg, "C:/a", SerialSettings { baud: 10, ..SerialSettings::default() }).is_err());
     }
 
     #[test]

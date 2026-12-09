@@ -1052,7 +1052,7 @@ export default function App() {
    * focus, the editor keeps it: the tab is shown once, so the panel opens on it.
    */
   const showEmbeddedTab = useCallback(
-    (view: "output" | "serial", focus: boolean) => {
+    (view: "output" | "serial" | "plotter", focus: boolean) => {
       const back = tabsRef.current.find((t) => t.id === activeIdRef.current);
       openEmbeddedTab(view);
       if (!focus && back && regionOf(back) === "documents")
@@ -1072,7 +1072,8 @@ export default function App() {
       await Promise.all(
         tabsRef.current
           .filter(
-            (t) => t.kind === "editor" && t.dirty && norm(t.path).startsWith(inside),
+            (t) =>
+              t.kind === "editor" && t.dirty && norm(t.path).startsWith(inside),
           )
           .map((t) => editorRefs.current.get(t.id)?.save()),
       );
@@ -1158,6 +1159,7 @@ export default function App() {
         editorRefs.current.get(activeId)?.triggerCodeComplete(),
       "embedded.verify": () => void runEmbedded("verify"),
       "embedded.upload": () => void runEmbedded("upload"),
+      "embedded.serialMonitor": () => showEmbeddedTab("serial", true),
     }),
     [
       activeId,
@@ -1188,6 +1190,7 @@ export default function App() {
       activateAgentTarget,
       toggleTerminalPanel,
       runEmbedded,
+      showEmbeddedTab,
     ],
   );
 
@@ -1228,6 +1231,8 @@ export default function App() {
           isTerminalSurfaceTarget(target)
         );
       }
+      if (id === "embedded.serialMonitor")
+        return !useEmbeddedStore.getState().project;
       if (id === "terminal.clear") {
         // Only intercept ⌘K while a terminal is focused; elsewhere let the key
         // fall through (we never preventDefault when disabled).
@@ -1974,6 +1979,7 @@ export default function App() {
                         onRun={(action) => void runEmbedded(action)}
                         onOpenOutput={() => showEmbeddedTab("output", true)}
                         onOpenSerial={() => showEmbeddedTab("serial", true)}
+                        onOpenPlotter={() => showEmbeddedTab("plotter", true)}
                       />
                     }
                     docStripEnd={
@@ -1990,18 +1996,21 @@ export default function App() {
                         {termTab?.kind === "terminal" && termTab.private ? (
                           <PrivatePill />
                         ) : null}
-                        <CwdBreadcrumb
-                          cwd={
-                            regions.activeRegion === "terminals"
-                              ? activeCwd
-                              : termTab?.kind === "terminal"
-                                ? (termTab.cwd ?? null)
-                                : null
-                          }
-                          filePath={null}
-                          home={home}
-                          onCd={sendCd}
-                        />
+                        {/* Output and the serial tabs have no shell directory. */}
+                        {termTab?.kind === "embedded" ? null : (
+                          <CwdBreadcrumb
+                            cwd={
+                              regions.activeRegion === "terminals"
+                                ? activeCwd
+                                : termTab?.kind === "terminal"
+                                  ? (termTab.cwd ?? null)
+                                  : null
+                            }
+                            filePath={null}
+                            home={home}
+                            onCd={sendCd}
+                          />
+                        )}
                       </>
                     }
                     footer={

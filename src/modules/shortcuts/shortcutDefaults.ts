@@ -93,6 +93,9 @@ export const MAC_DEFAULTS: Readonly<Record<ShortcutId, readonly KeyBinding[]>> =
     "editor.codeComplete": [{ ctrl: true, key: " " }],
     "embedded.verify": [{ alt: true, meta: true, key: "r" }],
     "embedded.upload": [{ alt: true, meta: true, key: "u" }],
+    "embedded.serialMonitor": [
+      { shift: true, alt: true, meta: true, key: "m" },
+    ],
   };
 
 const CS = { ctrl: true, shift: true } as const;
@@ -159,4 +162,5 @@ export const WIN_LINUX_DEFAULTS: Readonly<
   "editor.codeComplete": [{ ctrl: true, key: " " }],
   "embedded.verify": [{ ctrl: true, key: "r" }],
   "embedded.upload": [{ ctrl: true, alt: true, key: "Enter" }],
+  "embedded.serialMonitor": [{ ctrl: true, shift: true, alt: true, key: "m" }],
 };

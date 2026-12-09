@@ -70,7 +70,8 @@ editor.save: Cmd+s
 editor.aiComplete: Alt+\\
 editor.codeComplete: Ctrl+ 
 embedded.verify: Alt+Cmd+r
-embedded.upload: Alt+Cmd+u`;
+embedded.upload: Alt+Cmd+u
+embedded.serialMonitor: Alt+Shift+Cmd+m`;
 
 const describeBinding = (b: KeyBinding): string =>
   [b.ctrl && "Ctrl", b.alt && "Alt", b.shift && "Shift", b.meta && "Cmd", b.key]

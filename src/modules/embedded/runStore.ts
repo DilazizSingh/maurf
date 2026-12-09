@@ -9,45 +9,16 @@ import {
   type Outcome,
   type Ports,
   type RunAction,
-  type SerialStatus,
 } from "./native";
 
-/** Output and Serial Monitor text kept in the UI; older text scrolls away. */
+/** Output text kept in the UI; older text scrolls away. */
 const MAX_TEXT = 256 * 1024;
-const BAUD_KEY = "maurf.serial.baud";
-const ENDING_KEY = "maurf.serial.ending";
-export const BAUD_RATES = [
-  300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 74880, 115200, 230400,
-  460800, 921600, 2000000,
-];
-export const LINE_ENDINGS = [
-  { label: "No line ending", value: "" },
-  { label: "Newline", value: "\n" },
-  { label: "Carriage return", value: "\r" },
-  { label: "Both NL & CR", value: "\r\n" },
-];
 
 function append(text: string, more: string): string {
   const next = text + more;
   if (next.length <= MAX_TEXT) return next;
   const cut = next.indexOf("\n", next.length - MAX_TEXT);
   return next.slice(cut < 0 ? next.length - MAX_TEXT : cut + 1);
-}
-
-function stored(key: string, fallback: string): string {
-  try {
-    return localStorage.getItem(key) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function store(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // storage may fail in private mode
-  }
 }
 
 export function samePort(a: string | null, b: string | null): boolean {
@@ -69,10 +40,6 @@ type State = {
   /** How the last one ended. */
   result: Outcome | null;
   output: string;
-  serial: SerialStatus;
-  serialText: string;
-  baud: number;
-  ending: string;
 
   /** Follows the open project: loads its choice, ports and boards. */
   start: (project: EmbeddedProject | null) => void;
@@ -82,12 +49,6 @@ type State = {
   run: (action: RunAction) => Promise<void>;
   stop: () => void;
   clearOutput: () => void;
-  openSerial: () => Promise<void>;
-  closeSerial: () => void;
-  sendSerial: (text: string) => Promise<void>;
-  clearSerial: () => void;
-  setBaud: (baud: number) => void;
-  setEnding: (ending: string) => void;
 };
 
 let listening = false;
@@ -130,16 +91,6 @@ export const useEmbeddedRun = create<State>((set, get) => {
     void embedded.onOutput((text) =>
       set({ output: append(get().output, text) }),
     );
-    void embedded.onSerial((text) =>
-      set({ serialText: append(get().serialText, text) }),
-    );
-    void embedded.onSerialState((serial) => {
-      set({ serial });
-      if (serial.error)
-        set({
-          serialText: append(get().serialText, `\n[${serial.error}]\n`),
-        });
-    });
   };
 
   return {
@@ -153,10 +104,6 @@ export const useEmbeddedRun = create<State>((set, get) => {
     job: null,
     result: null,
     output: "",
-    serial: { port: null, baud: null, error: null },
-    serialText: "",
-    baud: Number(stored(BAUD_KEY, "115200")) || 115200,
-    ending: stored(ENDING_KEY, "\n"),
 
     start: (project) => {
       listen();
@@ -181,7 +128,6 @@ export const useEmbeddedRun = create<State>((set, get) => {
           return embedded.ports().then((p) => mine === seq && applyPorts(p));
         })
         .catch(() => {});
-      void embedded.serialStatus().then((serial) => set({ serial }));
       if (project.kind === "arduino" && (!same || get().boards.length === 0))
         get().loadBoards();
     },
@@ -240,44 +186,5 @@ export const useEmbeddedRun = create<State>((set, get) => {
     stop: () => void embedded.cancel(BUILD_TASK),
 
     clearOutput: () => set({ output: "" }),
-
-    openSerial: async () => {
-      const { port, baud } = get();
-      if (!port) {
-        set({
-          serialText: append(get().serialText, "[Select a port first.]\n"),
-        });
-        return;
-      }
-      try {
-        set({ serial: await embedded.serialOpen(port, baud) });
-      } catch (e) {
-        set({ serialText: append(get().serialText, `[${errorText(e)}]\n`) });
-      }
-    },
-
-    closeSerial: () => void embedded.serialClose(),
-
-    sendSerial: async (text) => {
-      try {
-        await embedded.serialWrite(text + get().ending);
-      } catch (e) {
-        set({ serialText: append(get().serialText, `[${errorText(e)}]\n`) });
-      }
-    },
-
-    clearSerial: () => set({ serialText: "" }),
-
-    setBaud: (baud) => {
-      store(BAUD_KEY, String(baud));
-      set({ baud });
-      // Reconnect at the new rate when connected.
-      if (get().serial.port) void get().openSerial();
-    },
-
-    setEnding: (ending) => {
-      store(ENDING_KEY, ending);
-      set({ ending });
-    },
   };
 });

@@ -77,10 +77,52 @@ export type Outcome = {
   problems: Problem[];
   usage: Usage | null;
 };
+/** `serial.rs`: closed, connected, waiting for the board to come back, or let go for an upload. */
+export type SerialLink = "closed" | "connected" | "waiting" | "paused";
 export type SerialStatus = {
   port: string | null;
   baud: number | null;
+  link: SerialLink;
   error: string | null;
+};
+/** A received line: `seq` orders it, `t` is when it began (ms since epoch). */
+export type SerialLine = { seq: number; t: number; text: string };
+/** Plotter values of one line: `[label, value]` pairs. */
+export type SerialSample = { t: number; values: [string, number][] };
+export type SerialBatch = {
+  lines: SerialLine[];
+  partial: SerialLine | null;
+  /** Lines not sent because output came too fast. */
+  skipped: number;
+  samples: SerialSample[];
+};
+export type CrashFrame = {
+  address: string;
+  function: string | null;
+  file: string | null;
+  line: number | null;
+  inlined: boolean;
+};
+/** A decoded ESP crash, shown under line `after`; `note` says why there are no frames. */
+export type SerialCrash = {
+  after: number;
+  frames: CrashFrame[];
+  note: string | null;
+};
+export type SerialSnapshot = {
+  lines: SerialLine[];
+  partial: SerialLine | null;
+  crashes: SerialCrash[];
+  samples: SerialSample[];
+};
+export type SerialOptions = { baud: number; dtr: boolean; rts: boolean };
+/** Mirrors `choice.rs` SerialSettings, kept per project. */
+export type SerialSettings = SerialOptions & {
+  ending: string;
+  timestamps: boolean;
+  hex: boolean;
+  /** Plotter time window, seconds. */
+  window: number;
 };
 
 /** Job slot name of Verify and Upload, for Stop. */
@@ -130,15 +172,31 @@ export const embedded = {
     listen<JobUpdate>("embedded:job", (e) => cb(e.payload)),
   onOutput: (cb: (text: string) => void): Promise<UnlistenFn> =>
     listen<string>("embedded:output", (e) => cb(e.payload)),
-  serialOpen: (port: string, baud: number) =>
-    invoke<SerialStatus>("serial_open", { port, baud }),
+  serialOpen: (port: string, options: SerialOptions) =>
+    invoke<SerialStatus>("serial_open", { port, options }),
   serialClose: () => invoke<void>("serial_close"),
   serialWrite: (data: string) => invoke<void>("serial_write", { data }),
   serialStatus: () => invoke<SerialStatus>("serial_status"),
-  onSerial: (cb: (text: string) => void): Promise<UnlistenFn> =>
-    listen<string>("embedded:serial", (e) => cb(e.payload)),
+  serialSnapshot: (hex: boolean) =>
+    invoke<SerialSnapshot>("serial_snapshot", { hex }),
+  serialClear: () => invoke<void>("serial_clear"),
+  serialSaveLog: (path: string, timestamps: boolean) =>
+    invoke<void>("serial_save_log", {
+      path,
+      timestamps,
+      offsetMinutes: -new Date().getTimezoneOffset(),
+    }),
+  serialExportCsv: (path: string) =>
+    invoke<void>("serial_export_csv", { path }),
+  serialSettings: () => invoke<SerialSettings>("serial_settings_get"),
+  setSerialSettings: (settings: SerialSettings) =>
+    invoke<void>("serial_settings_set", { settings }),
+  onSerial: (cb: (batch: SerialBatch) => void): Promise<UnlistenFn> =>
+    listen<SerialBatch>("embedded:serial", (e) => cb(e.payload)),
   onSerialState: (cb: (s: SerialStatus) => void): Promise<UnlistenFn> =>
     listen<SerialStatus>("embedded:serial-state", (e) => cb(e.payload)),
+  onSerialCrash: (cb: (c: SerialCrash) => void): Promise<UnlistenFn> =>
+    listen<SerialCrash>("embedded:serial-crash", (e) => cb(e.payload)),
 };
 
 export const PROJECT_LABEL: Record<EmbeddedProject["kind"], string> = {

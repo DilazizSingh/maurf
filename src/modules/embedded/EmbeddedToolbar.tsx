@@ -25,6 +25,7 @@ import {
   Alert02Icon,
   ArrowDown01Icon,
   ArrowRight02Icon,
+  ChartLineData01Icon,
   CheckmarkCircle02Icon,
   ChipIcon,
   ComputerTerminal01Icon,
@@ -43,6 +44,7 @@ import type {
   SerialPortInfo,
 } from "./native";
 import { samePort, useEmbeddedRun } from "./runStore";
+import { useSerial } from "./serialStore";
 import { useEmbeddedStore } from "./store";
 
 type Props = {
@@ -50,6 +52,7 @@ type Props = {
   onRun: (action: RunAction) => void;
   onOpenOutput: () => void;
   onOpenSerial: () => void;
+  onOpenPlotter: () => void;
 };
 
 const groupClass =
@@ -64,7 +67,10 @@ const triggerClass =
  */
 export function EmbeddedToolbar(props: Props) {
   const project = useEmbeddedStore((s) => s.project);
-  useEffect(() => useEmbeddedRun.getState().start(project), [project]);
+  useEffect(() => {
+    useEmbeddedRun.getState().start(project);
+    useSerial.getState().start(project);
+  }, [project]);
   if (!project) return null;
   return <Toolbar project={project} {...props} />;
 }
@@ -74,7 +80,9 @@ function Toolbar({
   onRun,
   onOpenOutput,
   onOpenSerial,
+  onOpenPlotter,
 }: Props & { project: EmbeddedProject }) {
+  const serialHint = useShortcutHint("embedded.serialMonitor");
   const job = useEmbeddedRun((s) => s.job);
   const result = useEmbeddedRun((s) => s.result);
   const stop = useEmbeddedRun((s) => s.stop);
@@ -116,8 +124,14 @@ function Toolbar({
       />
       <ToolButton
         label="Serial Monitor"
+        hint={serialHint}
         icon={ComputerTerminal01Icon}
         onClick={onOpenSerial}
+      />
+      <ToolButton
+        label="Serial Plotter"
+        icon={ChartLineData01Icon}
+        onClick={onOpenPlotter}
       />
       {busy ? (
         <ToolButton label="Stop" icon={StopIcon} danger onClick={stop} />

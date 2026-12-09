@@ -6,8 +6,10 @@
 pub mod arduino;
 pub mod build;
 pub mod choice;
+pub mod crash;
 pub mod detect;
 pub mod install;
+pub mod monitor;
 pub mod platformio;
 pub mod ports;
 pub mod serial;
@@ -523,11 +525,62 @@ pub async fn embedded_run(app: AppHandle, action: build::Action, board: Option<S
 }
 
 #[tauri::command]
-pub async fn serial_open(app: AppHandle, port: String, baud: u32) -> Result<serial::Status, String> {
-    if !choice::valid(&port) || !(50..=4_000_000).contains(&baud) {
+pub async fn serial_open(app: AppHandle, port: String, options: serial::Options) -> Result<serial::Status, String> {
+    if !choice::valid(&port) || !choice::valid_baud(options.baud) {
         return Err("Pick a port and baud rate.".into());
     }
-    blocking(move || serial::open(&app, &port, baud)).await
+    blocking(move || serial::open(&app, &port, options)).await
+}
+
+/// The monitor's newest lines in text or hex; later lines follow that choice.
+#[tauri::command]
+pub async fn serial_snapshot(app: AppHandle, hex: bool) -> Result<serial::Snapshot, String> {
+    blocking(move || Ok(serial::snapshot(&app, hex))).await
+}
+
+#[tauri::command]
+pub fn serial_clear(app: AppHandle) {
+    serial::clear(&app);
+}
+
+#[tauri::command]
+pub async fn serial_save_log(app: AppHandle, path: String, timestamps: bool, offset_minutes: i32) -> Result<(), String> {
+    blocking(move || serial::save_log(&app, Path::new(&path), timestamps, offset_minutes)).await
+}
+
+#[tauri::command]
+pub async fn serial_export_csv(app: AppHandle, path: String) -> Result<(), String> {
+    blocking(move || serial::export_csv(&app, Path::new(&path))).await
+}
+
+/// PlatformIO's monitor_speed for the chosen (or default) environment.
+fn monitor_speed(project: &EmbeddedProject, chosen: Option<&str>) -> Option<u32> {
+    let EmbeddedProject::Platformio { root, environments, default_envs } = project else {
+        return None;
+    };
+    let env = chosen.or(default_envs.first().map(String::as_str)).or(environments.first().map(String::as_str))?;
+    let ini = std::fs::read_to_string(Path::new(root).join("platformio.ini")).ok()?;
+    build::pio_values(&ini, env, &["monitor_speed"]).trim().parse().ok()
+}
+
+#[tauri::command]
+pub async fn serial_settings_get(app: AppHandle) -> Result<choice::SerialSettings, String> {
+    blocking(move || {
+        let (config, root, yaml) = choice_place(&app)?;
+        let chosen = choice::get(&config, &root, yaml.as_deref()).board;
+        let baud = monitor_speed(&open_project(&app)?, chosen.as_deref());
+        Ok(choice::serial_get(&config, &root, baud))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn serial_settings_set(app: AppHandle, settings: choice::SerialSettings) -> Result<(), String> {
+    blocking(move || {
+        let (config, root, _) = choice_place(&app)?;
+        choice::serial_set(&config, &root, settings)
+    })
+    .await
 }
 
 #[tauri::command]

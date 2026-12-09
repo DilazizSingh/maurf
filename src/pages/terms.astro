@@ -1,0 +1,38 @@
+---
+import Page from '../layouts/Page.astro';
+import { SITE } from '../data/site.mjs';
+const updated = '2026-12-09';
+---
+<Page
+  title="Terms of use | Maurf"
+  description="Terms for using the maurf.com website and the Maurf desktop app, which is open source under the Apache-2.0 license. Draft pending legal review."
+  crumbs={[{ name: 'Terms', href: '/terms/' }]}
+  h1="Terms of use"
+  lede="Maurf is free, open-source software. These terms cover the website; the app itself is licensed under Apache-2.0."
+  cta={false}
+>
+  <article class="wrap-narrow prose">
+    <div class="note warn"><p style="margin:0"><strong>Draft.</strong> These terms are a plain-language draft written for the Maurf maintainers to review with a legal professional before relying on them. Last updated <time datetime={updated}>{updated}</time>.</p></div>
+
+    <h2>The software</h2>
+    <p>The Maurf desktop app is licensed under the <a href={SITE.license}>Apache License 2.0</a>. That license governs your use, copying, modification and distribution of the app. As the license says, the software is provided "as is", without warranties or conditions of any kind.</p>
+
+    <h2>AI agents act on your instructions</h2>
+    <p>Maurf lets AI models read your files, propose changes and, with the permissions you choose, edit files and run commands on your computer. You decide which actions need approval and whether to accept each change. You are responsible for reviewing what agents do, for keeping backups, and for how you use the output.</p>
+
+    <h2>Third-party models and services</h2>
+    <p>When you connect a model provider such as OpenAI, Anthropic, Google or OpenRouter, your use of that provider is governed by your agreement with them, including their usage policies and prices. Maurf is not affiliated with or endorsed by any provider, and provider names and logos belong to their owners. The same applies to CLI agents you run inside Maurf.</p>
+
+    <h2>The website</h2>
+    <p>You may read, link to and share pages of maurf.com. Do not try to disrupt the site or access it in ways that harm it or other visitors. The site's content is provided for information and may change at any time. The live demo is a simulation with scripted data and does not call any AI model.</p>
+
+    <h2>Trademarks</h2>
+    <p>The Maurf name, the caterpillar mark and the wordmark identify the project. The Apache-2.0 license does not grant permission to use them; please ask before using them in a way that suggests endorsement.</p>
+
+    <h2>Limitation of liability</h2>
+    <p>To the extent the law allows, the Maurf maintainers are not liable for any damages arising from your use of the website or the software, including lost data or code changed by an AI agent.</p>
+
+    <h2>Changes and contact</h2>
+    <p>We may update these terms; the date above shows the latest version. Questions: <a href={`mailto:${SITE.email}`}>{SITE.email}</a>.</p>
+  </article>
+</Page>

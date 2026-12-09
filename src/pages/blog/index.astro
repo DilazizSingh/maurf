@@ -1,0 +1,44 @@
+---
+import { getCollection } from 'astro:content';
+import Page from '../../layouts/Page.astro';
+import { formatDate } from '../../lib/releases.mjs';
+
+const posts = (await getCollection('blog', (p) => !p.data.draft)).sort((a, b) => +b.data.published - +a.data.published);
+---
+<Page
+  title="Maurf blog: agentic coding, multi-agent workflows, AI models"
+  description="Practical guides from the makers of Maurf on agentic IDEs, multi-agent coding, bring-your-own-key AI, cutting model costs and running CLI coding agents side by side."
+  ogTitle="The Maurf blog"
+  crumbs={[{ name: 'Blog', href: '/blog/' }]}
+  eyebrow="Blog"
+  h1="Notes on building with AI agents."
+  lede="Practical, no-hype guides on agentic coding: how it works, what it costs, and how to keep it safe. Subscribe with the RSS feed."
+>
+  <section class="wrap" aria-label="Posts">
+    <ol class="posts">
+      {posts.map((p) => (
+        <li>
+          <a class="post" href={`/blog/${p.id}/`}>
+            <time class="mono" datetime={p.data.published.toISOString().slice(0, 10)}>{formatDate(p.data.published.toISOString())}</time>
+            <h2>{p.data.h1}</h2>
+            <p>{p.data.description}</p>
+            <span class="more mono">Read the post</span>
+          </a>
+        </li>
+      ))}
+    </ol>
+    <p class="caption"><a href="/rss.xml">RSS feed</a></p>
+  </section>
+</Page>
+
+<style>
+  .posts { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 760px) { .posts { grid-template-columns: 1fr; } }
+  .post { display: block; height: 100%; padding: 28px; border-radius: var(--r-lg); border: 1px solid var(--fg-08); background: var(--fg-03); text-decoration: none; transition: border-color 0.2s var(--ease); }
+  .post:hover { border-color: var(--l-24); }
+  .post time { font-size: 12.5px; color: var(--fg-48); }
+  .post h2 { margin: 10px 0 10px; font-size: clamp(22px, 2.4vw, 28px); line-height: 1.15; letter-spacing: -0.015em; }
+  .post p { margin: 0; color: var(--fg-64); }
+  .post .more { display: inline-block; margin-top: 16px; font-size: 13px; color: var(--accent); }
+  .caption a { color: var(--accent); }
+</style>

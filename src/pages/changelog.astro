@@ -1,0 +1,62 @@
+---
+import Page from '../layouts/Page.astro';
+import { SITE } from '../data/site.mjs';
+import { releaseData } from '../lib/github.mjs';
+import { formatDate } from '../lib/releases.mjs';
+
+const { releases } = await releaseData();
+const sorted = [...releases].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+---
+<Page
+  title="Changelog: what's new in each Maurf release"
+  description="Every Maurf release, newest first, with the release notes from GitHub. Maurf is a free, open-source AI coding agent IDE for macOS, Windows and Linux."
+  ogTitle="Maurf changelog"
+  crumbs={[{ name: 'Changelog', href: '/changelog/' }]}
+  eyebrow="Changelog"
+  h1="What's new in Maurf."
+  lede="Every release, newest first. Installed copies of Maurf update themselves; this page is the same list, with the notes from each release."
+  cta={{ title: 'Get the latest version.', primary: { href: '/download/', label: 'Download Maurf' }, secondary: { href: SITE.releases, label: 'All releases on GitHub' } }}
+>
+  <section class="wrap-narrow" aria-label="Releases">
+    {sorted.length === 0 ? (
+      <div class="note"><p style="margin:0">No releases yet. Watch the <a href={SITE.repo}>repository</a> on GitHub (Watch → Custom → Releases) to hear about the first one.</p></div>
+    ) : (
+      <ol class="releases">
+        {sorted.map((r) => (
+          <li class="release" id={r.tag}>
+            <header>
+              <h2><a href={`#${r.tag}`}>{r.name}</a></h2>
+              <p class="mono meta">
+                <time datetime={r.date}>{formatDate(r.date)}</time>
+                {r.prerelease && <span class="badge">Pre-release</span>}
+                · <a href={r.url}>On GitHub</a>
+              </p>
+            </header>
+            {r.html ? <div class="prose" set:html={r.html} /> : <p class="muted">No notes for this release.</p>}
+          </li>
+        ))}
+      </ol>
+    )}
+    <p class="caption">Release notes are written in the app's CHANGELOG.md and published with each GitHub release. This page is rebuilt when a new release appears.</p>
+  </section>
+
+  <section class="sec-tight wrap-narrow prose" aria-labelledby="how-releases">
+    <h2 id="how-releases">How Maurf releases work</h2>
+    <p><strong>Version numbers.</strong> A patch release (1.0.1) fixes bugs, a minor release (1.1.0) adds features, and a version with <code>-beta</code> in it is a test build for the Beta channel.</p>
+    <p><strong>Updating.</strong> You don't need this page to stay current. Installed copies check GitHub about 20 seconds after launch and every 6 hours, show a small notice when an update is ready, and install it only when you click. Every update is checked against a signature and a checksum before it installs. Details in the <a href="/docs/updates/">updates guide</a>.</p>
+    <p><strong>Channels.</strong> Stable is the default. Choose Beta in <strong>Settings → General → Updates</strong> to get test builds earlier.</p>
+    <p><strong>Your data.</strong> Before a new version first starts, Maurf backs up your settings, chats and agent state and migrates them if needed. If anything goes wrong, the backup is put back.</p>
+    <p><strong>Found a problem in a release?</strong> <a href={SITE.issues}>Open an issue</a> with your version number from <strong>Settings → About</strong>.</p>
+  </section>
+</Page>
+
+<style>
+  .releases { margin: 0; padding: 0; list-style: none; }
+  .release { padding: 32px 0; border-top: 1px solid var(--fg-08); }
+  .release h2 { margin: 0; font-size: 28px; letter-spacing: -0.015em; }
+  .release h2 a { text-decoration: none; }
+  .meta { margin: 6px 0 18px; font-size: 13px; color: var(--fg-64); }
+  .meta a, .note a { color: var(--accent); }
+  .badge { margin-left: 8px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--fg-24); font-size: 11.5px; }
+  .muted { color: var(--fg-64); }
+</style>

@@ -71,7 +71,9 @@ export function site() {
         const entries = [];
         for (const { pathname } of pages) {
           const path = `/${pathname}`.replace(/\/+$/, '/') || '/';
-          const file = `${out}${pathname}${pathname === '' || pathname.endsWith('/') ? '' : '/'}index.html`;
+          const dirFile = `${out}${pathname}${pathname === '' || pathname.endsWith('/') ? '' : '/'}index.html`;
+          const flatFile = `${out}${pathname.replace(/\/$/, '')}.html`; // 404.html
+          const file = existsSync(dirFile) ? dirFile : flatFile;
           const html = existsSync(file) ? readFileSync(file, 'utf8') : '';
           if (!html) continue;
           entries.push({ path, html });

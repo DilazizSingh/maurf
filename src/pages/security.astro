@@ -1,0 +1,68 @@
+---
+import Page from '../layouts/Page.astro';
+import { SITE } from '../data/site.mjs';
+---
+<Page
+  title="Security and privacy: what Maurf sends, stores and protects"
+  description="Where your code goes when you use Maurf's AI agents, how API keys are stored in the OS keychain, which files agents can never read, and how approvals work."
+  ogTitle="Security and privacy in Maurf"
+  crumbs={[{ name: 'Security and privacy', href: '/security/' }]}
+  eyebrow="Security and privacy"
+  h1="Your code, your keys, your call."
+  lede="Maurf runs on your computer and has no server of its own. This page explains exactly what stays on your machine, what goes to the model provider you choose, and the guard rails between an AI agent and your files."
+  cta={{ title: 'Read the code yourself.', text: 'Maurf is open source under Apache-2.0. Every claim on this page can be checked in the repository.', primary: { href: SITE.repo, label: 'View the source on GitHub' }, secondary: { href: '/download/', label: 'Download Maurf' } }}
+>
+  <section class="wrap" aria-labelledby="summary-title">
+    <h2 id="summary-title" class="sr-only">Summary</h2>
+    <div class="grid">
+      <div class="tile"><h3>Stays on your machine</h3><ul><li>Your projects and files</li><li>Chats, agent history and checkpoints</li><li>The code index and project memory</li><li>Usage and cost records</li><li>Your API keys, in the OS keychain</li></ul></div>
+      <div class="tile"><h3>Goes to your model provider</h3><ul><li>Your prompts</li><li>The code and tool output the agent reads to answer them</li><li>Nothing else. With a local model, not even that leaves your computer.</li></ul></div>
+      <div class="tile"><h3>Goes to GitHub</h3><ul><li>An update check: about 20 seconds after launch, then every 6 hours. It downloads a small manifest. No code, prompts or usage data are sent.</li><li>You can turn automatic checks off in Settings.</li></ul></div>
+    </div>
+  </section>
+
+  <section class="sec-tight wrap-narrow prose" aria-labelledby="providers-title">
+    <h2 id="providers-title">What is sent to model providers</h2>
+    <p>When you use Maurf's agent, the app sends a request straight from your computer to the provider you picked, such as OpenAI, Anthropic or OpenRouter, using your API key. Maurf has no server in between, adds no markup, and never sees your requests.</p>
+    <p>A request contains your prompt, the conversation so far, the instructions for the current mode and tools, the code the agent reads or you attach with <code>@</code>, and relevant snippets that Maurf's local code index picks for your question. Secret files are never included (see below). To fit the model's context window, Maurf drops the least useful parts first, such as old tool output.</p>
+    <p>What the provider does with that data is governed by your agreement with them. Check their API data policy, especially whether they train on API traffic and how long they keep it. If your code must not leave your machine, use a local model: Ollama, LM Studio or MLX, or your own server.</p>
+    <p><strong>CLI agents</strong> such as Claude Code or Codex run in Maurf's terminals as their own programs. They talk to their providers under their own settings, exactly as they would in any other terminal.</p>
+
+    <h2 id="keys">How API keys are stored</h2>
+    <ul>
+      <li><strong>macOS:</strong> the macOS Keychain.</li>
+      <li><strong>Windows:</strong> the Windows Credential Manager.</li>
+      <li><strong>Linux:</strong> a file in the app's data folder that only your user can read (permission <code>0600</code>). Maurf uses a file instead of the Secret Service because many systems don't run a keyring daemon.</li>
+    </ul>
+    <p>Keys are never written to config files. Maurf masks anything that looks like a key or token before it writes a log line, an agent history record or a shared conversation file. Team files such as <code>.maurf/models.toml</code> never hold keys: everyone uses their own.</p>
+
+    <h2 id="files">Files agents cannot read</h2>
+    <p>A fixed policy, enforced in Maurf's Rust core, refuses AI access to secret files and folders, whatever the model asks for. That includes <code>.env</code> files, private keys and certificates (<code>.pem</code>, <code>.key</code>, <code>.p12</code>, <code>id_rsa</code> and similar), <code>.npmrc</code>, <code>.netrc</code>, credential files, and folders like <code>~/.ssh</code>, <code>~/.aws</code>, <code>~/.kube</code> and <code>~/.docker</code>. These files are also never indexed and never copied into checkpoints.</p>
+    <p>Terminals have a private mode as well: a private terminal is hidden from AI entirely.</p>
+
+    <h2 id="approvals">Approvals and permissions</h2>
+    <p>Whether an agent must ask you is decided in code from the action itself, never by the model. Choose how strict it is under AI settings:</p>
+    <ul>
+      <li><strong>Ask every time:</strong> every file change and command waits for you.</li>
+      <li><strong>Ask for risky actions only:</strong> deleting or moving files, writes outside the project, system changes, installs, downloads run in a shell, elevated rights and git history rewrites.</li>
+      <li><strong>Never ask inside the project folder:</strong> only actions that reach outside the project ask.</li>
+    </ul>
+    <p>Ask and Plan modes are read-only. Every edit is shown as a diff you can accept or reject, and a checkpoint is saved before each change so you can restore any step.</p>
+
+    <h2 id="multi-agent">Multi-agent runs</h2>
+    <p>In Mission Control, each agent works in its own isolated copy of the project. Paths and commands are checked against where they really lead, links and <code>..</code> included, and anything that would leave the copy is refused. Agents cannot approve their own actions, messages between agents carry no permissions, and plans cannot start plans of their own. Your project changes only when you apply the reviewed result.</p>
+
+    <h2 id="team-files">Files that come with a repository</h2>
+    <p>Instructions in <code>AGENTS.md</code> and <code>.maurf/instructions.md</code> arrive with a clone, so Maurf treats them as untrusted. Nothing in them is applied until you have read and trusted that exact content, and a changed file asks again.</p>
+
+    <h2 id="updates">Updates</h2>
+    <p>Each update is signed with a private key held by the Maurf maintainers. Before installing, the app checks the signature against the public key built into it, checks the file's SHA-256 checksum, requires HTTPS, and refuses anything older than the version you have. Nothing installs until you click <strong>Update now</strong> or <strong>Restart to update</strong>.</p>
+    <p>The installers themselves are not code-signed yet, so Windows and macOS may warn on first launch. See the <a href="/download/">download page</a> for what to do and how to verify a checksum.</p>
+
+    <h2 id="telemetry">Telemetry</h2>
+    <p>Maurf contains no analytics or telemetry. Token counts and costs are kept in a local database for your usage view; they never include prompts, replies or keys, and they are not sent anywhere.</p>
+
+    <h2 id="report">Report a security issue</h2>
+    <p>Please email <a href={`mailto:${SITE.email}`}>{SITE.email}</a> with the details instead of opening a public issue. We will reply as soon as we can and credit you if you like.</p>
+  </section>
+</Page>

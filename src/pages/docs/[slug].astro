@@ -1,0 +1,75 @@
+---
+import { getCollection, render } from 'astro:content';
+import Page from '../../layouts/Page.astro';
+import { article } from '../../lib/schema.mjs';
+
+export async function getStaticPaths() {
+  const docs = await getCollection('docs');
+  return docs.map((doc) => ({ params: { slug: doc.id }, props: { doc, docs } }));
+}
+
+const { doc, docs } = Astro.props;
+const { Content, headings } = await render(doc);
+const path = `/docs/${doc.id}/`;
+const day = doc.data.updated.toISOString().slice(0, 10);
+const toc = headings.filter((h) => h.depth === 2);
+const ordered = [...docs].sort((a, b) => a.data.order - b.data.order);
+const siblings = ordered.filter((d) => d.data.section === doc.data.section);
+const i = ordered.findIndex((d) => d.id === doc.id);
+const prev = ordered[i - 1];
+const next = ordered[i + 1];
+---
+<Page
+  title={doc.data.title}
+  description={doc.data.description}
+  ogTitle={doc.data.h1}
+  crumbs={[{ name: 'Docs', href: '/docs/' }, { name: doc.data.h1, href: path }]}
+  eyebrow={`Docs · ${doc.data.section}`}
+  h1={doc.data.h1}
+  lede={doc.data.summary}
+  type="article"
+  updated={doc.data.updated.toISOString()}
+  schema={[article({ title: doc.data.h1, description: doc.data.description, path, published: day, image: `/og/docs-${doc.id}.png`, section: 'Documentation', type: 'TechArticle' })]}
+>
+  <div class="wrap doc">
+    <aside class="doc-side" aria-label="Documentation">
+      <nav aria-labelledby="doc-sec">
+        <p id="doc-sec" class="doc-side-title mono">{doc.data.section}</p>
+        <ul>{siblings.map((d) => <li><a href={`/docs/${d.id}/`} aria-current={d.id === doc.id ? 'page' : undefined}>{d.data.h1}</a></li>)}</ul>
+        <p><a class="doc-all" href="/docs/">All docs</a></p>
+      </nav>
+      {toc.length > 2 && (
+        <nav aria-labelledby="doc-toc">
+          <p id="doc-toc" class="doc-side-title mono">On this page</p>
+          <ul>{toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ul>
+        </nav>
+      )}
+    </aside>
+    <article class="prose doc-body">
+      <Content />
+      <p class="doc-updated mono">Last updated <time datetime={day}>{day}</time> · <a href={`https://github.com/DilazizSingh/maurf/issues/new?title=${encodeURIComponent(`Docs: ${doc.data.h1}`)}`}>Suggest an edit</a></p>
+      <nav class="doc-pager" aria-label="Next and previous page">
+        {prev ? <a href={`/docs/${prev.id}/`}><span class="mono">Previous</span>{prev.data.h1}</a> : <span />}
+        {next && <a class="next" href={`/docs/${next.id}/`}><span class="mono">Next</span>{next.data.h1}</a>}
+      </nav>
+    </article>
+  </div>
+</Page>
+
+<style>
+  .doc { display: grid; grid-template-columns: 240px minmax(0, 760px); gap: clamp(32px, 5vw, 72px); align-items: start; }
+  .doc-side { position: sticky; top: calc(var(--nav-h) + 24px); display: grid; gap: 28px; font-size: 14.5px; }
+  .doc-side ul { margin: 0; padding: 0; list-style: none; }
+  .doc-side li a { display: block; padding: 5px 0 5px 12px; border-left: 2px solid var(--fg-08); color: var(--fg-64); text-decoration: none; }
+  .doc-side li a:hover { color: var(--fg); }
+  .doc-side li a[aria-current='page'] { border-color: var(--seg); color: var(--fg); font-weight: 600; }
+  .doc-side-title { margin: 0 0 8px; font-size: 12px; color: var(--fg-48); text-transform: uppercase; letter-spacing: 0.06em; }
+  .doc-all { color: var(--accent); }
+  .doc-updated { margin-top: 48px; font-size: 13px; color: var(--fg-48); }
+  .doc-pager { display: flex; justify-content: space-between; gap: 16px; margin-top: 24px; }
+  .doc-pager a { display: grid; gap: 4px; padding: 14px 18px; border: 1px solid var(--fg-14); border-radius: 12px; text-decoration: none; color: var(--fg); }
+  .doc-pager a:hover { border-color: var(--accent); }
+  .doc-pager .next { text-align: right; margin-left: auto; }
+  .doc-pager .mono { font-size: 12px; color: var(--fg-48); }
+  @media (max-width: 900px) { .doc { grid-template-columns: 1fr; } .doc-side { position: static; order: 2; } }
+</style>

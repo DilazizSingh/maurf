@@ -1,0 +1,73 @@
+---
+import { getCollection } from 'astro:content';
+import Page from '../../layouts/Page.astro';
+
+const docs = (await getCollection('docs')).sort((a, b) => a.data.order - b.data.order);
+const SECTIONS = ['Start here', 'Agents', 'Models', 'Workspace', 'Help'] as const;
+---
+<Page
+  title="Maurf documentation: setup, models, agents and more"
+  description="Maurf docs: install the AI coding agent IDE, add an API key or local model, use agent modes and approvals, run Mission Control, and fix first-run issues."
+  ogTitle="Maurf documentation"
+  crumbs={[{ name: 'Docs', href: '/docs/' }]}
+  eyebrow="Documentation"
+  h1="Maurf docs."
+  lede="Everything you need to set Maurf up and get real work done with its agents. New here? Start with the setup guide; it takes about ten minutes."
+  cta={{ title: 'Stuck on something?', text: 'Check the troubleshooting guide, or ask on the issue tracker. Docs feedback is welcome too.', primary: { href: '/docs/troubleshooting/', label: 'Troubleshooting' }, secondary: { href: 'https://github.com/DilazizSingh/maurf/issues', label: 'Ask on GitHub' } }}
+>
+  <div class="wrap">
+    <div class="search">
+      <label for="doc-q" class="mono">Search the docs</label>
+      <input id="doc-q" type="search" placeholder="e.g. Ollama, budget, shortcuts" autocomplete="off" data-doc-search />
+      <p class="caption" aria-live="polite" data-doc-count></p>
+    </div>
+
+    {SECTIONS.map((sec) => {
+      const list = docs.filter((d) => d.data.section === sec);
+      return list.length > 0 && (
+        <section class="sec-tight doc-sec" aria-labelledby={`s-${sec}`} data-doc-section>
+          <h2 id={`s-${sec}`} class="mono">{sec}</h2>
+          <ul class="grid" style="--cols: 3">
+            {list.map((d) => (
+              <li data-doc-item data-text={`${d.data.h1} ${d.data.summary} ${d.data.description}`.toLowerCase()}>
+                <a class="tile tile-link" href={`/docs/${d.id}/`}>
+                  <h3>{d.data.h1}</h3>
+                  <p>{d.data.summary}</p>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      );
+    })}
+  </div>
+</Page>
+
+<script>
+  // Filters the cards as you type. Without JavaScript every card stays visible.
+  const input = document.querySelector<HTMLInputElement>('[data-doc-search]');
+  const items = [...document.querySelectorAll<HTMLElement>('[data-doc-item]')];
+  const count = document.querySelector('[data-doc-count]');
+  input?.addEventListener('input', () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const it of items) {
+      const hit = words.every((w) => it.dataset.text!.includes(w));
+      it.hidden = !hit;
+      if (hit) shown++;
+    }
+    document.querySelectorAll<HTMLElement>('[data-doc-section]').forEach((s) => (s.hidden = !s.querySelector('[data-doc-item]:not([hidden])')));
+    if (count) count.textContent = words.length ? `${shown} ${shown === 1 ? 'page' : 'pages'} found` : '';
+  });
+</script>
+
+<style>
+  .search { display: grid; gap: 8px; max-width: 560px; }
+  .search label { font-size: 13px; color: var(--fg-64); }
+  .search input { min-height: 52px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--fg-24); background: transparent; color: var(--fg); font: 16px var(--display); }
+  .search input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-color: transparent; }
+  .doc-sec h2 { margin: 0 0 16px; font-size: 13px; color: var(--fg-48); text-transform: uppercase; letter-spacing: 0.06em; }
+  .doc-sec ul { margin: 0; padding: 0; list-style: none; }
+  .doc-sec .tile { display: block; height: 100%; }
+  .doc-sec + .doc-sec { padding-top: 0; }
+</style>

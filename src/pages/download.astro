@@ -1,0 +1,191 @@
+---
+import { Image } from 'astro:assets';
+import Page from '../layouts/Page.astro';
+import appIcon from '../assets/app-icon-256.png';
+import { SITE } from '../data/site.mjs';
+import { releaseData } from '../lib/github.mjs';
+import { PLATFORMS, formatDate, formatSize } from '../lib/releases.mjs';
+import { softwareApplication } from '../lib/schema.mjs';
+
+const { latest, releases } = await releaseData();
+const notes = latest ? releases.find((r) => r.tag.replace(/^v/, '') === latest.version) : null;
+const date = latest ? formatDate(latest.date) : '';
+const unsigned = !SITE.signed.windows || !SITE.signed.macos;
+---
+<Page
+  title={latest ? `Download Maurf ${latest.version} for macOS, Windows and Linux` : 'Download Maurf for macOS, Windows and Linux'}
+  description="Download Maurf, the free AI coding agent IDE, for macOS (Apple Silicon, Intel), Windows and Linux (AppImage, .deb, .rpm), with checksums and install steps."
+  ogTitle="Download Maurf"
+  crumbs={[{ name: 'Download', href: '/download/' }]}
+  eyebrow={latest ? `Version ${latest.version}${date ? ` · ${date}` : ''}` : 'Coming soon'}
+  h1="Download Maurf."
+  lede="Free and open source for macOS, Windows and Linux. Most downloads are around 20 MB, there is no account to create, and you pay your AI provider directly through your own API key."
+  schema={[softwareApplication(latest)]}
+  cta={{ title: 'Installed? Connect a model next.', text: 'Add an API key or point Maurf at a local model, then open a folder and ask the agent something.', primary: { href: '/docs/get-started/', label: 'Follow the setup guide' }, secondary: { href: '/docs/models-and-api-keys/', label: 'Get an API key' } }}
+>
+  <div class="wrap dl" data-download data-version={latest?.version ?? ''}>
+    <section class="dl-hero" aria-labelledby="pick-title" hidden={!latest} data-has-release>
+      <Image src={appIcon} alt="" width={96} height={96} class="dl-icon" loading="eager" />
+      <div>
+        <h2 id="pick-title" class="dl-title">Get the right installer</h2>
+        <p class="dl-sub" data-detected>Choose your system below.</p>
+        <div class="dl-ctas">
+          <a class="btn btn-lime" href="#all" data-primary><span data-primary-label>See all downloads</span></a>
+          <a class="btn btn-ghost" href="#all" data-secondary hidden></a>
+        </div>
+        <p class="dl-meta mono"><span data-version-label>{latest ? `v${latest.version}` : ''}</span>{date && <> · <span data-date-label>{date}</span></>} · <a href={latest?.notesUrl ?? SITE.releases} data-notes-link>Release notes</a></p>
+      </div>
+    </section>
+
+    <section class="soon" aria-labelledby="soon-title" hidden={!!latest} data-no-release>
+      <h2 id="soon-title">The first release is on its way.</h2>
+      <p>There is no public build yet. Watch the repository to get an email the moment it ships: on GitHub choose <strong>Watch → Custom → Releases</strong>. Or follow the <a href={SITE.releasesFeed}>releases feed</a> in any feed reader.</p>
+      <p><a class="btn btn-lime" href={SITE.repo}>Watch Maurf on GitHub</a></p>
+      <p class="caption">Can't wait? You can build Maurf from source today: see the <a href={`${SITE.repo}#-start-from-absolute-zero`}>setup instructions</a>.</p>
+    </section>
+
+    <section id="all" class="sec-tight" aria-labelledby="all-title" hidden={!latest} data-has-release>
+      <h2 id="all-title" class="h2">All downloads</h2>
+      <div class="table-wrap">
+        <table class="data dl-table">
+          <thead><tr><th scope="col">Platform</th><th scope="col">Package</th><th scope="col">Size</th><th scope="col">SHA-256 checksum</th><th scope="col"><span class="sr-only">Download</span></th></tr></thead>
+          <tbody>
+            {PLATFORMS.map((p) => {
+              const f = latest?.files[p.key];
+              return (
+                <tr data-key={p.key} data-os={p.os} hidden={!f}>
+                  <th scope="row">{p.label} <span class="arch">{p.arch}</span></th>
+                  <td>{p.format}</td>
+                  <td class="mono" data-size>{formatSize(f?.size)}</td>
+                  <td><code class="sha" data-sha>{f?.sha256 ?? 'see release page'}</code></td>
+                  <td><a class="btn btn-sm btn-ghost" href={f?.url ?? SITE.releases} data-url aria-label={`Download Maurf for ${p.label} ${p.arch}, ${p.format}`}>Download</a></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p class="caption">Files come straight from <a href={SITE.releases}>GitHub Releases</a>. This page checks GitHub for a newer version when it loads. <a href={SITE.releases}>Older versions</a> · <a href="/changelog/">Changelog</a></p>
+    </section>
+
+    <section class="sec-tight" aria-labelledby="req-title">
+      <h2 id="req-title" class="h2">System requirements</h2>
+      <div class="grid">
+        <div class="tile" id="macos"><h3>macOS</h3><ul><li>macOS 13 Ventura or later</li><li>Apple Silicon (M1 and newer) or Intel: pick the matching download</li></ul></div>
+        <div class="tile" id="windows"><h3>Windows</h3><ul><li>Windows 10 or 11, 64-bit (x64)</li><li>Installs for your user only, no admin rights needed</li><li>Microsoft Edge WebView2, which Windows 11 and current Windows 10 already have; the installer fetches it if missing</li></ul></div>
+        <div class="tile" id="linux"><h3>Linux</h3><ul><li>x64, on a distribution from 2022 or newer (for example Ubuntu 22.04, Debian 12, Fedora 36)</li><li>The .deb and .rpm packages pull in WebKitGTK 4.1 and GTK 3</li><li>The AppImage bundles its media libraries, so it is larger (about 166 MB)</li></ul></div>
+      </div>
+      <p class="caption">AI features need either an internet connection to your model provider or a model running on your machine.</p>
+    </section>
+
+    <section class="sec-tight" aria-labelledby="install-title">
+      <h2 id="install-title" class="h2">Install</h2>
+      <div class="grid">
+        <div class="tile">
+          <h3>macOS</h3>
+          <ol>
+            <li>Open the <code>.dmg</code> and drag Maurf into Applications.</li>
+            <li>Open Maurf from Applications.</li>
+            {!SITE.signed.macos && <li>If macOS says it can't verify the developer, open <strong>System Settings → Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>. You only do this once.</li>}
+          </ol>
+        </div>
+        <div class="tile">
+          <h3>Windows</h3>
+          <ol>
+            <li>Run <code>Maurf_…_x64-setup.exe</code>.</li>
+            {!SITE.signed.windows && <li>If SmartScreen shows "Windows protected your PC", click <strong>More info → Run anyway</strong>.</li>}
+            <li>Maurf installs for your user and adds a Start Menu shortcut and an uninstaller.</li>
+          </ol>
+        </div>
+        <div class="tile">
+          <h3>Linux</h3>
+          <ol>
+            <li><strong>Debian, Ubuntu:</strong> <code>sudo apt install ./Maurf_*_amd64.deb</code></li>
+            <li><strong>Fedora, openSUSE:</strong> <code>sudo dnf install ./Maurf-*.x86_64.rpm</code></li>
+            <li><strong>Any distro:</strong> <code>chmod +x Maurf_*.AppImage</code>, then run it.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    {unsigned && (
+      <section class="sec-tight" aria-labelledby="signing-title">
+        <div class="note warn">
+          <h2 id="signing-title" class="h3">Why your system may warn you</h2>
+          <p>The current Windows and macOS builds are not code-signed yet. Code signing tells your operating system who made an app; without it, Windows SmartScreen and macOS Gatekeeper ask you to confirm the first launch. The app itself is the same either way, and you can check that your download is exactly the published file with the SHA-256 checksum above. Updates installed from inside Maurf are verified against a signing key built into the app and don't ask again.</p>
+        </div>
+      </section>
+    )}
+
+    <section class="sec-tight" aria-labelledby="first-title">
+      <div class="split">
+        <div>
+          <h2 id="first-title" class="h2">What happens on first launch</h2>
+          <p>Maurf opens with a theme picker, then the welcome screen. There is no sign-up and nothing to configure before you start.</p>
+        </div>
+        <ol class="checks">
+          <li>Pick a theme. You can change it any time in Settings.</li>
+          <li>Open the AI panel and add an API key, or connect a local model.</li>
+          <li>Open a folder or clone a repository, and ask the agent something.</li>
+          <li>About 20 seconds after launch, and then every 6 hours, Maurf checks GitHub for updates. Nothing installs until you click <strong>Update now</strong>.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="sec-tight" aria-labelledby="verify-title">
+      <h2 id="verify-title" class="h2">Verify your download</h2>
+      <p class="muted">Compare the output with the checksum in the table above. They must match exactly.</p>
+      <div class="grid">
+        <div class="tile"><h3>macOS</h3><pre><code>shasum -a 256 ~/Downloads/Maurf_*.dmg</code></pre></div>
+        <div class="tile"><h3>Windows (PowerShell)</h3><pre><code>Get-FileHash .\Maurf_*_x64-setup.exe -Algorithm SHA256</code></pre></div>
+        <div class="tile"><h3>Linux</h3><pre><code>sha256sum Maurf_*</code></pre></div>
+      </div>
+    </section>
+
+    {notes?.html && (
+      <section class="sec-tight" aria-labelledby="notes-title" data-has-release>
+        <h2 id="notes-title" class="h2">What's new in {latest?.version}</h2>
+        <div class="prose notes" set:html={notes.html} />
+      </section>
+    )}
+
+    <section class="sec-tight" aria-labelledby="src-title">
+      <div class="note">
+        <h2 id="src-title" class="h3">Prefer to build it yourself?</h2>
+        <p>Maurf is open source under Apache-2.0. With Git, Node 22+, Rust and your OS build tools: <code>git clone {SITE.repo}.git</code>, then <code>pnpm install</code> and <code>pnpm tauri dev</code>. <a href={`${SITE.repo}#-start-from-absolute-zero`}>Full instructions</a>.</p>
+      </div>
+    </section>
+  </div>
+</Page>
+
+<script>
+  import { start } from '../scripts/download.js';
+  start();
+</script>
+
+<style>
+  .dl-hero { display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center; padding: 28px; border-radius: var(--r-lg); border: 1px solid var(--l-24); background: var(--l-06); }
+  .dl-icon { width: 96px; height: 96px; border-radius: 22px; }
+  .dl-title { margin: 0; font-size: 26px; letter-spacing: -0.01em; }
+  .dl-sub { margin: 6px 0 18px; color: var(--fg-80); }
+  .dl-ctas { display: flex; flex-wrap: wrap; gap: 10px; }
+  .dl-meta { margin: 16px 0 0; font-size: 13px; color: var(--fg-64); }
+  .dl-meta a { color: var(--accent); }
+  @media (max-width: 640px) { .dl-hero { grid-template-columns: 1fr; } .dl-ctas .btn { width: 100%; } }
+  .h2 { margin: 0 0 20px; font-size: clamp(26px, 3vw, 36px); font-weight: 700; font-stretch: 88%; letter-spacing: -0.02em; }
+  .h3 { margin: 0 0 8px; font-size: 19px; }
+  .muted { color: var(--fg-64); margin-top: -8px; }
+  .arch { color: var(--fg-64); font-weight: 400; }
+  .sha { display: block; max-width: 30ch; font-size: 11.5px; word-break: break-all; color: var(--fg-64); }
+  .dl-table tr.is-yours th, .dl-table tr.is-yours td { background: var(--l-06); }
+  .dl-table td:last-child { text-align: right; }
+  .tile ol, .tile ul { margin: 10px 0 0; padding-left: 20px; color: var(--fg-80); font-size: 15px; }
+  .tile li + li { margin-top: 6px; }
+  .tile code, .note code { font-size: 0.86em; padding: 1px 5px; border-radius: 5px; background: var(--fg-08); word-break: break-word; }
+  .tile pre { margin: 10px 0 0; padding: 12px; overflow-x: auto; border-radius: 8px; background: var(--inset); font-size: 13px; }
+  .tile pre code { padding: 0; background: none; }
+  .soon { padding: 32px; border-radius: var(--r-lg); border: 1px solid var(--fg-14); }
+  .soon h2 { margin: 0 0 12px; font-size: 28px; }
+  .soon a:not(.btn), .note a, .caption a { color: var(--accent); }
+  .notes { max-width: 72ch; }
+</style>

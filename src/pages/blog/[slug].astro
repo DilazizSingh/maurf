@@ -1,0 +1,62 @@
+---
+import { getCollection, render } from 'astro:content';
+import Page from '../../layouts/Page.astro';
+import { article } from '../../lib/schema.mjs';
+import { formatDate } from '../../lib/releases.mjs';
+
+export async function getStaticPaths() {
+  const posts = await getCollection('blog', (p) => !p.data.draft);
+  return posts.map((post) => ({ params: { slug: post.id }, props: { post, posts } }));
+}
+
+const { post, posts } = Astro.props;
+const { Content } = await render(post);
+const path = `/blog/${post.id}/`;
+const published = post.data.published.toISOString();
+const updated = post.data.updated?.toISOString();
+const minutes = Math.max(1, Math.round((post.body ?? '').split(/\s+/).length / 230));
+const related = posts
+  .filter((p) => p.id !== post.id)
+  .sort((a, b) => b.data.tags.filter((t) => post.data.tags.includes(t)).length - a.data.tags.filter((t) => post.data.tags.includes(t)).length)
+  .slice(0, 3);
+---
+<Page
+  title={post.data.title}
+  description={post.data.description}
+  ogTitle={post.data.h1}
+  crumbs={[{ name: 'Blog', href: '/blog/' }, { name: post.data.h1, href: path }]}
+  h1={post.data.h1}
+  lede={post.data.description}
+  type="article"
+  published={published}
+  updated={updated}
+  schema={[article({ title: post.data.h1, description: post.data.description, path, published, updated, image: `/og/blog-${post.id}.png` })]}
+  cta={{ title: 'Try it on your own code.', text: 'Maurf is free and open source. Bring your own API key or run a local model.', primary: { href: '/download/', label: 'Download Maurf' }, secondary: { href: '/demo/', label: 'Try the live demo' } }}
+>
+  <Fragment slot="hero">
+    <p class="post-meta mono">
+      <time datetime={published.slice(0, 10)}>{formatDate(published)}</time>
+      {updated && <> · Updated <time datetime={updated.slice(0, 10)}>{formatDate(updated)}</time></>}
+      · {minutes} min read · By the Maurf team
+    </p>
+  </Fragment>
+  <article class="wrap-narrow prose">
+    <Content />
+  </article>
+  {related.length > 0 && (
+    <aside class="sec-tight wrap" aria-labelledby="related-title">
+      <h2 id="related-title" class="rel-title">Keep reading</h2>
+      <ul class="grid" style="--cols: 3; list-style: none; padding: 0; margin: 0">
+        {related.map((p) => (
+          <li><a class="tile tile-link rel" href={`/blog/${p.id}/`}><h3>{p.data.h1}</h3><p>{p.data.description}</p></a></li>
+        ))}
+      </ul>
+    </aside>
+  )}
+</Page>
+
+<style>
+  .post-meta { margin: 20px 0 0; font-size: 13px; color: var(--fg-64); }
+  .rel-title { margin: 0 0 20px; font-size: 28px; letter-spacing: -0.015em; }
+  .rel { display: block; height: 100%; }
+</style>

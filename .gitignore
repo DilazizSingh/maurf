@@ -24,3 +24,4 @@ pnpm-debug.log*
 .idea/
 scripts/og/fonts.conf
 scripts/og/.cache/
+.lighthouseci/

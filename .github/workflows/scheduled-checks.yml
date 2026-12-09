@@ -1,0 +1,72 @@
+# Free weekly health checks: SEO audit, broken links (internal and external), sitemap, Lighthouse.
+# Set the repository variable LIVE_URL (for example https://maurf.com) to also check the live site.
+name: Scheduled checks
+
+on:
+  schedule:
+    - cron: '23 6 * * 1' # Mondays, 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: SEO audit (titles, headings, canonicals, internal links, JSON-LD, sitemap, orphans)
+        run: npm run audit
+      # 403 is accepted because provider consoles often refuse bots; 429 means rate limited, not broken.
+      - name: Broken links, including external ones
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --no-progress --max-concurrency 4 --accept 200,206,403,429
+            --root-dir "${{ github.workspace }}/dist"
+            --exclude-loopback --exclude "^https://maurf\.com"
+            "./dist/**/*.html"
+          fail: true
+      - name: Lighthouse CI
+        run: npx -y @lhci/cli@0.15 autorun
+
+  live-site:
+    if: vars.LIVE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sitemap is valid XML and every URL answers 200
+        env:
+          LIVE_URL: ${{ vars.LIVE_URL }}
+        run: |
+          curl -fsSL "$LIVE_URL/sitemap.xml" -o sitemap.xml
+          python3 -c "import xml.etree.ElementTree as E; E.parse('sitemap.xml')"
+          bad=0
+          for url in $(grep -o '<loc>[^<]*</loc>' sitemap.xml | sed 's/<[^>]*>//g'); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
+            [ "$code" = 200 ] || { echo "::error::$url returned $code"; bad=1; }
+          done
+          curl -fsSL "$LIVE_URL/robots.txt" | grep -q "Sitemap:" || { echo "::error::robots.txt has no Sitemap line"; bad=1; }
+          exit $bad
+      - name: Lighthouse on the live site (mobile)
+        env:
+          LIVE_URL: ${{ vars.LIVE_URL }}
+        run: |
+          # Same pages and thresholds as lighthouserc.json, pointed at the live origin.
+          node -e "
+            const c = require('./lighthouserc.json');
+            delete c.ci.collect.staticDistDir;
+            c.ci.collect.url = c.ci.collect.url.map((u) => u.replace('http://localhost', process.env.LIVE_URL.replace(/\/$/, '')));
+            require('fs').writeFileSync('lhci-live.json', JSON.stringify(c));
+          "
+          npx -y @lhci/cli@0.15 autorun --config=./lhci-live.json

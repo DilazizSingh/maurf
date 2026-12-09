@@ -6,6 +6,7 @@ export type SettingsTab =
   | "editor"
   | "themes"
   | "shortcuts"
+  | "embedded"
   | "about";
 
 export async function openSettingsWindow(tab?: SettingsTab): Promise<void> {

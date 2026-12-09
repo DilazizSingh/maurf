@@ -28,6 +28,7 @@ pub mod bench;
 pub mod code_intel;
 pub mod control;
 pub mod data_version;
+pub mod embedded;
 pub mod fs;
 pub mod git;
 pub mod history;

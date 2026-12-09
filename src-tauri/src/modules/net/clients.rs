@@ -116,7 +116,7 @@ static CRYPTO: OnceLock<()> = OnceLock::new();
 
 /// reqwest is built without a bundled provider, so the process needs exactly
 /// one installed default. The updater installs the same `ring` provider.
-fn ensure_crypto_provider() {
+pub(crate) fn ensure_crypto_provider() {
     CRYPTO.get_or_init(|| {
         let _ = rustls::crypto::ring::default_provider().install_default();
     });

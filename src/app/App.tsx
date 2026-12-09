@@ -89,6 +89,7 @@ import {
   ReferencesView,
   useCodeIntelStore,
 } from "@/modules/codeintel";
+import { EmbeddedPill, useEmbeddedStore } from "@/modules/embedded";
 import {
   SpaceSwitcher,
   useSpacePersistence,
@@ -1657,6 +1658,7 @@ export default function App() {
     : null;
   useEffect(() => {
     useCodeIntelStore.getState().setRoot(indexRoot);
+    useEmbeddedStore.getState().setRoot(indexRoot);
   }, [indexRoot]);
   const referencesReveal = useCodeIntelStore((s) => s.reveal);
   const handledReveal = useRef(referencesReveal);
@@ -1731,7 +1733,12 @@ export default function App() {
               onActivateLocalAgent={onActivateLocalAgent}
               menuBar={IS_MAC ? null : <AppMenuBar onCommand={runMenuCommand} />}
               spaceSwitcher={spaceSwitcher}
-              leading={<WorkspaceEnvSelector onSelect={handleWorkspaceChange} />}
+              leading={
+                <>
+                  <WorkspaceEnvSelector onSelect={handleWorkspaceChange} />
+                  <EmbeddedPill />
+                </>
+              }
               trailing={<AgentStatusPill onClick={openMini} />}
               searchTarget={searchTarget}
               searchRef={searchInlineRef}

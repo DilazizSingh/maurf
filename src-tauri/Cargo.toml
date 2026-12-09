@@ -95,6 +95,10 @@ time = "0.3"
 # Token counts for the context budget (modules/ai_budget).
 bpe-openai = "0.3"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+# arduino-cli release archives (modules/embedded/install.rs); all three already in the tree via the updater.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+tar = "0.4"
+flate2 = "1"
 
 [dev-dependencies]
 maurf-cli = { path = "crates/maurf-cli" }

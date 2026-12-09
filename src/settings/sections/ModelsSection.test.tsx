@@ -27,6 +27,12 @@ vi.mock("react/compiler-runtime", () => ({
 vi.mock("sonner", () => ({ toast: { error: state.error } }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: state.invoke }));
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
+vi.mock("@/modules/embedded", () => ({
+  useEmbeddedStore: Object.assign(
+    (selector: (s: unknown) => unknown) => selector({ project: null }),
+    { getState: () => ({ follow: vi.fn() }) },
+  ),
+}));
 vi.mock("@/modules/ai/store/chatStore", () => ({
   useChatStore: Object.assign(
     (selector: (s: unknown) => unknown) => selector({ invalidProviders: [] }),

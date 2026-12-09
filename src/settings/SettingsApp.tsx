@@ -6,9 +6,11 @@ import {
   openAiSettingsInMain,
   type SettingsTab,
 } from "@/modules/settings/openSettingsWindow";
+import { useEmbeddedStore } from "@/modules/embedded";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { WindowActivityBridge } from "@/modules/theme";
 import {
+  ChipIcon,
   InformationCircleIcon,
   KeyboardIcon,
   PaintBoardIcon,
@@ -19,6 +21,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { type JSX, useEffect, useState } from "react";
 import { AboutSection } from "./sections/AboutSection";
+import { EmbeddedSection } from "./sections/EmbeddedSection";
 import { EditorSection } from "./sections/EditorSection";
 import { GeneralSection } from "./sections/GeneralSection";
 import { ShortcutsSection } from "./sections/ShortcutsSection";
@@ -55,6 +58,12 @@ const TABS: {
     component: ShortcutsSection,
   },
   {
+    id: "embedded",
+    label: "Embedded",
+    icon: ChipIcon,
+    component: EmbeddedSection,
+  },
+  {
     id: "about",
     label: "About",
     icon: InformationCircleIcon,
@@ -67,6 +76,7 @@ const VALID_TABS: SettingsTab[] = [
   "editor",
   "themes",
   "shortcuts",
+  "embedded",
   "about",
 ];
 
@@ -88,10 +98,15 @@ function readInitialTab(): SettingsTab {
 export function SettingsApp() {
   const [active, setActive] = useState<SettingsTab>(readInitialTab);
   const init = usePreferencesStore((s) => s.init);
-  const ActiveSection = TABS.find((t) => t.id === active)?.component;
+  // Embedded settings exist only while a firmware project is open.
+  const hasEmbedded = useEmbeddedStore((s) => s.project !== null);
+  const tabs = hasEmbedded ? TABS : TABS.filter((t) => t.id !== "embedded");
+  const shown = tabs.some((t) => t.id === active) ? active : "general";
+  const ActiveSection = tabs.find((t) => t.id === shown)?.component;
 
   useEffect(() => {
     void init();
+    useEmbeddedStore.getState().follow();
   }, [init]);
 
   useEffect(() => {
@@ -122,14 +137,14 @@ export function SettingsApp() {
         }`}
       >
         <Tabs
-          value={active}
+          value={shown}
           onValueChange={(v) => setActive(v as SettingsTab)}
           orientation="horizontal"
           className="flex-1 items-center"
           data-tauri-drag-region
         >
           <TabsList className="mx-auto h-7 bg-muted/40 px-2">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <TabsTrigger
                 key={t.id}
                 value={t.id}

@@ -320,6 +320,7 @@ pub fn run() {
         .manage(fs::supersede::Supersede::default())
         .manage(fs::index::FileIndexState::default())
         .manage(modules::code_intel::CodeIntelState::default())
+        .manage(modules::embedded::EmbeddedState::default())
         .manage({
             let registry = workspace::WorkspaceRegistry::default();
             workspace::bootstrap_registry(&registry);
@@ -380,6 +381,16 @@ pub fn run() {
             fs::grep::fs_grep,
             fs::grep::fs_grep_interactive,
             fs::grep::fs_glob,
+            modules::embedded::embedded_open,
+            modules::embedded::embedded_project,
+            modules::embedded::embedded_settings_get,
+            modules::embedded::embedded_settings_set,
+            modules::embedded::embedded_cancel,
+            modules::embedded::arduino_cli_status,
+            modules::embedded::arduino_cli_install,
+            modules::embedded::arduino_cores,
+            modules::embedded::arduino_core,
+            modules::embedded::platformio_status,
             modules::code_intel::code_index_status,
             modules::code_intel::code_query,
             modules::code_intel::code_import_report,

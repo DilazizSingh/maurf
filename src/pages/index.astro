@@ -1,4 +1,5 @@
 ---
+import '../styles/home.css';
 import Layout from '../layouts/Layout.astro';
 import Logo from '../components/Logo.astro';
 import Journey from '../components/Journey.astro';
@@ -17,24 +18,13 @@ const tagline = [['Many', 'agents.'], ['One', 'mind.']];
 
 const start = credits(defaults());
 ---
-<Layout
+<Layout home
   title="maurf: the desktop IDE where every agent role runs on the model you pick"
   description="maurf splits big coding tasks into sub-agents (Planner, Coder, Reviewer, Tester) and lets you choose the model for each role. Open source, for macOS, Windows and Linux."
 >
-  <header class="nav" data-intro="ui">
-    <a class="nav-logo" href="#top" aria-label="maurf home"><Logo decorative /></a>
-    <nav class="nav-links" aria-label="Main">
-      <a href="#how">How it works</a>
-      <a href="#roles">Roles</a>
-      <a href="#features">Features</a>
-      <a href="#compare">Compare</a>
-    </nav>
-    <a class="btn btn-lime btn-sm" href={DOWNLOAD}>Download</a>
-  </header>
-
   <main id="main" tabindex="-1">
     <!-- HERO -->
-    <section class="hero" id="top" aria-labelledby="hero-title">
+    <section class="hero band-dark" id="top" aria-labelledby="hero-title">
       <div class="hero-media" data-intro="media" aria-hidden="true">
         <!-- Source is attached by script on wide screens with motion allowed; phones and reduced motion keep the poster. -->
         <video class="hero-video" autoplay muted loop playsinline preload="metadata" poster="/hero-poster.webp" data-src="/2104-154778744.mp4"></video>
@@ -239,17 +229,6 @@ const start = credits(defaults());
     </section>
   </main>
 
-  <footer class="foot">
-    <div class="wrap foot-inner">
-      <a class="foot-logo" href="#top" aria-label="Back to top"><Logo decorative /></a>
-      <nav class="foot-links" aria-label="Footer">
-        <a href="#how">How it works</a>
-        <a href={REPO}>GitHub</a>
-        <a href={`${REPO}/blob/main/LICENSE`}>License</a>
-      </nav>
-      <p class="foot-copy mono">© 2026 maurf</p>
-    </div>
-  </footer>
 </Layout>
 
 <script>

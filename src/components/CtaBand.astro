@@ -1,0 +1,25 @@
+---
+interface Props {
+  title?: string;
+  text?: string;
+  primary?: { href: string; label: string };
+  secondary?: { href: string; label: string };
+}
+const {
+  title = 'Give every agent the right model.',
+  text = 'Maurf is free and open source for macOS, Windows and Linux. You pay your model provider directly, or nothing at all with local models.',
+  primary = { href: '/download/', label: 'Download Maurf' },
+  secondary = { href: '/demo/', label: 'Try the live demo' },
+} = Astro.props;
+---
+<section class="cta-band" aria-labelledby="cta-title">
+  <div class="wrap">
+    <span class="crawl" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="head on"></i></span>
+    <h2 id="cta-title">{title}</h2>
+    <p>{text}</p>
+    <div class="ctas">
+      <a class="btn btn-lime" href={primary.href}>{primary.label}</a>
+      {secondary && <a class="btn btn-ghost" href={secondary.href}>{secondary.label}</a>}
+    </div>
+  </div>
+</section>

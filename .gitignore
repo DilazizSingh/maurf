@@ -22,3 +22,5 @@ pnpm-debug.log*
 
 # jetbrains setting folder
 .idea/
+scripts/og/fonts.conf
+scripts/og/.cache/

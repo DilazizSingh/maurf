@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" fill="none">
+  <style>.b{color:#0e120a}@media (prefers-color-scheme: dark){.b{color:#c1ff72}}</style>
+  <mask id="g"><rect width="1000" height="1000" fill="#fff"/><circle cx="460.5" cy="621" r="287" fill="#000"/></mask>
+  <mask id="e"><rect width="1000" height="1000" fill="#fff"/><circle cx="586" cy="609.5" r="35" fill="#000"/></mask>
+  <g class="b">
+    <circle cx="124.5" cy="695" r="205" fill="currentColor" mask="url(#g)"/>
+    <g mask="url(#e)" stroke="currentColor" stroke-linecap="round">
+      <circle cx="460.5" cy="621" r="259.5" fill="currentColor" stroke="none"/>
+      <path d="M540 440 L588 215 C602 146 660 113 750 116" stroke-width="69"/>
+      <path d="M494 288 H650" stroke-width="61"/>
+    </g>
+  </g>
+  <circle cx="765.5" cy="119" r="52" fill="#F28583"/>
+</svg>

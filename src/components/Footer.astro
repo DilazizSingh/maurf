@@ -1,0 +1,26 @@
+---
+import Logo from './Logo.astro';
+import { FOOTER, SITE } from '../data/site.mjs';
+const year = new Date().getUTCFullYear();
+---
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-top">
+      <div class="foot-brand">
+        <a class="foot-logo" href="/" aria-label="Maurf home"><Logo decorative /></a>
+        <p>The desktop AI coding agent IDE built in Rust. Free and open source, with your own API keys.</p>
+        <p><a class="btn btn-lime btn-sm" href="/download/">Download Maurf</a></p>
+      </div>
+      {FOOTER.map((col) => (
+        <nav class="foot-col" aria-labelledby={`foot-${col.title}`}>
+          <h2 id={`foot-${col.title}`}>{col.title}</h2>
+          <ul>{col.links.map((l) => <li><a href={l.href}>{l.label}</a></li>)}</ul>
+        </nav>
+      ))}
+    </div>
+    <div class="foot-base">
+      <span>© {year} Maurf. Apache-2.0 licensed.</span>
+      <span>Questions? <a href={`mailto:${SITE.email}`}>{SITE.email}</a></span>
+    </div>
+  </div>
+</footer>

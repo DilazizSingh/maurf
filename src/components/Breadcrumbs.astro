@@ -1,0 +1,12 @@
+---
+// Visible trail; the matching BreadcrumbList JSON-LD comes from the layout.
+interface Props { crumbs: { name: string; href: string }[] }
+const trail = [{ name: 'Home', href: '/' }, ...Astro.props.crumbs];
+---
+<nav class="crumbs wrap" aria-label="Breadcrumb">
+  <ol>
+    {trail.map((c, i) => (
+      <li>{i === trail.length - 1 ? <span aria-current="page">{c.name}</span> : <a href={c.href}>{c.name}</a>}</li>
+    ))}
+  </ol>
+</nav>

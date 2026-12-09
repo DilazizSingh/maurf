@@ -1,0 +1,82 @@
+// Release data in one shape, from either source the app's release pipeline offers:
+// `latest.json` (read at build time; GitHub serves release files without CORS) or the
+// GitHub REST API (CORS-enabled, used by the browser to pick up releases newer than the build).
+// Shared by the build (src/lib/github.mjs) and the download page script (src/scripts/download.js).
+
+export const REPO = 'DilazizSingh/maurf';
+
+// Keys match `downloads` in latest.json; `match` finds the same file among a release's API assets.
+export const PLATFORMS = [
+  { key: 'macos-arm64', os: 'mac', label: 'macOS', arch: 'Apple Silicon', format: 'Disk image (.dmg)', match: /_aarch64\.dmg$/ },
+  { key: 'macos-x64', os: 'mac', label: 'macOS', arch: 'Intel', format: 'Disk image (.dmg)', match: /_x64\.dmg$/ },
+  { key: 'windows-x64', os: 'windows', label: 'Windows', arch: 'x64', format: 'Installer (.exe)', match: /_x64-setup\.exe$/ },
+  { key: 'linux-x64-appimage', os: 'linux', label: 'Linux', arch: 'x64', format: 'AppImage, any distro', match: /\.AppImage$/ },
+  { key: 'linux-x64-deb', os: 'linux', label: 'Linux', arch: 'x64', format: '.deb for Debian and Ubuntu', match: /\.deb$/ },
+  { key: 'linux-x64-rpm', os: 'linux', label: 'Linux', arch: 'x64', format: '.rpm for Fedora and openSUSE', match: /\.rpm$/ },
+];
+
+/** The first platform of an OS is its recommended download. */
+export const primaryFor = (os) => PLATFORMS.find((p) => p.os === os);
+
+/** latest.json -> release. Platforms missing from `downloads` failed to build and are left out. */
+export function fromLatestJson(json) {
+  if (!json?.version || !json.downloads) return null;
+  const files = {};
+  for (const p of PLATFORMS) {
+    const d = json.downloads[p.key];
+    if (d?.url) files[p.key] = { url: d.url, name: d.name, size: d.size ?? null, sha256: d.sha256 ?? null };
+  }
+  return { version: json.version, date: json.pubDate ?? null, notesUrl: json.notesUrl ?? null, files };
+}
+
+/** One GitHub API release object -> release. Drafts and releases without installers give null. */
+export function fromApiRelease(rel) {
+  if (!rel || rel.draft || !rel.tag_name) return null;
+  const files = {};
+  for (const p of PLATFORMS) {
+    const a = (rel.assets || []).find((x) => p.match.test(x.name) && !x.name.endsWith('.sig'));
+    if (!a) continue;
+    const sha = typeof a.digest === 'string' && a.digest.startsWith('sha256:') ? a.digest.slice(7) : null;
+    files[p.key] = { url: a.browser_download_url, name: a.name, size: a.size ?? null, sha256: sha };
+  }
+  if (!Object.keys(files).length) return null;
+  return { version: rel.tag_name.replace(/^v/, ''), date: rel.published_at ?? null, notesUrl: rel.html_url ?? null, files };
+}
+
+/** Best guess of the visitor's OS from the user agent. null when unknown (phones, bots). */
+export function detectOS(ua = '', platform = '') {
+  const s = `${platform} ${ua}`;
+  if (/android|iphone|ipad|ipod/i.test(s)) return null;
+  if (/mac/i.test(s)) return 'mac';
+  if (/win/i.test(s)) return 'windows';
+  if (/linux|x11|cros/i.test(s)) return 'linux';
+  return null;
+}
+
+export function formatSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  const mb = bytes / 1_000_000;
+  return mb >= 100 ? `${Math.round(mb)} MB` : `${mb.toFixed(1)} MB`;
+}
+
+export function formatDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+}
+
+/** Semver-ish compare: is `a` newer than `b`? A pre-release sorts below its release. */
+export function isNewer(a, b) {
+  const parse = (v) => {
+    const [core, pre = ''] = String(v).replace(/^v/, '').split('-');
+    return { nums: core.split('.').map((n) => Number.parseInt(n, 10) || 0), pre };
+  };
+  const x = parse(a), y = parse(b);
+  for (let i = 0; i < 3; i++) {
+    if ((x.nums[i] ?? 0) !== (y.nums[i] ?? 0)) return (x.nums[i] ?? 0) > (y.nums[i] ?? 0);
+  }
+  if (x.pre === y.pre) return false;
+  if (!x.pre) return true;
+  if (!y.pre) return false;
+  return x.pre.localeCompare(y.pre, 'en', { numeric: true }) > 0;
+}

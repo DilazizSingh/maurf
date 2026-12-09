@@ -23,6 +23,7 @@ interface Props {
 const { h1, lede, eyebrow, cta, ...rest } = Astro.props;
 ---
 <Layout {...rest}>
+  <slot name="head" slot="head" />
   <main id="main" class="page" tabindex="-1">
     <Breadcrumbs crumbs={rest.crumbs} />
     <header class="page-hero wrap">

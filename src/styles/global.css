@@ -82,6 +82,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { -webkit-font-smoothing: antialiased; text-size-adjust: 100%; scroll-padding-top: calc(var(--nav-h) + 16px); }
 body { margin: 0; font-family: var(--display); font-size: 17px; line-height: 1.6; font-optical-sizing: auto; }
 img, svg, video { display: block; max-width: 100%; }

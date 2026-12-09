@@ -23,9 +23,10 @@ const unsigned = !SITE.signed.windows || !SITE.signed.macos;
   schema={[softwareApplication(latest)]}
   cta={{ title: 'Installed? Connect a model next.', text: 'Add an API key or point Maurf at a local model, then open a folder and ask the agent something.', primary: { href: '/docs/get-started/', label: 'Follow the setup guide' }, secondary: { href: '/docs/models-and-api-keys/', label: 'Get an API key' } }}
 >
-  <div class="wrap dl" data-download data-version={latest?.version ?? ''}>
+  <link slot="head" rel="preconnect" href="https://api.github.com" crossorigin />
+  <div class="wrap dl" data-download data-version={latest?.version ?? ''} data-built={Date.now()}>
     <section class="dl-hero" aria-labelledby="pick-title" hidden={!latest} data-has-release>
-      <Image src={appIcon} alt="" width={96} height={96} class="dl-icon" loading="eager" />
+      <Image src={appIcon} alt="" width={96} height={96} densities={[1.5, 2]} class="dl-icon" loading="eager" />
       <div>
         <h2 id="pick-title" class="dl-title">Get the right installer</h2>
         <p class="dl-sub" data-detected>Choose your system below.</p>

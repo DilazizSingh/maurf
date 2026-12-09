@@ -29,12 +29,14 @@ const start = credits(defaults());
   ogTitle="Many agents. One mind. The multi-agent AI coding IDE"
   schema={[website(), softwareApplication(latest)]}
 >
+  <link slot="head" rel="preload" as="image" href="/hero-poster.webp" fetchpriority="high" />
   <main id="main" tabindex="-1">
     <!-- HERO -->
     <section class="hero band-dark" id="top" aria-labelledby="hero-title">
       <div class="hero-media" data-intro="media" aria-hidden="true">
-        <!-- Source is attached by script on wide screens with motion allowed; phones and reduced motion keep the poster. -->
-        <video class="hero-video" autoplay muted loop playsinline preload="metadata" poster="/hero-poster.webp" data-src="/2104-154778744.mp4"></video>
+        <!-- Source is attached by script on wide screens with motion allowed; phones and reduced motion keep the poster.
+             hero-loop.mp4 is a 1.3 MB web encode of 2104-154778744.mp4 (kept in public/ unchanged). -->
+        <video class="hero-video" autoplay muted loop playsinline preload="metadata" poster="/hero-poster.webp" data-src="/hero-loop.mp4"></video>
       </div>
       <div class="hero-shade" aria-hidden="true"></div>
       <div class="hero-grain" aria-hidden="true"></div>
@@ -113,7 +115,7 @@ const start = credits(defaults());
           <p>An agent finds a bug, explains it and asks before it edits a file. Try it in your browser: four scripted tasks, no install and no API key.</p>
         </header>
         <figure class="teaser" data-reveal>
-          <a class="teaser-link" href="/demo/" aria-label="Open the interactive demo">
+          <a class="teaser-link" href="/demo/" tabindex="-1" aria-hidden="true">
             <DemoWindow preview />
           </a>
           <figcaption class="teaser-cta">

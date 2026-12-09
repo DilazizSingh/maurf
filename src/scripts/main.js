@@ -45,11 +45,13 @@ if (motion) {
 root.classList.add('js-ok');
 
 function intro() {
-  const media = $('[data-intro="media"]');
+  // Phones show the poster straight away (it is the LCP image there); wide screens get the blur-in.
+  const wide = matchMedia('(min-width: 768px)').matches;
+  const media = wide ? $('[data-intro="media"]') : null;
   const words = $$('.hero-title .wi');
   const ui = $$('[data-intro="ui"]');
 
-  gsap.set(media, { opacity: 0, scale: 1.08, filter: 'blur(18px)' });
+  if (media) gsap.set(media, { opacity: 0, scale: 1.08, filter: 'blur(18px)' });
   gsap.set(words, { yPercent: 118 });
   gsap.set(segs, { scale: 0, y: 40, transformOrigin: '50% 100%' });
   gsap.set(aim, { svgOrigin: PIVOT });
@@ -58,12 +60,13 @@ function intro() {
   gsap.set(ui, { opacity: 0, y: 16 });
 
   // 0–0.4s black, then video, tagline, logo, UI. Interactive by ~2.5s.
-  gsap
-    .timeline({ defaults: { ease: 'power3.out' }, onComplete: () => { idle(); loadBelow(); } })
-    .to(media, { opacity: 1, scale: 1, filter: 'blur(0px)', duration: 1.1, ease: 'power2.out', clearProps: 'filter,transform' }, 0.4)
+  const tl = gsap.timeline({ defaults: { ease: 'power3.out' }, onComplete: () => { idle(); loadBelow(); } });
+  if (media) tl.to(media, { opacity: 1, scale: 1, filter: 'blur(0px)', duration: 1.1, ease: 'power2.out', clearProps: 'filter,transform' }, 0.4);
+  tl
     .set('.hero-title-art', { opacity: 1 }, 0.75)
     .to(words, { yPercent: 0, duration: 0.7, stagger: 0.13 }, 0.75)
-    .add(() => words.forEach((w, i) => decode(w, i * 0.13)), 0.75)
+    // The letter scramble is costly main-thread work on phones; they get the plain word reveal.
+    .add(() => wide && words.forEach((w, i) => decode(w, i * 0.13)), 0.75)
     .set('.hero-logo', { opacity: 1 }, 1.15)
     .to(segs, { scale: 1, y: 0, duration: 0.55, stagger: 0.08, ease: 'back.out(2.2)' }, 1.15)
     .to(ant, { scaleY: 1, rotation: 0, duration: 0.9, ease: 'elastic.out(1, 0.45)' }, 1.7)

@@ -7,7 +7,8 @@ import { SITE } from './src/data/site.mjs';
 export default defineConfig({
   site: SITE.url,
   trailingSlash: 'ignore',
-  build: { format: 'directory' },
+  // Inline CSS: no render-blocking stylesheet requests on first visit.
+  build: { format: 'directory', inlineStylesheets: 'always' },
   integrations: [site()],
   // Self-hosted at build time with metric-matched fallbacks, so text does not jump when the font arrives.
   fonts: [

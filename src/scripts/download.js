@@ -11,6 +11,8 @@ export function start() {
   if (!root) return;
   const os = detectOS(navigator.userAgent, navigator.userAgentData?.platform || navigator.platform || '');
   highlight(root, os);
+  // A build less than an hour old is current: the scheduled rebuild picks up releases (see SETUP.md).
+  if (Date.now() - Number(root.dataset.built || 0) < 60 * 60 * 1000) return;
   latest().then((rel) => {
     if (rel && (!root.dataset.version || isNewer(rel.version, root.dataset.version))) {
       apply(root, rel);

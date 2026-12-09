@@ -233,7 +233,9 @@
   .mf-side { display: none; }
 }
 @media (max-width: 760px) {
-  .mf-search, .mf-proj small, .mf-status span:not(.mf-status-right) { display: none; }
+  .mf-search, .mf-proj small, .mf-lights, .mf-status span:not(.mf-status-right) { display: none; }
+  .mf-proj b { white-space: nowrap; }
+  .mf-sim { font-size: 10px; }
   .mf-titlebar { justify-content: space-between; }
   .mf-views { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--mf-border-subtle); }
   .mf-views button { position: relative; flex: 1; min-height: 36px; border: 0; border-radius: 6px; background: transparent; color: var(--mf-fg-muted); font: 500 13px/1 var(--mf-sans); cursor: pointer; }

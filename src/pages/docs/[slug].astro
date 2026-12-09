@@ -71,5 +71,5 @@ const next = ordered[i + 1];
   .doc-pager a:hover { border-color: var(--accent); }
   .doc-pager .next { text-align: right; margin-left: auto; }
   .doc-pager .mono { font-size: 12px; color: var(--fg-48); }
-  @media (max-width: 900px) { .doc { grid-template-columns: 1fr; } .doc-side { position: static; order: 2; } }
+  @media (max-width: 900px) { .doc { grid-template-columns: minmax(0, 1fr); } .doc-side { position: static; order: 2; } }
 </style>

@@ -226,7 +226,7 @@ html.lenis, html.lenis body { height: auto; }
 .note.warn { border-color: var(--attention); }
 
 /* Tables */
-.table-wrap { overflow-x: auto; border: 1px solid var(--fg-08); border-radius: var(--r-md); }
+.table-wrap { position: relative; overflow-x: auto; border: 1px solid var(--fg-08); border-radius: var(--r-md); }
 table.data { width: 100%; border-collapse: collapse; font-size: 15px; }
 table.data th, table.data td { padding: 14px 16px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--fg-08); }
 table.data thead th { font: 500 12.5px/1.4 var(--mono); color: var(--fg-48); background: var(--fg-03); }

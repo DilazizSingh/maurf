@@ -1,9 +1,10 @@
 import { MaurfLogo } from "@/components/MaurfLogo";
 import { Button } from "@/components/ui/button";
-import { useUpdater } from "@/modules/updater";
+import { UpdateControls, useUpdater } from "@/modules/updater";
 import { GithubIcon, Globe02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { getName, getVersion } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { arch, platform } from "@tauri-apps/plugin-os";
 import { useEffect, useState } from "react";
@@ -25,31 +26,13 @@ export function AboutSection() {
   const [version, setVersion] = useState("");
   const [name, setName] = useState("Maurf");
   const [build, setBuild] = useState("");
-  const { status, check, install } = useUpdater({ autoCheck: false });
-  const checking = status.kind === "checking";
-  const downloading = status.kind === "downloading";
-  const available = status.kind === "available";
-  const manualAvailable = status.kind === "manual-available";
-  const ready = status.kind === "ready";
-  const checkLabel =
-    status.kind === "uptodate"
-      ? "You're up to date"
-      : status.kind === "error"
-        ? "Check failed — retry"
-        : checking
-          ? "Checking…"
-          : downloading
-            ? "Downloading…"
-            : ready
-              ? "Restart to install"
-              : available
-                ? `Install v${status.update.version}`
-                : manualAvailable
-                  ? `Update to v${status.info.version}`
-                  : "Check for updates";
-  const onUpdateClick = () => {
-    if (available) void install();
-    else void check({ manual: true });
+  const update = useUpdater();
+  const [logsError, setLogsError] = useState<string | null>(null);
+  const openLogs = () => {
+    setLogsError(null);
+    invoke("open_logs_folder").catch((e) =>
+      setLogsError(`Could not open the logs folder: ${String(e)}`),
+    );
   };
 
   useEffect(() => {
@@ -121,13 +104,9 @@ export function AboutSection() {
       </dl>
 
       <div className="flex flex-col gap-1.5">
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            onClick={onUpdateClick}
-            disabled={checking || downloading || ready}
-          >
-            {checkLabel}
+        <UpdateControls state={update}>
+          <Button variant="outline" size="sm" onClick={openLogs}>
+            Open logs folder
           </Button>
           <Button
             variant="outline"
@@ -145,20 +124,9 @@ export function AboutSection() {
           >
             Report an issue
           </Button>
-        </div>
-        {status.kind === "error" && (
-          <p className="font-mono text-[10.5px] break-all text-destructive/80">
-            {status.message}
-          </p>
-        )}
-        {downloading && status.contentLength ? (
-          <p className="text-[11px] text-muted-foreground">
-            {Math.min(
-              100,
-              Math.round((status.downloaded / status.contentLength) * 100),
-            )}
-            %
-          </p>
+        </UpdateControls>
+        {logsError ? (
+          <p className="text-[11px] text-destructive">{logsError}</p>
         ) : null}
       </div>
     </div>

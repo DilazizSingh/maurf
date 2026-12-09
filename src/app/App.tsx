@@ -141,7 +141,7 @@ import {
   WindowActivityBridge,
   WindowVibrancyBridge,
 } from "@/modules/theme";
-import { UpdaterDialog } from "@/modules/updater";
+import { UpdateNotice } from "@/modules/updater";
 import {
   useWorkspaceEnvStore,
   type WorkspaceEnv,
@@ -2037,7 +2037,7 @@ export default function App() {
             onCloned={openFolderPath}
           />
 
-          <UpdaterDialog />
+          <UpdateNotice tabsRef={tabsRef} />
 
           <CloseDialogs
             tabs={tabs}

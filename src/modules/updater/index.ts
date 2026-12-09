@@ -1,2 +1,7 @@
-export { UpdaterDialog } from "./UpdaterDialog";
-export { useUpdater } from "./useUpdater";
+export { UpdateControls } from "./UpdateControls";
+export { UpdateNotice } from "./UpdateNotice";
+export {
+  saveUpdateSettings,
+  type UpdateChannel,
+  useUpdater,
+} from "./useUpdater";

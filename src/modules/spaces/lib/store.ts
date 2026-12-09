@@ -63,6 +63,11 @@ export async function deleteSpaceData(id: string): Promise<void> {
   await store.delete(stateKey(id));
 }
 
+/** Writes pending tab and layout changes now instead of after the autosave delay. */
+export function flushSpaces(): Promise<void> {
+  return store.save();
+}
+
 export function newSpaceId(): string {
   return `sp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }

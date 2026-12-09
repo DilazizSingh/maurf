@@ -1,6 +1,7 @@
 [package]
 name = "maurf"
-version = "0.9.0"
+# The app's one version number lives in [workspace.package] below; scripts/release/bump-version.sh changes it.
+version.workspace = true
 description = "Maurf — an AI-native code editor and terminal"
 authors = ["Maurf"]
 license = "Apache-2.0"
@@ -88,6 +89,9 @@ tree-sitter-go = "0.25"
 # Persisted code index (compact binary) and content hashes for change detection.
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 sha2 = "0.10"
+# Update versions (modules/updater) and log timestamps; both already in the tree via tauri.
+semver = "1"
+time = "0.3"
 # Token counts for the context budget (modules/ai_budget).
 bpe-openai = "0.3"
 rusqlite = { version = "0.43.0", features = ["bundled"] }

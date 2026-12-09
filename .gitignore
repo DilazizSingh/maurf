@@ -34,3 +34,9 @@ src-tauri/binaries/
 
 # Python bytecode from the benchmark scripts
 __pycache__/
+
+# Signing keys and certificates never belong in the repository (RELEASING.md)
+*.key
+*.pfx
+*.p12
+*.p8

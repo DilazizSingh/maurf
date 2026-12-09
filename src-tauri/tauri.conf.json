@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Maurf",
-  "version": "0.9.0",
   "identifier": "app.maurf.editor",
   "build": {
     "beforeDevCommand": "pnpm build:cli:dev && pnpm dev",
@@ -117,7 +116,8 @@
   "plugins": {
     "updater": {
       "pubkey": "",
-      "endpoints": []
+      "endpoints": [],
+      "requireSignedVersion": true
     }
   }
 }

@@ -81,6 +81,31 @@ fn parse_launch_target() -> LaunchTarget {
     resolve_launch_target(entries)
 }
 
+/// The OS log folder (rotated files, secrets masked), for About > Open logs folder.
+#[tauri::command]
+fn open_logs_folder(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Stops child servers and shells. On exit, and before the Windows updater
+/// replaces the app (which skips the normal exit).
+pub(crate) fn shutdown(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    modules::window_presentation::macos::uninstall();
+    if let Some(state) = app.try_state::<lsp::LspState>() {
+        state.kill_all();
+    }
+    if let Some(state) = app.try_state::<shell::ShellState>() {
+        state.kill_all();
+    }
+    if let Some(state) = app.try_state::<control::ControlState>() {
+        state.shutdown();
+    }
+}
+
 const fn settings_always_on_top(is_macos: bool) -> bool {
     !is_macos
 }
@@ -211,6 +236,22 @@ pub fn run() {
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(tauri_plugin_log::log::LevelFilter::Info)
+                .max_file_size(5 * 1024 * 1024)
+                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(5))
+                // Same masking as command output: keys and tokens never reach a log file.
+                .format(|out, message, record| {
+                    let now = time::OffsetDateTime::now_utc();
+                    out.finish(format_args!(
+                        "[{}][{:02}:{:02}:{:02}][{}][{}] {}",
+                        now.date(),
+                        now.hour(),
+                        now.minute(),
+                        now.second(),
+                        record.target(),
+                        record.level(),
+                        shell::redact::redact(&message.to_string())
+                    ))
+                })
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
@@ -237,11 +278,14 @@ pub fn run() {
             }
         })
         .setup(move |_app| {
+            // Before anything reads user data.
+            modules::data_version::run(_app.handle());
             #[cfg(feature = "bench")]
             modules::bench::guard(_app.handle())?;
             #[cfg(target_os = "macos")]
             modules::window_presentation::macos::install(_app.handle());
             modules::usage::init(_app.handle());
+            modules::updater::start(_app.handle());
             if let Err(error) = control::start(_app.handle().clone(), control_for_setup.clone()) {
                 log::warn!("could not start Maurf control server: {error}");
             }
@@ -265,6 +309,7 @@ pub fn run() {
         .manage(modules::agent_checkpoints::CheckpointState::default())
         .manage(modules::window_presentation::WindowPresentationState::default())
         .manage(control_state)
+        .manage(modules::updater::UpdaterState::default())
         .manage(shell::ShellState::default())
         .manage(secrets::SecretsState::default())
         .manage(fs::watch::FsWatchState::default())
@@ -442,6 +487,13 @@ pub fn run() {
             get_launch_dir,
             get_launch_files,
             open_settings_window,
+            open_logs_folder,
+            modules::updater::update_state,
+            modules::updater::update_check,
+            modules::updater::update_download,
+            modules::updater::update_skip,
+            modules::updater::update_settings,
+            modules::updater::update_install,
             agent::agent_enable_hooks,
             agent::agent_disable_hooks,
             agent::agent_hooks_plan,
@@ -577,19 +629,7 @@ pub fn run() {
                 }
                 // Servers exit on stdin EOF, but destructors are not guaranteed
                 // on process exit; kill explicitly.
-                tauri::RunEvent::Exit => {
-                    #[cfg(target_os = "macos")]
-                    modules::window_presentation::macos::uninstall();
-                    if let Some(state) = app.try_state::<lsp::LspState>() {
-                        state.kill_all();
-                    }
-                    if let Some(state) = app.try_state::<shell::ShellState>() {
-                        state.kill_all();
-                    }
-                    if let Some(state) = app.try_state::<control::ControlState>() {
-                        state.shutdown();
-                    }
-                }
+                tauri::RunEvent::Exit => shutdown(app),
                 // macOS delivers "Open With" files here, not as argv (cold and
                 // warm start, several at once). Seed the drain-once state and
                 // emit; canonicalize so the /tmp -> /private/tmp symlink can't

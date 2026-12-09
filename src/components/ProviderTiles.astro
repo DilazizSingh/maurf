@@ -1,0 +1,26 @@
+---
+// The 14 providers, each on a white chip in both themes (the app's rule: logos are never recoloured).
+// Local and custom providers have no logo and get a neutral monogram tile instead.
+import { Image } from 'astro:assets';
+import { PROVIDERS } from '../data/site.mjs';
+
+const logos = import.meta.glob<{ default: ImageMetadata }>('../assets/providers/*', { eager: true });
+const logo = (file?: string) => (file ? logos[`../assets/providers/${file}`]?.default : undefined);
+const KIND: Record<string, string> = { cloud: 'Cloud', gateway: 'Gateway', local: 'Local', custom: 'Custom' };
+---
+<ul class="providers">
+  {PROVIDERS.map((p) => {
+    const src = logo(p.logo);
+    return (
+      <li>
+        {src ? (
+          <span class:list={['p-logo', { bleed: p.id === 'cerebras' }]}><Image src={src} alt="" width={48} height={48} loading="lazy" /></span>
+        ) : (
+          <span class="p-logo mono-tile" aria-hidden="true">{p.id === 'custom' ? '{ }' : p.name.slice(0, 2)}</span>
+        )}
+        <span>{p.name}</span>
+        <span class="p-kind">{KIND[p.kind]}</span>
+      </li>
+    );
+  })}
+</ul>

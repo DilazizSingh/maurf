@@ -19,7 +19,12 @@ const PIVOT = '856 151'; // base of the "f" antenna, where it meets the head (wo
 
 // Nav turns into a glass bar once the page moves.
 const nav = $('.nav');
-const onScroll = () => nav.classList.toggle('is-scrolled', scrollY > 24);
+// Over the hero it stays dark in either theme; once scrolled it follows the page theme.
+const onScroll = () => {
+  const scrolled = scrollY > 24;
+  nav.classList.toggle('is-scrolled', scrolled);
+  nav.classList.toggle('band-dark', !scrolled);
+};
 addEventListener('scroll', onScroll, { passive: true });
 onScroll();
 

@@ -26,7 +26,7 @@ const GLYPHS: Record<string, string> = {
     <header class="sec-head" data-reveal>
       <h2 id="how-title">One task, split into roles.</h2>
       <p>A big job goes to a small team of agents instead of one overloaded chat. Each role runs on the model that suits it, then hands its work to the next.</p>
-      <p class="how-hint mono">Click any block to see what that role does.</p>
+      <p class="how-hint mono">Click any block to see what that role does. <a href="/how-it-works/">Read the full walkthrough</a>.</p>
     </header>
 
     <div class="jr" data-journey>
@@ -129,7 +129,8 @@ const GLYPHS: Record<string, string> = {
 <style is:global>
   /* ---------- Journey: layout ---------- */
   .how { overflow-x: clip; }
-  .sec-head .how-hint { margin-top: 18px; font-size: 13px; color: var(--w-48); }
+  .sec-head .how-hint { margin-top: 18px; font-size: 13px; color: var(--fg-48); }
+  .how-hint a { color: var(--accent); }
 
   .jr {
     --bw: clamp(196px, 19vw, 236px); /* block width; every other size follows it */
@@ -178,7 +179,7 @@ const GLYPHS: Record<string, string> = {
   /* ---------- Journey: the block's faces ---------- */
   .f { position: absolute; left: 0; top: 0; display: block; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
   .f-front, .f-back { width: var(--bw); height: var(--bh); padding: calc(var(--bw) * 0.075); }
-  .f-front { background: var(--front); color: var(--white); box-shadow: inset 0 0 0 1px var(--w-08); transform: translateZ(calc(var(--bd) / 2)); }
+  .f-front { background: var(--front); color: var(--white); box-shadow: inset 0 0 0 1px var(--fg-08); transform: translateZ(calc(var(--bd) / 2)); }
   .f-back { display: flex; flex-direction: column; justify-content: space-between; background: var(--face); color: var(--ink); transform: rotateY(180deg) translateZ(calc(var(--bd) / 2)); }
   .f-side { left: calc((var(--bw) - var(--bd)) / 2); width: var(--bd); height: var(--bh); background: linear-gradient(var(--shade), var(--shade)), var(--side); }
   .f-left { transform: rotateY(-90deg) translateZ(calc(var(--bw) / 2)); }
@@ -187,11 +188,11 @@ const GLYPHS: Record<string, string> = {
   .jr-stage[data-side='r'] { --shade: rgb(0 0 0 / 0.1); }
   .f-top {
     top: calc((var(--bh) - var(--bd)) / 2); width: var(--bw); height: var(--bd);
-    background: #2b2b2b; box-shadow: inset 0 0 0 1px var(--w-08); transform: rotateX(90deg) translateZ(calc(var(--bh) / 2));
+    background: #2b2b2b; box-shadow: inset 0 0 0 1px var(--fg-08); transform: rotateX(90deg) translateZ(calc(var(--bh) / 2));
   }
   .sh { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
 
-  .f-n { position: absolute; left: calc(var(--bw) * 0.075); top: calc(var(--bw) * 0.065); font-size: calc(var(--bw) * 0.054); color: var(--w-48); }
+  .f-n { position: absolute; left: calc(var(--bw) * 0.075); top: calc(var(--bw) * 0.065); font-size: calc(var(--bw) * 0.054); color: var(--fg-48); }
   .f-glyph {
     position: absolute; left: 50%; top: 47%; width: calc(var(--bw) * 0.3); height: calc(var(--bw) * 0.3); transform: translate(-50%, -50%);
     fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; overflow: visible;
@@ -199,7 +200,7 @@ const GLYPHS: Record<string, string> = {
   .f-glyph .g-l { stroke: var(--lime); }
   .f-glyph .g-f { fill: var(--lime); stroke: none; }
   .f-dots { position: absolute; left: calc(var(--bw) * 0.075); bottom: calc(var(--bw) * 0.07); display: flex; gap: calc(var(--bw) * 0.018); }
-  .f-dots i { width: calc(var(--bw) * 0.024); height: calc(var(--bw) * 0.024); border-radius: 50%; background: var(--w-14); }
+  .f-dots i { width: calc(var(--bw) * 0.024); height: calc(var(--bw) * 0.024); border-radius: 50%; background: var(--fg-14); }
   .f-dots i.on { background: var(--lime); }
 
   .f-row { display: flex; justify-content: space-between; font-size: calc(var(--bw) * 0.054); opacity: 0.62; }
@@ -229,7 +230,7 @@ const GLYPHS: Record<string, string> = {
   }
   .cs:nth-child(4) { --hole: radial-gradient(circle at 1.27em 0.15em, #0000 0.85em, #000 calc(0.85em + 0.6px)); }
   .cat-head { --k: 4; position: absolute; left: 2.5em; bottom: 0; width: 1.5em; height: 1.5em; }
-  .ch {
+  .cat-head .ch {
     --eye: radial-gradient(circle at 1.1em 0.7em, #0000 0.13em, #000 calc(0.13em + 0.6px));
     position: absolute; inset: 0; border-radius: 50%; background: var(--lime); -webkit-mask: var(--eye); mask: var(--eye);
   }
@@ -246,7 +247,7 @@ const GLYPHS: Record<string, string> = {
 
   /* Dotted hop trail: lime where the caterpillar has been, faint for the next hop. */
   .jr-trail { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-  .jr-trail path { fill: none; stroke: var(--w-48); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 0 11; opacity: 0; transition: opacity 0.6s var(--ease), stroke 0.6s var(--ease); }
+  .jr-trail path { fill: none; stroke: var(--fg-48); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 0 11; opacity: 0; transition: opacity 0.6s var(--ease), stroke 0.6s var(--ease); }
   .jr-trail path.is-next { opacity: 0.45; }
   .jr-trail path.is-done { opacity: 0.5; stroke: var(--lime); }
 
@@ -259,7 +260,7 @@ const GLYPHS: Record<string, string> = {
   .jr-stage[data-side='r'] .jr-panel { left: auto; right: calc(var(--bw) + var(--gap)); transform: translateX(var(--gap)) scale(0.97); transform-origin: 100% 20%; }
   .jr-stage.is-open .jr-panel { visibility: visible; opacity: 1; transform: none; transition: opacity 0.3s var(--ease), transform 0.45s var(--ease), visibility 0s; }
   .jr-panel-in { min-height: 0; }
-  .jr-sheet { position: relative; padding: 22px 24px 20px; border: 1px solid var(--w-08); border-radius: 6px; background: #181818; }
+  .jr-sheet { position: relative; padding: 22px 24px 20px; border: 1px solid var(--fg-08); border-radius: 6px; background: #181818; }
   .jr-sheet::before { content: ''; position: absolute; top: 20px; bottom: 20px; left: -1px; width: 3px; border-radius: 2px; background: var(--spine); }
   .jr-stage[data-side='r'] .jr-sheet::before { left: auto; right: -1px; }
   .jr-sheet > * { opacity: 0; transform: translateY(6px); transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); }
@@ -269,21 +270,21 @@ const GLYPHS: Record<string, string> = {
   .jr-stage.is-open .jr-sheet > :nth-child(4) { transition-delay: 0.15s; }
   .jr-stage.is-open .jr-sheet > :nth-child(5) { transition-delay: 0.2s; }
 
-  .jr-kick { margin: 0; font-size: 12.5px; color: var(--w-48); }
+  .jr-kick { margin: 0; font-size: 12.5px; color: var(--fg-48); }
   .jr-kick b { margin-right: 6px; font-weight: 500; color: var(--lime); }
   .jr-does { margin: 10px 0 0; font-size: 17px; line-height: 1.45; }
-  .jr-lab { display: block; margin-bottom: 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--w-48); }
-  .jr-io { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 14px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--w-08); }
-  .jr-io p { margin: 0; font-size: 14.5px; line-height: 1.4; color: var(--w-80); }
+  .jr-lab { display: block; margin-bottom: 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-48); }
+  .jr-io { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 14px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--fg-08); }
+  .jr-io p { margin: 0; font-size: 14.5px; line-height: 1.4; color: var(--fg-80); }
   .jr-arrow { padding-top: 19px; color: var(--lime); }
-  .jr-model { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--w-08); }
+  .jr-model { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--fg-08); }
   .jr-tiers { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; padding: 0; list-style: none; }
-  .jr-tiers li { padding: 4px 10px; border: 1px solid var(--w-14); border-radius: 99px; font: 12px/1.3 var(--mono); color: var(--w-48); }
+  .jr-tiers li { padding: 4px 10px; border: 1px solid var(--fg-14); border-radius: 99px; font: 12px/1.3 var(--mono); color: var(--fg-48); }
   .jr-tiers li.on { border-color: var(--lime); background: var(--lime); color: var(--black); font-weight: 500; }
-  .jr-model p { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--w-64); }
-  .jr-chain { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--w-08); font-size: 12px; color: var(--w-48); }
+  .jr-model p { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--fg-64); }
+  .jr-chain { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--fg-08); font-size: 12px; color: var(--fg-48); }
   .jr-dots { display: flex; align-items: center; gap: 5px; }
-  .jr-dots i { width: 8px; height: 8px; border: 1.5px solid var(--w-24); border-radius: 50%; }
+  .jr-dots i { width: 8px; height: 8px; border: 1.5px solid var(--fg-24); border-radius: 50%; }
   .jr-dots i.done { border-color: var(--lime); background: var(--lime); }
   .jr-dots i.here { width: 12px; height: 12px; border-color: var(--lime); background: var(--lime); }
 

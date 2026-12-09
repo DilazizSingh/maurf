@@ -216,3 +216,18 @@ html.motion:not(.js-ok) [data-intro] { animation: mf-show 0.01s 3s forwards; }
 .close-ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 36px; }
 @media (max-width: 560px) { .close-ctas { flex-direction: column; align-self: stretch; } }
 
+
+/* What Maurf is: trust points */
+.what { padding-bottom: clamp(40px, 6vh, 72px); }
+.trust { margin: 0; padding: 0; list-style: none; }
+.more-link { margin: 28px 0 0; }
+.more-link a, .inline-link { color: var(--accent); text-underline-offset: 3px; }
+
+/* Demo teaser: a still of the live demo, linking to it */
+.teaser { margin: 0; }
+.teaser-link { display: block; border-radius: 14px; text-decoration: none; }
+.teaser-link:hover .mf-app { border-color: var(--l-24); }
+.teaser-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 8px; }
+.teaser-cta .caption { margin: 0; }
+
+.providers-sec .caption { margin-top: 16px; }

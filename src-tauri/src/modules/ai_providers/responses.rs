@@ -92,7 +92,7 @@ fn input(target: &Target, call: &Call, reasons: bool) -> Result<Vec<Value>, Stri
                 for part in content {
                     match part {
                         Part::Text { text, .. } => blocks.push(json!({ "type": "input_text", "text": text })),
-                        Part::File { data, media_type } => {
+                        Part::File { data, media_type, .. } => {
                             let kind = image_type(media_type)?;
                             blocks.push(json!({ "type": "input_image", "image_url": format!("data:{kind};base64,{data}") }));
                         }

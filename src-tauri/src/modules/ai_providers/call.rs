@@ -145,10 +145,13 @@ pub enum Part {
         #[serde(default, rename = "providerOptions")]
         options: Value,
     },
-    /// `data` is base64.
+    /// `data` is base64. `providerOptions.maurf.image` names a stored image
+    /// (see ai_images) that replaces it before sending.
     File {
         data: String,
         media_type: String,
+        #[serde(default, rename = "providerOptions")]
+        options: Value,
     },
     ToolCall {
         tool_call_id: String,

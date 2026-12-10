@@ -29,7 +29,12 @@ export type FileAttachment = {
   name: string;
   kind: "image" | "text" | "selection";
   mediaType: string;
+  /** For kind === "image": its thumbnail, a small data URL. */
   url?: string;
+  /** For kind === "image": the stored copy Rust sends in its place. */
+  imageId?: string;
+  /** For kind === "image": still being decoded. */
+  loading?: boolean;
   text?: string;
   size: number;
   /** For kind === "selection": which surface it came from. */
@@ -44,11 +49,29 @@ export type FileAttachment = {
 
 type MessagePart =
   | { type: "text"; text: string }
-  | { type: "file"; mediaType: string; url: string; filename?: string };
+  | {
+      type: "file";
+      mediaType: string;
+      url: string;
+      filename?: string;
+      providerMetadata?: { maurf: { image: string } };
+    };
 
 const MAX_TEXT_INLINE = 200_000;
-export const ACCEPTED_FILES =
-  "image/*,.txt,.md,.json,.yaml,.yml,.toml,.sh,.zsh,.bash,.py,.js,.jsx,.ts,.tsx,.rs,.go,.java,.c,.cpp,.h,.hpp,.html,.css,.csv,.log,.config,.conf,.ini,Dockerfile,.dockerfile";
+export const ATTACH_EXTENSIONS = [
+  "png", "jpg", "jpeg", "webp", "gif",
+  "txt", "md", "json", "yaml", "yml", "toml", "sh", "zsh", "bash", "py", "js", "jsx", "ts", "tsx", "rs", "go", "java", "c", "cpp", "h", "hpp", "html", "css", "csv", "log", "config", "conf", "ini", "dockerfile",
+];
+const MAX_IMAGES = 10;
+const MAX_IMAGE_MB = 30;
+const IMAGE_NAME = /\.(png|jpe?g|jfif|webp|gif|bmp|tiff?|heic|heif|avif|ico|svg)$/i;
+
+/** What Rust gives back for an attached image (modules/ai_images.rs). */
+type Attached = { id: string; mediaType: string; thumb: string };
+type ImageSource = { name: string; size: number | null; load: () => Promise<Attached> };
+
+const isImageFile = (f: File) => f.type.startsWith("image/") || IMAGE_NAME.test(f.name);
+const baseName = (path: string) => path.split(/[\\/]/).pop() || path;
 
 function fileBlock(f: FileAttachment): string {
   const base = f.path?.split("/").pop();
@@ -82,9 +105,16 @@ type ComposerCtx = {
   value: string;
   setValue: React.Dispatch<React.SetStateAction<string>>;
   files: FileAttachment[];
-  addFiles: (list: FileList | null) => Promise<void>;
+  addFiles: (list: FileList | File[] | null) => Promise<void>;
   /** Attach a file by absolute path — used by the file explorer's "Attach to Agent". */
   attachFileByPath: (path: string) => Promise<void>;
+  /** Picked or dropped files: images by their content, the rest as text. */
+  attachPaths: (paths: string[]) => Promise<void>;
+  /** Why an attachment was refused, shown above the input. */
+  notice: string | null;
+  dismissNotice: () => void;
+  /** Set while the chat's model is known not to read images. */
+  setVisionGap: (gap: boolean) => void;
   attachSymbol: (root: string, symbol: SymbolHit) => Promise<void>;
   removeFile: (id: string) => void;
   pickedSnippets: Snippet[];
@@ -94,7 +124,8 @@ type ComposerCtx = {
   addCommand: (c: SlashCommandMeta) => void;
   removeCommand: (name: string) => void;
   isBusy: boolean;
-  submit: () => void;
+  /** "drop" sends without the images, "force" sends them to a model that may not read them. */
+  submit: (images?: "drop" | "force") => void;
   /** Moves the draft to the Compare tab, where several models answer it. */
   compare: () => void;
   stop: () => void;
@@ -122,6 +153,13 @@ export function AiComposerProvider({ children }: ProviderProps) {
 
   const [value, setValue] = useState("");
   const [files, setFiles] = useState<FileAttachment[]>([]);
+  // Drop and attach handlers outlive a render; they count images from here.
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const [notice, setNotice] = useState<string | null>(null);
+  const [visionGap, setVisionGap] = useState(false);
+  const hasImages = files.some((f) => f.kind === "image");
+  const loadingImages = files.some((f) => f.loading);
   const [pickedSnippets, setPickedSnippets] = useState<Snippet[]>([]);
   const [pickedCommands, setPickedCommands] = useState<SlashCommandMeta[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -155,12 +193,12 @@ export function AiComposerProvider({ children }: ProviderProps) {
     const onAttach = (e: Event) => {
       const path = (e as CustomEvent<string>).detail;
       if (typeof path === "string" && path.length > 0) {
-        void attachFileByPath(path);
+        void attachPaths([path]);
       }
     };
     window.addEventListener("maurf:ai-attach-file", onAttach);
     return () => window.removeEventListener("maurf:ai-attach-file", onAttach);
-    // attachFileByPath is stable for our purposes (closes over setFiles only)
+    // attachPaths is stable for our purposes (closes over setters and refs only)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -194,11 +232,76 @@ export function AiComposerProvider({ children }: ProviderProps) {
     },
   });
 
-  const addFiles = async (list: FileList | null) => {
+  /** A loading tile at once for each; Rust decodes and shrinks off the UI thread. */
+  const addImages = (sources: ImageSource[]) => {
+    const problems: string[] = [];
+    const fits = sources.filter((s) => {
+      if (s.size === null || s.size <= MAX_IMAGE_MB * 1024 * 1024) return true;
+      problems.push(`${s.name} is ${Math.round(s.size / 1024 / 1024)} MB; images can be up to ${MAX_IMAGE_MB} MB.`);
+      return false;
+    });
+    const room = Math.max(0, MAX_IMAGES - filesRef.current.filter((f) => f.kind === "image").length);
+    if (fits.length > room)
+      problems.push(`Up to ${MAX_IMAGES} images per message: ${fits.length - room} not attached.`);
+    setNotice(problems.length ? problems.join(" ") : null);
+    for (const s of fits.slice(0, room)) {
+      const tile: FileAttachment = {
+        id: `img-${crypto.randomUUID()}`,
+        name: s.name,
+        kind: "image",
+        mediaType: "image/jpeg",
+        size: s.size ?? 0,
+        loading: true,
+      };
+      filesRef.current = [...filesRef.current, tile];
+      setFiles((prev) => [...prev, tile]);
+      s.load().then(
+        (a) =>
+          setFiles((prev) =>
+            prev.map((f) =>
+              f.id === tile.id
+                ? { ...f, loading: false, url: a.thumb, imageId: a.id, mediaType: a.mediaType }
+                : f,
+            ),
+          ),
+        (e) => {
+          setFiles((prev) => prev.filter((f) => f.id !== tile.id));
+          setNotice((n) => [n, `${s.name} wasn't attached: ${String(e)}`].filter(Boolean).join(" "));
+        },
+      );
+    }
+  };
+
+  const attachPaths = async (paths: string[]) => {
+    if (paths.length === 0) return;
+    const images = await invoke<boolean[]>("ai_image_sniff", { paths }).catch(() => [] as boolean[]);
+    addImages(
+      paths
+        .filter((_, i) => images[i])
+        .map((path) => ({
+          name: baseName(path),
+          size: null,
+          load: () => invoke<Attached>("ai_image_attach_path", { path }),
+        })),
+    );
+    for (const path of paths.filter((_, i) => !images[i]))
+      await attachFileByPath(path.replace(/\\/g, "/"));
+  };
+
+  const addFiles = async (list: FileList | File[] | null) => {
     if (!list) return;
+    const all = Array.from(list);
+    addImages(
+      all.filter(isImageFile).map((f) => ({
+        name: f.name || "Pasted image",
+        size: f.size,
+        load: async () =>
+          invoke<Attached>("ai_image_attach_bytes", new Uint8Array(await f.arrayBuffer())),
+      })),
+    );
     const next: FileAttachment[] = [];
-    for (const f of Array.from(list)) {
-      if (!f.type.startsWith("image/") && !checkReadable(f.name).ok) {
+    for (const f of all.filter((f) => !isImageFile(f))) {
+      if (!checkReadable(f.name).ok) {
         refuseSecret(f.name);
         continue;
       }
@@ -260,12 +363,15 @@ export function AiComposerProvider({ children }: ProviderProps) {
         path,
         workspace: currentWorkspaceEnv(),
       });
+      const name = path.split("/").pop() || path;
       if (result.kind !== "text") {
-        // Binary/oversize files: skip (could surface a toast in future).
-        console.warn("attachFileByPath: skipped non-text file", path, result);
+        setNotice(
+          result.kind === "binary"
+            ? `${name} wasn't attached: only images (PNG, JPEG, WebP, GIF) and text files can be.`
+            : `${name} is too large to attach.`,
+        );
         return;
       }
-      const name = path.split("/").pop() || path;
       const id = `path-${path}`;
       const text = await codeIntel.redact(result.content);
       setFiles((prev) => {
@@ -310,9 +416,9 @@ export function AiComposerProvider({ children }: ProviderProps) {
 
   /** The draft as it would go out now. Attachments of earlier prompts that
    *  changed since go out again with `resend`. */
-  const gather = async (text: string, resend: string | null) => {
-    const textFiles = files.filter((f) => f.kind === "text");
-    const selections = files.filter((f) => f.kind === "selection");
+  const gather = async (text: string, resend: string | null, list = files) => {
+    const textFiles = list.filter((f) => f.kind === "text");
+    const selections = list.filter((f) => f.kind === "selection");
     const root = useChatStore.getState().live.getWorkspaceRoot();
     const { body, blocks: snippetBlocks } = expandSnippetTokens(
       text,
@@ -368,9 +474,17 @@ export function AiComposerProvider({ children }: ProviderProps) {
     return {
       body,
       attached: [...allSnippetBlocks, ...selectionBlocks, ...refreshed, ...fileBlocks].join("\n\n"),
-      images: files.flatMap((f) =>
-        f.kind === "image" && f.url
-          ? [{ type: "file" as const, mediaType: f.mediaType, url: f.url, filename: f.name }]
+      images: list.flatMap((f) =>
+        f.kind === "image" && f.url && f.imageId
+          ? [
+              {
+                type: "file" as const,
+                mediaType: f.mediaType,
+                url: f.url,
+                filename: f.name,
+                providerMetadata: { maurf: { image: f.imageId } },
+              },
+            ]
           : [],
       ),
     };
@@ -379,6 +493,7 @@ export function AiComposerProvider({ children }: ProviderProps) {
   const clear = () => {
     setValue("");
     setFiles([]);
+    setNotice(null);
     setPickedSnippets([]);
     setPickedCommands([]);
   };
@@ -394,12 +509,15 @@ export function AiComposerProvider({ children }: ProviderProps) {
     useChatStore.getState().live.openCompare();
   };
 
-  const submit = () => {
-    if (isBusy) return;
+  const submit = (images?: "drop" | "force") => {
+    if (isBusy || loadingImages) return;
+    // The warning above the input offers the ways on.
+    if (hasImages && visionGap && images !== "drop" && images !== "force") return;
+    const sending = images === "drop" ? files.filter((f) => f.kind !== "image") : files;
     const trimmed = value.trim();
     if (
       !trimmed &&
-      files.length === 0 &&
+      sending.length === 0 &&
       pickedSnippets.length === 0 &&
       pickedCommands.length === 0
     )
@@ -431,7 +549,7 @@ export function AiComposerProvider({ children }: ProviderProps) {
     if (!sessionId) return;
     useChatStore.getState().patchAgentMeta({ hitStepCap: false, compactionNotice: null });
     void (async () => {
-      const { body, attached, images } = await gather(effectiveText, sessionId);
+      const { body, attached, images } = await gather(effectiveText, sessionId, sending);
       const composed = [commandMarker, attached, body].filter(Boolean).join("\n\n");
       const parts: MessagePart[] = composed
         ? [{ type: "text", text: composed }, ...images]
@@ -455,6 +573,8 @@ export function AiComposerProvider({ children }: ProviderProps) {
 
   const canSend =
     !isBusy &&
+    !loadingImages &&
+    !(hasImages && visionGap) &&
     (value.trim().length > 0 ||
       files.length > 0 ||
       pickedSnippets.length > 0 ||
@@ -467,6 +587,10 @@ export function AiComposerProvider({ children }: ProviderProps) {
     files,
     addFiles,
     attachFileByPath,
+    attachPaths,
+    notice,
+    dismissNotice: () => setNotice(null),
+    setVisionGap,
     attachSymbol,
     removeFile,
     pickedSnippets,
@@ -488,17 +612,6 @@ export function AiComposerProvider({ children }: ProviderProps) {
 
 async function readAttachment(file: File): Promise<FileAttachment | null> {
   const id = `${file.name}-${file.size}-${file.lastModified}`;
-  if (file.type.startsWith("image/")) {
-    const url = await readAsDataURL(file);
-    return {
-      id,
-      name: file.name,
-      kind: "image",
-      mediaType: file.type || "image/png",
-      url,
-      size: file.size,
-    };
-  }
   if (file.size > MAX_TEXT_INLINE) return null;
   const text = await codeIntel.redact(await file.text());
   return {
@@ -511,11 +624,3 @@ async function readAttachment(file: File): Promise<FileAttachment | null> {
   };
 }
 
-function readAsDataURL(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}

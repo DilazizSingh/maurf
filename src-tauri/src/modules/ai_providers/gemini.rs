@@ -160,7 +160,7 @@ fn part(target: &Target, part: &Part) -> Result<Option<Value>, String> {
         {
             signed(json!({ "text": text, "thought": true }), options)
         }
-        Part::File { data, media_type } => {
+        Part::File { data, media_type, .. } => {
             json!({ "inlineData": { "mimeType": image_type(media_type)?, "data": data } })
         }
         Part::ToolCall { tool_call_id, tool_name, input, options } => {

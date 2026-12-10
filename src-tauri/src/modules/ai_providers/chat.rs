@@ -229,7 +229,7 @@ fn user_content(content: &[Part]) -> Result<Value, String> {
                 plain.push(text.as_str());
                 blocks.push(json!({ "type": "text", "text": text }));
             }
-            Part::File { data, media_type } => {
+            Part::File { data, media_type, .. } => {
                 let kind = image_type(media_type)?;
                 blocks.push(json!({ "type": "image_url", "image_url": { "url": format!("data:{kind};base64,{data}") } }));
             }

@@ -11,7 +11,7 @@ import {
   WorkHistoryIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { MaurfLogo } from "@/components/MaurfLogo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -26,6 +26,7 @@ import { AiComposerInput } from "./AiComposerInput";
 import { Body, ContextIndicator, SessionPicker } from "./AiMiniWindow";
 import { ComposerActions, ModelDropdown } from "./AiStatusBarControls";
 import { ChipsRow } from "./ChipsRow";
+import { ImagePreview, ImageTray, useFileDrop, VisionWarning } from "./ImageAttachments";
 import { ContextUsed } from "./ContextUsed";
 import { StaleContextNotice } from "./StaleContextNotice";
 import { HistoryView } from "./HistoryView";
@@ -330,8 +331,20 @@ function ChatWithComposer({ sessionId }: { sessionId: string }) {
     chat,
     experimental_throttle: CHAT_VIEW_THROTTLE_MS,
   });
+  const dropRef = useRef<HTMLDivElement>(null);
+  const dragging = useFileDrop(dropRef, (paths) => void c.attachPaths(paths));
   return (
     <>
+      {/* The whole panel takes dropped files; it lights up while a drag is over it. */}
+      <div
+        ref={dropRef}
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute inset-0 z-30 rounded-md border-2 border-dashed transition-colors duration-[var(--dur-fast)]",
+          dragging ? "border-brand-strong/60 bg-brand-strong/5" : "border-transparent",
+        )}
+      />
+      <ImagePreview />
       <div className="flex min-h-24 flex-1 flex-col">
         <Body
           docked
@@ -362,6 +375,8 @@ function ChatWithComposer({ sessionId }: { sessionId: string }) {
             commands={c.pickedCommands}
             onRemoveCommand={(name) => c.removeCommand(name)}
           />
+          <VisionWarning sessionId={sessionId} />
+          <ImageTray />
           <AiComposerInput />
           <div className="@container/composer flex items-center gap-1">
             <div className="min-w-0 flex-1">

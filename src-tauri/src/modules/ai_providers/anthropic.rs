@@ -172,7 +172,7 @@ fn block(target: &Target, part: &Part) -> Result<Option<Value>, String> {
     Ok(Some(match part {
         // Empty text, which other providers allow, is refused here.
         Part::Text { text, .. } if !text.trim().is_empty() => json!({ "type": "text", "text": text }),
-        Part::File { data, media_type } => json!({
+        Part::File { data, media_type, .. } => json!({
             "type": "image",
             "source": { "type": "base64", "media_type": image_type(media_type)?, "data": data },
         }),

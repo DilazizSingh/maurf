@@ -241,6 +241,13 @@ export function AiComposerInput() {
               ref={c.textareaRef}
               value={c.value}
               onChange={(e) => c.setValue(e.target.value)}
+              onPaste={(e) => {
+                const files = Array.from(e.clipboardData.files);
+                // A screenshot has no text; copied cells or pages paste their text.
+                if (files.length === 0 || e.clipboardData.getData("text/plain")) return;
+                e.preventDefault();
+                void c.addFiles(files);
+              }}
               onKeyUp={updateTrigger}
               onClick={updateTrigger}
               onSelect={updateTrigger}

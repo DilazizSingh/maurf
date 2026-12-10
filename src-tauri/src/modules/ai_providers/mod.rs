@@ -577,7 +577,20 @@ pub async fn ai_model_stream(
     ai_models::adapt(&target.model_ref(), &target.caps(), &mut call);
     call.without_tools();
     let app = window.app_handle().clone();
+    let images = super::ai_images::dir(&app)?;
     net::deliver(&window, &state, &request_id, on_event, async move {
+        // Blind models get a note instead (see `open`); decoding is CPU work.
+        let provider = target.provider.clone();
+        let call = if target.caps().blind {
+            call
+        } else {
+            tauri::async_runtime::spawn_blocking(move || {
+                super::ai_images::fit_call(&images, &provider, &mut call);
+                call
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        };
         let metered = match Metered::new(&target, call).admit().await {
             Ok(metered) => metered,
             Err(failure) => return Ok(failure.reply()),

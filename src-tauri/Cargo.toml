@@ -101,6 +101,9 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 tar = "0.4"
 flate2 = "1"
+# Images attached in the AI panel (modules/ai_images): decoded, shrunk and re-encoded off the UI thread.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+base64 = "0.22"
 # Serial ports for boards (modules/embedded). No libudev: on Linux it reads USB ids from sysfs, so no new system package.
 serialport = { version = "4.10", default-features = false }
 
@@ -173,6 +176,20 @@ tauri-plugin-window-state = "2"
 
 [profile.dev]
 incremental = true
+
+# Unoptimized, decoding a 20 MB photo takes most of a minute in a dev build.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.image-webp]
+opt-level = 3
+[profile.dev.package.gif]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

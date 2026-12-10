@@ -20,7 +20,7 @@ type Props = {
 };
 
 export function ChipsRow({
-  files,
+  files: attached,
   onRemoveFile,
   snippets,
   onRemoveSnippet,
@@ -29,6 +29,8 @@ export function ChipsRow({
   leading,
 }: Props) {
   const current = useContextFreshness((s) => s.current);
+  // Images have their own row of thumbnails (ImageTray).
+  const files = attached.filter((f) => f.kind !== "image");
   const hasAttachments =
     files.length > 0 || snippets.length > 0 || commands.length > 0;
   if (!leading && !hasAttachments) return null;
@@ -80,9 +82,6 @@ export function ChipsRow({
 }
 
 function fileIcon(f: FileAttachment): ReactNode {
-  if (f.kind === "image" && f.url) {
-    return <img src={f.url} alt="" className="size-4 shrink-0 rounded object-cover" />;
-  }
   if (f.kind === "selection" || f.symbol) {
     return (
       <HugeiconsIcon

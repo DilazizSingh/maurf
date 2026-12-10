@@ -50,6 +50,7 @@ import { usePlanStore } from "../store/planStore";
 import type {
   ChatStatus,
   DynamicToolUIPart,
+  FileUIPart,
   ToolUIPart,
   UIMessage,
   UIMessagePart,
@@ -57,6 +58,7 @@ import type {
 import { Fragment, memo, useCallback, useMemo } from "react";
 import { isMemorySuggestion } from "../lib/memory";
 import { AiToolApproval } from "./AiToolApproval";
+import { ImageThumb } from "./ImageAttachments";
 import { MemoryCard } from "./MemoryCard";
 import {
   ACTION_FRAME,
@@ -501,6 +503,9 @@ const RenderedMessage = memo(function RenderedMessage({
     const commandName = cmdMatch?.[1] ?? null;
     const withoutCmd = cmdMatch ? rawText.slice(cmdMatch[0].length) : rawText;
     const stripped = stripUserContextBlocks(withoutCmd);
+    const images = message.parts.filter(
+      (p): p is FileUIPart => p.type === "file" && p.mediaType.startsWith("image/"),
+    );
 
     if (editing) {
       return (
@@ -521,6 +526,23 @@ const RenderedMessage = memo(function RenderedMessage({
           {commandName ? <CommandSnippet name={commandName} /> : null}
           {stripped.chips.length > 0 ? (
             <ContextChips chips={stripped.chips} />
+          ) : null}
+          {images.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {images.map((p, i) => {
+                // Only stored images have a thumbnail; older chats hold the full image.
+                const id = (p.providerMetadata?.maurf as { image?: string } | undefined)?.image;
+                return (
+                  <ImageThumb
+                    // biome-ignore lint/suspicious/noArrayIndexKey: a sent prompt's images never reorder
+                    key={`${i}-${id ?? ""}`}
+                    name={p.filename ?? "Image"}
+                    thumb={id ? p.url : undefined}
+                    id={id}
+                  />
+                );
+              })}
+            </div>
           ) : null}
           {stripped.text ? (
             <p className="whitespace-pre-wrap wrap-break-word">

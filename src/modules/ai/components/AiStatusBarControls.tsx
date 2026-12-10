@@ -56,7 +56,8 @@ import {
   type ProviderId,
 } from "../config";
 import { useModelPrefs } from "../hooks/useModelOptions";
-import { ACCEPTED_FILES, useComposer } from "../lib/composer";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { ATTACH_EXTENSIONS, useComposer } from "../lib/composer";
 import { loadCaps, refKey, useCapsStore } from "../lib/modelCaps";
 import { modelLabel, modelRef } from "../lib/modelOptions";
 import { toggleFavoriteModel } from "../lib/modelPrefs";
@@ -96,24 +97,22 @@ export function ComposerActions() {
   const awaiting = useChatStore(
     (s) => s.agentMeta.status === "awaiting-approval",
   );
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
+  const attach = async () => {
+    const picked = await openDialog({
+      multiple: true,
+      filters: [
+        { name: "Images and text files", extensions: ATTACH_EXTENSIONS },
+        { name: "All files", extensions: ["*"] },
+      ],
+    });
+    if (picked) void c.attachPaths(picked);
+  };
   return (
     <div ref={rowRef} className="@container flex items-center gap-0.5">
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        accept={ACCEPTED_FILES}
-        className="hidden"
-        onChange={(e) => {
-          void c.addFiles(e.target.files);
-          e.target.value = "";
-        }}
-      />
       <IconBtn
         title="Attach file or image"
-        onClick={() => fileInputRef.current?.click()}
+        onClick={() => void attach()}
         disabled={c.isBusy}
       >
         <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={2} />
@@ -168,7 +167,7 @@ export function ComposerActions() {
         <Button
           type="button"
           size="icon"
-          onClick={c.submit}
+          onClick={() => c.submit()}
           disabled={!c.canSend}
           className="size-7 rounded-full"
           aria-label="Send"

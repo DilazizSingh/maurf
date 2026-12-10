@@ -22,6 +22,7 @@ test('API release picks installers, skips .sig files and reads the sha256 digest
     tag_name: 'v1.2.0',
     published_at: '2027-01-01T00:00:00Z',
     html_url: 'https://github.com/o/r/releases/tag/v1.2.0',
+    body_html: '<h3>Fixes</h3>',
     assets: [
       asset('Maurf_1.2.0_amd64.deb.sig'),
       asset('Maurf_1.2.0_amd64.deb', 'sha256:abc'),
@@ -31,6 +32,7 @@ test('API release picks installers, skips .sig files and reads the sha256 digest
     ],
   });
   assert.equal(r.version, '1.2.0');
+  assert.equal(r.html, '<h3>Fixes</h3>');
   assert.equal(r.files['linux-x64-deb'].sha256, 'abc');
   assert.equal(r.files['macos-x64'].sha256, null);
   assert.equal(r.files['macos-arm64'], undefined);

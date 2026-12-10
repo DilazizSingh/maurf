@@ -1,5 +1,6 @@
-// Download page: highlight the visitor's OS, and pick up a release newer than this build from the
-// GitHub API (CORS-enabled; release files themselves are not). Failures leave the built page as it is.
+// Download page: highlight the visitor's OS, and pick up a release newer than this build from the GitHub API
+// (CORS-enabled; release files themselves are not), so the buttons and notes are never a version behind.
+// Failures leave the built page as it is.
 import { PLATFORMS, detectOS, formatDate, formatSize, fromApiRelease, isNewer, primaryFor } from '../lib/releases.mjs';
 import { hasAgreed, rememberAgreement, storage } from './consent.js';
 
@@ -13,8 +14,7 @@ export function start() {
   const os = detectOS(navigator.userAgent, navigator.userAgentData?.platform || navigator.platform || '');
   highlight(root, os);
   gate(root);
-  // A build less than an hour old is current: the scheduled rebuild picks up releases (see SETUP.md).
-  if (Date.now() - Number(root.dataset.built || 0) < 60 * 60 * 1000) return;
+  // One API call per visit at most (sessionStorage, 15 minutes): even a fresh build can be a release behind.
   latest(root.dataset.repo).then((rel) => {
     if (rel && (!root.dataset.version || isNewer(rel.version, root.dataset.version))) {
       apply(root, rel);
@@ -55,7 +55,8 @@ async function latest(repo) {
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.rel;
   } catch {}
   try {
-    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+    // html+json adds body_html: the release notes as GitHub renders (and sanitises) them.
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { Accept: 'application/vnd.github.html+json' } });
     if (!res.ok) return null; // rate limited or no release: keep the built data
     const rel = fromApiRelease(await res.json());
     try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), rel })); } catch {}
@@ -71,7 +72,14 @@ function apply(root, rel) {
   for (const el of root.querySelectorAll('[data-no-release]')) el.hidden = true;
   const set = (sel, text) => root.querySelectorAll(sel).forEach((el) => (el.textContent = text));
   set('[data-version-label]', `v${rel.version}`);
+  set('[data-notes-version]', rel.version);
   set('[data-date-label]', formatDate(rel.date));
+  // The notes follow the installers, so "What's new" always describes the version the buttons download.
+  const notes = root.querySelector('[data-notes]');
+  if (notes && rel.html) {
+    notes.innerHTML = rel.html;
+    notes.closest('section').hidden = false;
+  }
   for (const p of PLATFORMS) {
     const row = root.querySelector(`tr[data-key="${p.key}"]`);
     const f = rel.files[p.key];

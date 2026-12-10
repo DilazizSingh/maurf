@@ -1,48 +1,56 @@
 {
   "latest": {
-    "version": "0.9.0",
-    "date": "2026-12-09T13:00:03Z",
-    "notesUrl": "https://github.com/DilazizSingh/maurf/releases/tag/v0.9.0",
+    "version": "0.10.0",
+    "date": "2026-12-10T22:19:40Z",
+    "notesUrl": "https://github.com/DilazizSingh/maurf/releases/tag/v0.10.0",
     "files": {
       "macos-arm64": {
-        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.9.0/Maurf_0.9.0_aarch64.dmg",
-        "name": "Maurf_0.9.0_aarch64.dmg",
-        "size": 18770841,
-        "sha256": "e4c58e3ded10a4fe758f0cf066b83d61599830d59b04e65e1fc697b6d0b2defb"
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.10.0/Maurf_0.10.0_aarch64.dmg",
+        "name": "Maurf_0.10.0_aarch64.dmg",
+        "size": 19659845,
+        "sha256": "41b0247529d574f68db3f3778960f148a825506ae77bdd52daea2e4b888d5da1"
       },
       "macos-x64": {
-        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.9.0/Maurf_0.9.0_x64.dmg",
-        "name": "Maurf_0.9.0_x64.dmg",
-        "size": 19657108,
-        "sha256": "d82986f4687d73949ccee7bace76c4c65ecd87fd7c746489ac1e953feb335eee"
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.10.0/Maurf_0.10.0_x64.dmg",
+        "name": "Maurf_0.10.0_x64.dmg",
+        "size": 20653242,
+        "sha256": "ad67a6faa1cceebd92dcdf26586551b0e98cc046f3280c98c4ed4bafb2e39940"
       },
       "windows-x64": {
-        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.9.0/Maurf_0.9.0_x64-setup.exe",
-        "name": "Maurf_0.9.0_x64-setup.exe",
-        "size": 14000917,
-        "sha256": "e71bb7dba9290e247db8b131a992d62356cff59ae17cdf2e190c372c13c80e36"
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.10.0/Maurf_0.10.0_x64-setup.exe",
+        "name": "Maurf_0.10.0_x64-setup.exe",
+        "size": 14667391,
+        "sha256": "5777706bc58b902d6ad39fe9547a1ed85ed74bb601966c2a51be828f2fa324dc"
       },
       "linux-x64-appimage": {
-        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.9.0/Maurf_0.9.0_amd64.AppImage",
-        "name": "Maurf_0.9.0_amd64.AppImage",
-        "size": 165595640,
-        "sha256": "c363d05e786cac62b3f293f44714f09f5de4f31c212f5a398c0548a0b799ab4d"
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.10.0/Maurf_0.10.0_amd64.AppImage",
+        "name": "Maurf_0.10.0_amd64.AppImage",
+        "size": 166529528,
+        "sha256": "97aaac608e1b40b3dbdfb19bf693ad4f43ad7a07ab845a48f21a7a9d063f9477"
       },
       "linux-x64-deb": {
-        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.9.0/Maurf_0.9.0_amd64.deb",
-        "name": "Maurf_0.9.0_amd64.deb",
-        "size": 20105000,
-        "sha256": "1e8a843ea96ed02ddce1206b6a2c06d7d787e50b3e88aac730b1855d290ee626"
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.10.0/Maurf_0.10.0_amd64.deb",
+        "name": "Maurf_0.10.0_amd64.deb",
+        "size": 21087366,
+        "sha256": "d1af37b99726667398a060cb3688a201dcb0feb5c893167f0f835e6c5382fff2"
       },
       "linux-x64-rpm": {
-        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.9.0/Maurf-0.9.0-1.x86_64.rpm",
-        "name": "Maurf-0.9.0-1.x86_64.rpm",
-        "size": 20105725,
-        "sha256": "0009a125b7d2595eb75ba7a31cc4fc9bb1c1d9fcc93057d024662092a6e06b61"
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.10.0/Maurf-0.10.0-1.x86_64.rpm",
+        "name": "Maurf-0.10.0-1.x86_64.rpm",
+        "size": 21088859,
+        "sha256": "8d5fdfc0242eae0b48fdd44e2093d41fc835a18d1d50c2e9df065dfd90126f1a"
       }
     }
   },
   "releases": [
+    {
+      "tag": "v0.10.0",
+      "name": "Maurf 0.10.0",
+      "date": "2026-12-10T22:19:52Z",
+      "url": "https://github.com/DilazizSingh/maurf/releases/tag/v0.10.0",
+      "html": "<p>Maurf now builds, uploads and debugs firmware. Arduino, ESP32, ESP8266 and PlatformIO projects get a board toolbar, a Serial Monitor and an agent that knows your board. Also new: Debug mode, Run File, and images in the prompt sized for each provider.</p>\n<h3>Firmware and boards</h3>\n<ul>\n<li>Arduino sketches, PlatformIO projects and embedded Rust projects open as firmware projects, with a toolbar for board, port, <strong>Verify</strong>, <strong>Upload</strong> and the Serial Monitor.</li>\n<li>Boards and ports are found by USB id, clones with CH340, CP210x and FTDI chips included; when nothing is found, Maurf says why and links the right driver.</li>\n<li>Verify and Upload use the project's own toolchain (arduino-cli, PlatformIO or cargo) in the background; errors land in Problems.</li>\n<li>A Serial Monitor at any baud rate that reconnects after uploads and resets, a live Serial Plotter, and Save log.</li>\n<li>ESP32 and ESP8266 crash dumps are decoded into function, file and line.</li>\n<li>A library manager, an examples browser, and New Sketch and New PlatformIO Project templates.</li>\n<li>The agent knows your board, chip, memory and libraries, and can compile, upload, read serial output and install libraries. Uploads, serial writes and installs wait for your approval, enforced in Rust.</li>\n<li><strong>Ask AI</strong> from the Serial Monitor about a line or a crash, with the board context attached.</li>\n<li>WiFi passwords and tokens in sketches reach the model as redacted markers and are put back when the agent writes the file.</li>\n</ul>\n<h3>Agents</h3>\n<ul>\n<li><strong>Debug</strong> mode: reproduces a problem, finds the root cause in logs and output, makes the smallest fix and checks it.</li>\n<li>Images in the prompt are shrunk once, off the UI thread, to the size each provider takes, and Maurf warns before sending images to a model that can't read them. Click an image to preview it.</li>\n</ul>\n<h3>Editor and terminal</h3>\n<ul>\n<li><strong>Run File</strong>: run the open file (Python with the project's venv, JavaScript, TypeScript, Rust, C, C++, Go, Java, C#, PHP, Ruby, Lua, shell and more) in its own terminal tab, with the exit code and time. Set your own command per file type.</li>\n</ul>",
+      "prerelease": false
+    },
     {
       "tag": "v0.9.0",
       "name": "Maurf 0.9.0",

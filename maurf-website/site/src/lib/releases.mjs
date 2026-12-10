@@ -42,7 +42,7 @@ export function fromApiRelease(rel) {
     files[p.key] = { url: a.browser_download_url, name: a.name, size: a.size ?? null, sha256: sha };
   }
   if (!Object.keys(files).length) return null;
-  return { version: rel.tag_name.replace(/^v/, ''), date: rel.published_at ?? null, notesUrl: rel.html_url ?? null, files };
+  return { version: rel.tag_name.replace(/^v/, ''), date: rel.published_at ?? null, notesUrl: rel.html_url ?? null, html: rel.body_html ?? '', files };
 }
 
 /** Best guess of the visitor's OS from the user agent. null when unknown (phones, bots). */

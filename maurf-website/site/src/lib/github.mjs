@@ -2,9 +2,12 @@
 // src/data/releases.json so a build without network (or over the API rate limit) still has real data.
 // Set GITHUB_TOKEN in CI to lift the API limit; it is only sent to api.github.com and never written anywhere.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { fromApiRelease, fromLatestJson, REPO } from './releases.mjs';
 
-const CACHE = new URL('../data/releases.json', import.meta.url);
+// From the site root (where npm runs), not this file: a build runs this module from a bundled chunk, so a path
+// relative to it never reached src/data and the fallback stayed on an old release.
+const CACHE = new URL('src/data/releases.json', pathToFileURL(`${process.cwd()}/`));
 const TIMEOUT = 10_000;
 
 const readCache = () => {
@@ -89,5 +92,15 @@ async function load() {
 }
 
 let once;
-/** { latest: release | null, releases: [{ tag, name, date, url, html, prerelease }] }, fetched once per build. */
-export const releaseData = () => (once ??= load());
+let at = 0;
+/**
+ * { latest: release | null, releases: [{ tag, name, date, url, html, prerelease }] }. Fetched once per build; a dev
+ * server that stays up refetches after 5 minutes, so a new release shows without a restart.
+ */
+export const releaseData = () => {
+  if (!once || Date.now() - at > 5 * 60_000) {
+    once = load();
+    at = Date.now();
+  }
+  return once;
+};

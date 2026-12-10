@@ -1,0 +1,89 @@
+---
+// Every page: head (SEO, social, JSON-LD, fonts, theme), header and footer.
+import { Font } from 'astro:assets';
+import '../styles/global.css';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import { SITE, abs, ogSlug } from '../data/site.mjs';
+import { breadcrumbList, graph, organization } from '../lib/schema.mjs';
+
+interface Crumb { name: string; href: string }
+interface Props {
+  title: string;
+  description: string;
+  /** Social card title, when it should differ from <title>. */
+  ogTitle?: string;
+  type?: 'website' | 'article';
+  noindex?: boolean;
+  home?: boolean;
+  /** Trail after Home, e.g. [{ name: 'Docs', href: '/docs/' }, { name: 'Get started', href: '/docs/get-started/' }] */
+  crumbs?: Crumb[];
+  schema?: object[];
+  published?: string;
+  updated?: string;
+}
+const { title, description, ogTitle, type = 'website', noindex = false, home = false, crumbs = [], schema = [], published, updated } = Astro.props;
+
+const path = Astro.url.pathname.endsWith('/') || Astro.url.pathname.includes('.') ? Astro.url.pathname : `${Astro.url.pathname}/`;
+const canonical = abs(path);
+const image = abs(`/og/${ogSlug(path)}.png`);
+const trail = [{ name: 'Home', href: '/' }, ...crumbs];
+const ld = graph([organization(), ...(crumbs.length ? [breadcrumbList(trail)] : []), ...schema]);
+
+// Search engine verification and privacy-friendly analytics: set in .env (see .env.example). Nothing renders while unset.
+const google = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION;
+const bing = import.meta.env.PUBLIC_BING_SITE_VERIFICATION;
+const analyticsSrc = import.meta.env.PUBLIC_ANALYTICS_SRC;
+const analyticsId = import.meta.env.PUBLIC_ANALYTICS_SITE_ID;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {noindex ? <meta name="robots" content="noindex, follow" /> : <link rel="canonical" href={canonical} />}
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta property="og:site_name" content={SITE.name} />
+    <meta property="og:type" content={type} />
+    <meta property="og:title" content={ogTitle ?? title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={ogTitle ?? title} />
+    <meta property="og:locale" content={SITE.locale} />
+    {published && <meta property="article:published_time" content={published} />}
+    {updated && <meta property="article:modified_time" content={updated} />}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={ogTitle ?? title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={image} />
+    {google && <meta name="google-site-verification" content={google} />}
+    {bing && <meta name="msvalidate.01" content={bing} />}
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="alternate" type="application/rss+xml" title="Maurf blog" href="/rss.xml" />
+    <link rel="sitemap" href="/sitemap.xml" />
+    <Font cssVariable="--font-display" preload />
+    <Font cssVariable="--font-mono" />
+    <script is:inline>
+      // Before first paint: the saved theme (else the system's), and whether animations may run.
+      try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('motion');
+    </script>
+    <slot name="head" />
+    <script type="application/ld+json" set:html={ld} />
+    {analyticsSrc && analyticsId && <script is:inline defer src={analyticsSrc} data-domain={analyticsId} data-website-id={analyticsId}></script>}
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <Header home={home} />
+    <slot />
+    <Footer />
+  </body>
+</html>

@@ -1,0 +1,38 @@
+---
+// Inner pages: breadcrumbs, a headline with one-sentence lede, the content, and a closing call to action.
+import Layout from './Layout.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import CtaBand from '../components/CtaBand.astro';
+
+interface Props {
+  title: string;
+  description: string;
+  ogTitle?: string;
+  crumbs: { name: string; href: string }[];
+  h1: string;
+  lede?: string;
+  eyebrow?: string;
+  schema?: object[];
+  type?: 'website' | 'article';
+  published?: string;
+  updated?: string;
+  noindex?: boolean;
+  /** Closing band; pass false to leave it out. */
+  cta?: { title: string; text?: string; primary?: { href: string; label: string }; secondary?: { href: string; label: string } } | false;
+}
+const { h1, lede, eyebrow, cta, ...rest } = Astro.props;
+---
+<Layout {...rest}>
+  <slot name="head" slot="head" />
+  <main id="main" class="page" tabindex="-1">
+    <Breadcrumbs crumbs={rest.crumbs} />
+    <header class="page-hero wrap">
+      {eyebrow && <p class="eyebrow">{eyebrow}</p>}
+      <h1>{h1}</h1>
+      {lede && <p class="lede">{lede}</p>}
+      <slot name="hero" />
+    </header>
+    <slot />
+    {cta !== false && <CtaBand {...(cta ?? {})} />}
+  </main>
+</Layout>

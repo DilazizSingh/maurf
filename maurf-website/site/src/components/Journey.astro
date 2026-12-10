@@ -1,0 +1,378 @@
+---
+// How it works: six 3D blocks in a zigzag. The caterpillar hops from block to block (scripts/journey.js),
+// each block flips to show its role, and hovering it (or a click / tap) opens a sheet on the block's outer side.
+import { STAGES } from '../scripts/stages.js';
+import { TIERS } from '../scripts/credits.js';
+
+const num = (i: number) => String(i + 1).padStart(2, '0');
+const COLOR: Record<string, string> = { d1: '#181818', d2: '#242424', lime: 'var(--lime)', white: 'var(--white)' };
+const dark = (c: string) => c.startsWith('d');
+const look = (s: (typeof STAGES)[number]) =>
+  `--front:${COLOR[s.front]};--face:${COLOR[s.face]};--side:${COLOR[s.side]};` +
+  `--ink:${dark(s.face) ? 'var(--lime)' : 'var(--black)'};--spine:${dark(s.face) ? 'var(--lime)' : COLOR[s.face]};` +
+  `--glow:${dark(s.face) ? 'var(--lime)' : s.face === 'lime' ? 'var(--white)' : 'var(--black)'}`;
+
+// Front-face glyphs on a 64-unit grid. g-l: lime stroke, g-f: lime dot.
+const GLYPHS: Record<string, string> = {
+  prompt: '<path d="M17 23l10 9-10 9"/><path class="g-l" d="M33 43h14"/>',
+  branch: '<circle cx="15" cy="32" r="4.5"/><path d="M19.5 32H27c6 0 6-13 12-13h2.5M27 32h14.5M27 32c6 0 6 13 12 13h2.5"/><circle class="g-f" cx="46" cy="19" r="3.5"/><circle cx="46" cy="32" r="3.5"/><circle cx="46" cy="45" r="3.5"/>',
+  braces: '<path d="M25 16c-5 0-7 2-7 7v4c0 3-2 5-5 5 3 0 5 2 5 5v4c0 5 2 7 7 7M39 16c5 0 7 2 7 7v4c0 3 2 5 5 5-3 0-5 2-5 5v4c0 5-2 7-7 7"/><circle class="g-f" cx="32" cy="32" r="3"/>',
+  lens: '<circle cx="28" cy="28" r="12"/><path d="M37 37l11 11"/><path class="g-l" d="M23 28h10"/>',
+  check: '<rect x="14" y="14" width="36" height="36" rx="3"/><path class="g-l" d="M23 32.5l6 6 12-13"/>',
+  ship: '<path d="M32 43V19M22 29l10-10 10 10"/><path class="g-l" d="M18 48h28"/>',
+};
+---
+<section class="sec how band-dark" id="how" aria-labelledby="how-title" tabindex="-1">
+  <div class="wrap">
+    <header class="sec-head" data-reveal>
+      <h2 id="how-title">One task, split into roles.</h2>
+      <p>A big job goes to a small team of agents instead of one overloaded chat. Each role runs on the model that suits it, then hands its work to the next.</p>
+      <p class="how-hint mono">Hover or tap any block to see what that role does. <a href="/how-it-works/">Read the full walkthrough</a>.</p>
+    </header>
+
+    <div class="jr" data-journey>
+      <svg class="jr-trail" aria-hidden="true">{STAGES.slice(1).map(() => <path />)}</svg>
+      <ol class="jr-list" aria-label="How a task moves through the roles">
+        {STAGES.map((s, i) => {
+          const prev = STAGES[i - 1];
+          const next = STAGES[i + 1];
+          return (
+            <li class="jr-stage" data-side={i % 2 ? 'r' : 'l'} style={look(s)}>
+              <button class="jr-block" type="button" id={`jr-b-${s.id}`} aria-expanded="false" aria-controls={`jr-p-${s.id}`}>
+                <span class="sr-only">{num(i)} {s.name}</span>
+                <span class="jr-lift" aria-hidden="true">
+                  <span class="jr-scene">
+                    <span class="jr-tilt">
+                      <span class="jr-cube">
+                        <span class="f f-front">
+                          <span class="f-n mono">{num(i)}</span>
+                          <svg class="f-glyph" viewBox="0 0 64 64" set:html={GLYPHS[s.glyph]} />
+                          <span class="f-dots">{STAGES.map((_, k) => <i class:list={{ on: k === i }} />)}</span>
+                          <span class="sh" />
+                        </span>
+                        <span class={`f f-back p-${s.id}`}>
+                          <span class="f-row mono"><span>{num(i)}</span><span>{s.tier ? TIERS.find((t) => t.id === s.tier)?.name : 'You'}</span></span>
+                          <span class="f-foot">
+                            <span class="f-name">{[...s.name.toUpperCase()].map((c) => <i>{c}</i>)}</span>
+                            <span class="f-plus" />
+                          </span>
+                          <span class="sh" />
+                          <span class="glint" />
+                          <span class="f-glow"><span class="f-ring" /></span>
+                        </span>
+                        <span class="f f-side f-left"><span class="f-spine mono">{num(i)}</span></span>
+                        <span class="f f-side f-right"><span class="f-spine mono">{num(i)}</span></span>
+                        <span class="f f-top" />
+                      </span>
+                    </span>
+                  </span>
+                  <span class="jr-perch">
+                    {i === 0 && (
+                      <span class="cat">
+                        <span class="cat-arc">
+                          <span class="cat-dir">
+                            <span class="cat-body">
+                              {[0, 1, 2, 3].map((k) => <i class="cs" style={`--k:${k}`} />)}
+                              <span class="cat-head">
+                                <i class="ch" />
+                                <svg class="ca" viewBox="470 60 350 420">
+                                  <path d="M540 440 L588 215 C602 146 660 113 750 116" />
+                                  <circle class="ca-ping" cx="765.5" cy="119" r="52" />
+                                  <circle class="ca-dot" cx="765.5" cy="119" r="52" />
+                                </svg>
+                              </span>
+                            </span>
+                          </span>
+                        </span>
+                      </span>
+                    )}
+                  </span>
+                </span>
+                <span class="jr-pool" aria-hidden="true" />
+              </button>
+
+              <div class="jr-panel" id={`jr-p-${s.id}`} role="region" aria-labelledby={`jr-b-${s.id}`}>
+                <div class="jr-panel-in">
+                  <div class="jr-sheet">
+                    <p class="jr-kick mono"><b>{num(i)}</b> {s.name}</p>
+                    <p class="jr-does">{s.does}</p>
+                    <div class="jr-io">
+                      <p><span class="jr-lab mono">Gets</span>{s.gets}</p>
+                      <span class="jr-arrow" aria-hidden="true">→</span>
+                      <p><span class="jr-lab mono">Gives</span>{s.gives}</p>
+                    </div>
+                    <div class="jr-model">
+                      <span class="jr-lab mono">Model</span>
+                      <ul class="jr-tiers">
+                        {s.tier
+                          ? TIERS.map((t) => (
+                              <li class:list={{ on: t.id === s.tier }}>{t.name}{t.id === s.tier && <span class="sr-only"> (default)</span>}</li>
+                            ))
+                          : <li class="on">You</li>}
+                      </ul>
+                      <p>{s.model}</p>
+                    </div>
+                    <div class="jr-chain mono">
+                      <span>{prev ? `← ${prev.name}` : 'Starts here'}</span>
+                      <span class="jr-dots" aria-hidden="true">{STAGES.map((_, k) => <i class:list={{ done: k < i, here: k === i }} />)}</span>
+                      <span>{next ? `${next.name} →` : 'Lands with you'}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  </div>
+</section>
+
+<style is:global>
+  /* ---------- Journey: layout ---------- */
+  .how { overflow-x: clip; }
+  .sec-head .how-hint { margin-top: 18px; font-size: 13px; color: var(--fg-48); }
+  .how-hint a { color: var(--accent); }
+
+  .jr {
+    --bw: clamp(196px, 19vw, 236px); /* block width; every other size follows it */
+    --bh: calc(var(--bw) * 0.84);
+    --bd: calc(var(--bw) * 0.76);
+    --room: calc(var(--bw) * 0.34); /* headroom for the caterpillar */
+    --gap: clamp(28px, 3.6vw, 52px);
+    --tilt: -15deg;
+    --yaw: -20deg; /* left blocks turn their inner side to the middle, like one camera in the centre */
+    position: relative; max-width: 1040px; margin: 0 auto; padding-bottom: 96px;
+  }
+  .jr-list { margin: 0; padding: 0; list-style: none; }
+  .jr-stage { position: relative; display: flex; pointer-events: none; } /* rows overlap; only blocks and sheets take the pointer */
+  .jr-stage[data-side='r'] { justify-content: flex-end; --yaw: 20deg; }
+  .jr-stage + .jr-stage { margin-top: calc(var(--bw) * -0.56); }
+  .jr-stage.is-open { z-index: 2; }
+
+  .jr-block {
+    position: relative; display: block; flex: none; width: var(--bw); margin: 0; padding: var(--room) 0 calc(var(--bw) * 0.22); pointer-events: auto;
+    border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  .jr-block:focus-visible { outline: none; }
+  .jr-block:focus-visible .jr-scene { outline: 2px solid var(--lime); outline-offset: calc(var(--bw) * 0.12); border-radius: 4px; }
+  .jr-lift { position: relative; display: block; transition: transform 0.35s var(--ease); }
+  .jr-scene { display: block; perspective: calc(var(--bw) * 5.5); }
+  .jr-tilt { display: block; transform-style: preserve-3d; transform: rotateX(var(--tilt)) rotateY(var(--yaw)); transition: transform 0.5s var(--ease); }
+  .jr-cube { position: relative; display: block; width: var(--bw); height: var(--bh); transform-style: preserve-3d; transform: rotateY(180deg); }
+  html.motion .jr-stage:not(.is-revealed) .jr-cube { transform: none; }
+
+  .jr-stage.is-open .jr-lift { transform: translateY(-8px); }
+  .jr-stage.is-open .jr-tilt { transform: rotateX(var(--tilt)) rotateY(calc(var(--yaw) * 0.45)); }
+  @media (hover: hover) and (pointer: fine) {
+    .jr-stage.is-revealed:not(.is-open) .jr-block:hover .jr-lift { transform: translateY(-5px); }
+    .jr-stage.is-revealed:not(.is-open) .jr-block:hover .jr-tilt { transform: rotateX(var(--tilt)) rotateY(calc(var(--yaw) * 0.65)); }
+  }
+
+  /* Floor light under each block; it shrinks when the block leaves the ground. */
+  .jr-pool {
+    position: absolute; left: 50%; bottom: calc(var(--bw) * 0.02); width: calc(var(--bw) * 1.5); height: calc(var(--bw) * 0.26);
+    margin-left: calc(var(--bw) * -0.75); border-radius: 50%; pointer-events: none;
+    background: radial-gradient(closest-side, rgb(255 255 255 / 0.085), rgb(255 255 255 / 0));
+    transition: transform 0.35s var(--ease), opacity 0.35s var(--ease);
+  }
+  .jr-stage.is-open .jr-pool { transform: scale(0.9); opacity: 0.75; }
+
+  /* ---------- Journey: the block's faces ---------- */
+  .f { position: absolute; left: 0; top: 0; display: block; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+  .f-front, .f-back { width: var(--bw); height: var(--bh); padding: calc(var(--bw) * 0.075); }
+  .f-front { background: var(--front); color: var(--white); box-shadow: inset 0 0 0 1px var(--fg-08); transform: translateZ(calc(var(--bd) / 2)); }
+  .f-back { display: flex; flex-direction: column; justify-content: space-between; background: var(--face); color: var(--ink); transform: rotateY(180deg) translateZ(calc(var(--bd) / 2)); }
+  .f-side {
+    left: calc((var(--bw) - var(--bd)) / 2); width: var(--bd); height: var(--bh);
+    background: repeating-linear-gradient(90deg, rgb(0 0 0 / 0.08) 0 1px, transparent 1px calc(var(--bd) / 14)), linear-gradient(var(--shade), var(--shade)), var(--side);
+  }
+  .f-left { transform: rotateY(-90deg) translateZ(calc(var(--bw) / 2)); }
+  .f-right { transform: rotateY(90deg) translateZ(calc(var(--bw) / 2)); }
+  .jr-stage { --shade: rgb(0 0 0 / 0.3); } /* light comes from the top left: the right-hand side sits in shade */
+  .jr-stage[data-side='r'] { --shade: rgb(0 0 0 / 0.1); }
+  .f-top {
+    top: calc((var(--bh) - var(--bd)) / 2); width: var(--bw); height: var(--bd);
+    background: repeating-linear-gradient(45deg, rgb(255 255 255 / 0.05) 0 1px, transparent 1px calc(var(--bw) * 0.035)), #2b2b2b;
+    box-shadow: inset 0 0 0 1px var(--fg-08); transform: rotateX(90deg) translateZ(calc(var(--bh) / 2));
+  }
+  .sh { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+
+  /* ---------- Journey: face patterns, drawn in the face's own ink so every theme and face colour works ---------- */
+  .f-front::before, .f-back::before { --s: calc(var(--bw) * 0.075); content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+  /* Front: a dot grid that clears around the glyph. */
+  .f-front::before {
+    background: radial-gradient(circle, currentColor 0.9px, transparent 1.5px) 0 0 / calc(var(--s) * 0.8) calc(var(--s) * 0.8); opacity: 0.18;
+    -webkit-mask: radial-gradient(closest-side, transparent 45%, #000 110%); mask: radial-gradient(closest-side, transparent 45%, #000 110%);
+  }
+  /* Role face: one pattern per role, strongest in the top-right corner and gone by the role name. */
+  .f-back::before {
+    opacity: 0.16;
+    -webkit-mask: radial-gradient(circle at 100% 0, #000 15%, transparent 95%); mask: radial-gradient(circle at 100% 0, #000 15%, transparent 95%);
+  }
+  .p-task::before { background: repeating-linear-gradient(currentColor 0 1px, transparent 1px var(--s)); } /* ruled paper */
+  .p-planner::before { background: linear-gradient(currentColor 1px, transparent 1px) 0 0 / var(--s) var(--s), linear-gradient(90deg, currentColor 1px, transparent 1px) 0 0 / var(--s) var(--s); } /* graph paper */
+  .p-coder::before { background: repeating-linear-gradient(-45deg, currentColor 0 1.5px, transparent 1.5px calc(var(--s) * 0.6)); } /* hatching */
+  .p-reviewer::before { background: repeating-radial-gradient(circle at 100% 0, currentColor 0 1.2px, transparent 1.7px calc(var(--s) * 0.8)); } /* lens rings */
+  .p-tester::before { background: conic-gradient(currentColor 25%, transparent 0 50%, currentColor 0 75%, transparent 0) 0 0 / var(--s) var(--s); opacity: 0.1; } /* checks */
+  .p-ship::before { /* zigzag */
+    --z: calc(var(--s) * 1.4); opacity: 0.12;
+    background:
+      linear-gradient(135deg, currentColor 25%, transparent 25%) calc(var(--z) / -2) 0 / var(--z) var(--z),
+      linear-gradient(225deg, currentColor 25%, transparent 25%) calc(var(--z) / -2) 0 / var(--z) var(--z),
+      linear-gradient(315deg, currentColor 25%, transparent 25%) 0 0 / var(--z) var(--z),
+      linear-gradient(45deg, currentColor 25%, transparent 25%) 0 0 / var(--z) var(--z);
+  }
+
+  .f-n { position: absolute; left: calc(var(--bw) * 0.075); top: calc(var(--bw) * 0.065); font-size: calc(var(--bw) * 0.054); color: var(--fg-48); }
+  .f-glyph {
+    position: absolute; left: 50%; top: 47%; width: calc(var(--bw) * 0.3); height: calc(var(--bw) * 0.3); transform: translate(-50%, -50%);
+    fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; overflow: visible;
+  }
+  .f-glyph .g-l { stroke: var(--lime); }
+  .f-glyph .g-f { fill: var(--lime); stroke: none; }
+  .f-dots { position: absolute; left: calc(var(--bw) * 0.075); bottom: calc(var(--bw) * 0.07); display: flex; gap: calc(var(--bw) * 0.018); }
+  .f-dots i { width: calc(var(--bw) * 0.024); height: calc(var(--bw) * 0.024); border-radius: 50%; background: var(--fg-14); }
+  .f-dots i.on { background: var(--lime); }
+
+  .f-row { display: flex; justify-content: space-between; font-size: calc(var(--bw) * 0.054); opacity: 0.62; }
+  .f-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+  .f-name {
+    display: flex; overflow: hidden; padding: 0.06em 0.02em 0.02em; margin: -0.06em -0.02em -0.02em;
+    font-size: calc(var(--bw) * 0.165); font-weight: 700; font-stretch: 78%; line-height: 0.9; letter-spacing: -0.005em;
+  }
+  .f-name i { display: block; font-style: normal; }
+  html.motion .jr-stage:not(.is-revealed) .f-name i { transform: translateY(110%); }
+  .f-plus { position: relative; flex: none; width: calc(var(--bw) * 0.12); height: calc(var(--bw) * 0.12); border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.7; transition: transform 0.35s var(--ease); }
+  .f-plus::before, .f-plus::after { content: ''; position: absolute; left: 50%; top: 50%; width: 42%; height: 1.5px; margin: -0.75px 0 0 -21%; background: currentColor; }
+  .f-plus::after { transform: rotate(90deg); }
+  .jr-stage.is-open .f-plus { transform: rotate(45deg); }
+  .glint { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: linear-gradient(105deg, rgb(255 255 255 / 0) 38%, rgb(255 255 255 / 0.32) 50%, rgb(255 255 255 / 0) 62%); }
+  /* Glow strip: a light in the face's contrast colour (--glow) orbits the open block's edge. Only transform animates. */
+  .f-glow { position: absolute; inset: 0; pointer-events: none; filter: drop-shadow(0 0 4px var(--glow)); opacity: 0; transition: opacity 0.25s var(--ease); }
+  .f-ring {
+    position: absolute; inset: 0; display: block; overflow: hidden; padding: 3px;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude;
+  }
+  .f-ring::before {
+    content: ''; position: absolute; left: 50%; top: 50%; width: 160%; aspect-ratio: 1; margin: -80% 0 0 -80%;
+    background: conic-gradient(transparent 0 0.62turn, var(--glow) 0.97turn, transparent 1turn);
+  }
+  .jr-stage.is-open .f-glow { opacity: 1; }
+  .jr-stage.is-open .f-ring::before { animation: jr-orbit 2.6s linear infinite; }
+  @keyframes jr-orbit { to { transform: rotate(1turn); } }
+  .f-spine { position: absolute; left: 50%; bottom: calc(var(--bw) * 0.08); font-size: calc(var(--bw) * 0.05); color: rgb(0 0 0 / 0.42); transform: translateX(-50%); }
+
+  /* ---------- Journey: the caterpillar (body segments as HTML so the idle wave runs on the compositor) ---------- */
+  .jr-perch { position: absolute; left: 50%; top: calc(var(--bh) * 0.015); width: 0; height: 0; }
+  .cat { position: absolute; left: 0; top: 0; z-index: 3; width: 0; height: 0; font-size: calc(var(--bw) * 0.088); pointer-events: none; }
+  .cat-arc { position: absolute; left: -2em; bottom: 0; display: block; width: 4em; height: 1.5em; }
+  .cat-dir, .cat-body { position: absolute; inset: 0; display: block; transform-origin: 50% 100%; }
+  .cs {
+    --hole: radial-gradient(circle at 1.11em 0.45em, #0000 0.55em, #000 calc(0.55em + 0.6px));
+    position: absolute; left: calc(var(--k) * 0.66em); bottom: 0; width: 0.9em; height: 0.9em; border-radius: 50%; background: var(--lime);
+    -webkit-mask: var(--hole); mask: var(--hole);
+  }
+  .cs:nth-child(4) { --hole: radial-gradient(circle at 1.27em 0.15em, #0000 0.85em, #000 calc(0.85em + 0.6px)); }
+  .cat-head { --k: 4; position: absolute; left: 2.5em; bottom: 0; width: 1.5em; height: 1.5em; }
+  .cat-head .ch {
+    --eye: radial-gradient(circle at 1.1em 0.7em, #0000 0.13em, #000 calc(0.13em + 0.6px));
+    position: absolute; inset: 0; border-radius: 50%; background: var(--lime); -webkit-mask: var(--eye); mask: var(--eye);
+  }
+  .ca { position: absolute; left: 0.777em; top: -0.871em; width: 1.012em; height: 1.214em; overflow: visible; transform-origin: 20% 90%; }
+  .ca path { fill: none; stroke: var(--lime); stroke-width: 69; stroke-linecap: round; }
+  .ca-dot { fill: var(--dot); }
+  .ca-ping { fill: none; stroke: var(--dot); stroke-width: 12; opacity: 0; transform-box: fill-box; transform-origin: center; }
+  .jr.is-live .cs, .jr.is-live .cat-head { animation: cat-bob 1.5s ease-in-out infinite; animation-delay: calc((4 - var(--k)) * -0.16s); }
+  .jr.is-live .ca { animation: cat-sway 2.6s ease-in-out infinite alternate; }
+  .cat.is-calling .ca-ping { animation: cat-ping 1.8s var(--ease) 3 0.4s; }
+  @keyframes cat-bob { 50% { transform: translateY(-0.09em); } }
+  @keyframes cat-sway { from { transform: rotate(-5deg); } to { transform: rotate(7deg); } }
+  @keyframes cat-ping { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.6); opacity: 0; } }
+
+  /* Dotted hop trail: lime where the caterpillar has been, faint for the next hop. */
+  .jr-trail { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+  .jr-trail path { fill: none; stroke: var(--fg-48); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 0 11; opacity: 0; transition: opacity 0.6s var(--ease), stroke 0.6s var(--ease); }
+  .jr-trail path.is-next { opacity: 0.45; }
+  .jr-trail path.is-done { opacity: 0.5; stroke: var(--lime); }
+
+  /* ---------- Journey: the sheet that slides out of an open block ---------- */
+  .jr-panel {
+    --out: calc((100vw - 100%) / 2 - 24px); /* room between the journey's edge and the window's edge */
+    --w: clamp(320px, calc(var(--out) - var(--gap)), 400px);
+    position: absolute; top: var(--room); width: var(--w);
+    left: max(calc(-1 * (var(--w) + var(--gap))), calc(-1 * var(--out))); /* beside the block if it fits, else slide in to stay on screen */
+    container-type: inline-size; pointer-events: auto;
+    visibility: hidden; opacity: 0; transform: translateX(var(--gap)) scale(0.97); transform-origin: 100% 20%;
+    transition: opacity 0.2s var(--ease), transform 0.35s var(--ease), visibility 0s 0.35s;
+  }
+  .jr-stage[data-side='r'] .jr-panel { left: min(calc(100% + var(--gap)), calc(100% + var(--out) - var(--w))); transform: translateX(calc(var(--gap) * -1)) scale(0.97); transform-origin: 0 20%; }
+  /* The last two sheets grow upward so they stay inside the section. */
+  .jr-stage:nth-last-child(-n + 2) .jr-panel { top: auto; bottom: calc(var(--bw) * 0.22); transform-origin: 100% 80%; }
+  .jr-stage[data-side='r']:nth-last-child(-n + 2) .jr-panel { transform-origin: 0 80%; }
+  .jr-stage.is-open .jr-panel { visibility: visible; opacity: 1; transform: none; transition: opacity 0.3s var(--ease), transform 0.45s var(--ease), visibility 0s; }
+  .jr-panel-in { min-height: 0; }
+  .jr-sheet { position: relative; padding: 22px 24px 20px; border: 1px solid var(--fg-08); border-radius: 6px; background: #181818; }
+  .jr-sheet::before { content: ''; position: absolute; top: 20px; bottom: 20px; right: -1px; width: 3px; border-radius: 2px; background: var(--spine); }
+  .jr-stage[data-side='r'] .jr-sheet::before { right: auto; left: -1px; }
+  .jr-sheet > * { opacity: 0; transform: translateY(6px); transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); }
+  .jr-stage.is-open .jr-sheet > * { opacity: 1; transform: none; transition-duration: 0.4s; }
+  .jr-stage.is-open .jr-sheet > :nth-child(2) { transition-delay: 0.05s; }
+  .jr-stage.is-open .jr-sheet > :nth-child(3) { transition-delay: 0.1s; }
+  .jr-stage.is-open .jr-sheet > :nth-child(4) { transition-delay: 0.15s; }
+  .jr-stage.is-open .jr-sheet > :nth-child(5) { transition-delay: 0.2s; }
+
+  .jr-kick { margin: 0; font-size: 12.5px; color: var(--fg-48); }
+  .jr-kick b { margin-right: 6px; font-weight: 500; color: var(--lime); }
+  .jr-does { margin: 10px 0 0; font-size: 17px; line-height: 1.45; }
+  .jr-lab { display: block; margin-bottom: 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-48); }
+  .jr-io { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 14px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--fg-08); }
+  .jr-io p { margin: 0; font-size: 14.5px; line-height: 1.4; color: var(--fg-80); }
+  .jr-arrow { padding-top: 19px; color: var(--lime); }
+  .jr-model { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--fg-08); }
+  .jr-tiers { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; padding: 0; list-style: none; }
+  .jr-tiers li { padding: 4px 10px; border: 1px solid var(--fg-14); border-radius: 99px; font: 12px/1.3 var(--mono); color: var(--fg-48); }
+  .jr-tiers li.on { border-color: var(--lime); background: var(--lime); color: var(--black); font-weight: 500; }
+  .jr-model p { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--fg-64); }
+  .jr-chain { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--fg-08); font-size: 12px; color: var(--fg-48); }
+  .jr-dots { display: flex; align-items: center; gap: 5px; }
+  .jr-dots i { width: 8px; height: 8px; border: 1.5px solid var(--fg-24); border-radius: 50%; }
+  .jr-dots i.done { border-color: var(--lime); background: var(--lime); }
+  .jr-dots i.here { width: 12px; height: 12px; border-color: var(--lime); background: var(--lime); }
+
+  @container (max-width: 380px) {
+    .jr-io { grid-template-columns: 1fr; gap: 10px; }
+    .jr-arrow { display: none; }
+  }
+
+  /* ---------- Journey: one column below 900px; the sheet opens under its block and pushes the rest down ---------- */
+  @media (max-width: 899px) {
+    .jr { --bw: min(50vw, 230px); --tilt: -14deg; --yaw: -18deg; --room: calc(var(--bw) * 0.38); padding-bottom: 24px; }
+    .jr-stage { flex-direction: column; align-items: flex-start; }
+    .jr-stage[data-side='r'] { align-items: flex-end; --yaw: 18deg; }
+    .jr-stage + .jr-stage { margin-top: 0; }
+    .jr-block { margin-inline: calc(var(--bw) * 0.1); } /* the projected cube is wider than its box; keep it off the screen edge */
+    .jr-panel, .jr-stage[data-side='r'] .jr-panel {
+      position: static; width: 100%; display: grid; grid-template-rows: 0fr; transform: translateY(-10px);
+      transition: grid-template-rows 0.35s var(--ease), opacity 0.2s var(--ease), transform 0.35s var(--ease), visibility 0s 0.35s;
+    }
+    .jr-stage.is-open .jr-panel { grid-template-rows: 1fr; transform: none; transition: grid-template-rows 0.4s var(--ease), opacity 0.3s var(--ease), transform 0.4s var(--ease), visibility 0s; }
+    .jr-panel-in { overflow: hidden; }
+    .jr-sheet { margin: 4px 0 28px; }
+    .jr-sheet::before, .jr-stage[data-side='r'] .jr-sheet::before { left: -1px; right: auto; }
+  }
+  @media (max-width: 420px) {
+    .jr-sheet { padding: 18px 18px 16px; }
+    .jr-does { font-size: 16px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .jr-lift, .jr-tilt, .jr-pool, .f-plus, .jr-trail path { transition: none; }
+    .jr .jr-panel, .jr .jr-stage[data-side='r'] .jr-panel { transform: none; transition: opacity 0.2s, visibility 0s 0.2s; }
+    .jr .jr-stage.is-open .jr-panel { transition: opacity 0.2s, visibility 0s; }
+    .jr-sheet > *, .jr-stage.is-open .jr-sheet > * { transform: none; transition: none; }
+    .jr.is-live .cs, .jr.is-live .cat-head, .jr.is-live .ca, .cat.is-calling .ca-ping { animation: none; }
+    .jr-stage.is-open .f-ring::before { animation: none; background: var(--glow); }
+  }
+</style>

@@ -1,0 +1,179 @@
+---
+import Page from '../layouts/Page.astro';
+---
+<Page
+  title="How Maurf works: from install to your first accepted change"
+  description="A step-by-step walkthrough of Maurf, the AI coding agent IDE: install, add an API key, open a folder, ask the agent, review the diffs and accept. About ten minutes."
+  ogTitle="How Maurf works, step by step"
+  crumbs={[{ name: 'How it works', href: '/how-it-works/' }]}
+  eyebrow="How it works"
+  h1="From install to your first accepted change."
+  lede="Six steps, about ten minutes. You keep control at every one of them: the agent proposes, you decide."
+  cta={{ title: 'Try the loop before you install.', text: 'The live demo runs these steps in your browser with scripted data. No key needed.', primary: { href: '/demo/', label: 'Open the live demo' }, secondary: { href: '/download/', label: 'Download Maurf' } }}
+>
+  <section class="wrap" aria-labelledby="loop-title">
+    <h2 id="loop-title" class="sr-only">The loop at a glance</h2>
+    <figure class="loop">
+      <svg viewBox="0 0 960 200" role="img" aria-labelledby="loop-desc">
+        <title id="loop-desc">The Maurf loop: you ask, the agent reads and runs tools, it proposes a diff, you approve or deny, and you accept or reject the result.</title>
+        <g class="loop-line"><path d="M90 100 H870" /></g>
+        {[
+          ['You ask', 'in plain words', 90],
+          ['Agent works', 'reads, searches, runs', 285],
+          ['It proposes', 'a diff, not a write', 480],
+          ['You approve', 'or deny each step', 675],
+          ['You accept', 'or reject the result', 870],
+        ].map(([t, s, x], i) => (
+          <g transform={`translate(${x} 100)`}>
+            <circle r={i === 3 ? 20 : 14} class:list={['loop-dot', { ask: i === 3, done: i === 4 }]} />
+            <text y="-36" text-anchor="middle" class="loop-t">{t}</text>
+            <text y="48" text-anchor="middle" class="loop-s">{s}</text>
+          </g>
+        ))}
+      </svg>
+      <figcaption class="caption">Coral marks the moment the agent needs you. Nothing reaches your files without passing it.</figcaption>
+    </figure>
+  </section>
+
+  <ol class="steps wrap">
+    <li class="step" id="install">
+      <div class="step-text">
+        <p class="eyebrow">Step 1</p>
+        <h2>Install Maurf</h2>
+        <p>Download the installer for macOS, Windows or Linux and open it. On first launch you pick a theme; everything else has a sensible default. The current builds are not code-signed yet, so your system may ask you to confirm once.</p>
+        <p><a href="/download/">Download and install steps</a></p>
+      </div>
+      <div class="step-vis" aria-hidden="true">
+        <div class="mock">
+          <div class="mock-row"><span class="pill">macOS · Apple Silicon</span><span class="pill">.dmg</span></div>
+          <div class="mock-row"><span class="pill">Windows · x64</span><span class="pill">.exe</span></div>
+          <div class="mock-row"><span class="pill">Linux · x64</span><span class="pill">AppImage · .deb · .rpm</span></div>
+        </div>
+      </div>
+    </li>
+
+    <li class="step" id="api-key">
+      <div class="step-text">
+        <p class="eyebrow">Step 2</p>
+        <h2>Add an API key, or a local model</h2>
+        <p>Open the AI panel (<kbd>⌘ I</kbd> on macOS, <kbd>Ctrl Shift I</kbd> on Windows and Linux), choose <strong>Add API Key</strong>, paste a key and press <strong>Test connection</strong>. The key goes straight into your operating system's keychain.</p>
+        <p>No key? Run a model locally with Ollama, LM Studio or MLX, or use the free models on OpenRouter and NVIDIA NIM.</p>
+        <p><a href="/docs/models-and-api-keys/">Where to get a key for each provider</a></p>
+      </div>
+      <div class="step-vis" aria-hidden="true">
+        <div class="mock">
+          <div class="mock-label mono">Anthropic API key</div>
+          <div class="mock-field mono">sk-ant-••••••••••••••••</div>
+          <div class="mock-row"><span class="pill ok">Connected</span><span class="mock-dim mono">stored in OS keychain</span></div>
+        </div>
+      </div>
+    </li>
+
+    <li class="step" id="open">
+      <div class="step-text">
+        <p class="eyebrow">Step 3</p>
+        <h2>Open a folder or clone a repo</h2>
+        <p>The welcome screen has three buttons: <strong>Open Folder</strong>, <strong>Open File</strong> and <strong>Clone</strong>. Paste a Git URL to clone. Maurf indexes the code locally so the agent can find definitions and references fast.</p>
+      </div>
+      <div class="step-vis" aria-hidden="true">
+        <div class="mock">
+          <div class="mock-row"><span class="pill solid">Open Folder</span><span class="pill">Open File</span><span class="pill">Clone</span></div>
+          <div class="mock-field mono">https://github.com/you/your-app.git</div>
+          <div class="mock-dim mono">Indexing 1,284 symbols… done</div>
+        </div>
+      </div>
+    </li>
+
+    <li class="step" id="ask">
+      <div class="step-text">
+        <p class="eyebrow">Step 4</p>
+        <h2>Ask the agent</h2>
+        <p>Pick a mode. <strong>Ask</strong> answers questions and never edits. <strong>Plan</strong> writes a plan for you to approve. <strong>Agent</strong> edits files and runs commands. Type <kbd>@</kbd> to attach files, choose a model next to Send, and describe the task in plain words.</p>
+        <p>For bigger jobs, open <strong>Mission Control</strong> and let a team of agents split the work. <a href="/multi-agent/">How that works</a>.</p>
+      </div>
+      <div class="step-vis" aria-hidden="true">
+        <div class="mock">
+          <div class="mock-field">Add pagination to the invoices API and update the list view. @invoices.ts</div>
+          <div class="mock-row"><span class="seg3"><span>Ask</span><span>Plan</span><span class="on">Agent</span></span><span class="mock-dim mono">claude-sonnet-4-6</span></div>
+        </div>
+      </div>
+    </li>
+
+    <li class="step" id="review">
+      <div class="step-text">
+        <p class="eyebrow">Step 5</p>
+        <h2>Review what it proposes</h2>
+        <p>The agent shows its work as it goes: every file read, search and command appears in a timeline. When it reaches an action your approval setting covers, it stops and shows you the diff or the command. By default that means risky actions like deleting files, installing packages or writing outside the project; you can make it ask for every edit. Approve, deny, or approve the rest of the task in one go.</p>
+      </div>
+      <div class="step-vis" aria-hidden="true">
+        <div class="mock mock-ask">
+          <div class="mock-row"><span class="pill coral">Needs approval</span><span class="mono mock-dim">Edit src/api/invoices.ts</span></div>
+          <div class="mono diff-l del">− return rows;</div>
+          <div class="mono diff-l add">+ return paginate(rows, page);</div>
+          <div class="mock-row end"><span class="pill">Deny</span><span class="pill solid">Approve</span></div>
+        </div>
+      </div>
+    </li>
+
+    <li class="step" id="accept">
+      <div class="step-text">
+        <p class="eyebrow">Step 6</p>
+        <h2>Accept, reject or roll back</h2>
+        <p>Each change opens as an AI diff tab. Accept it or reject it in place. Changed your mind later? Every step has a checkpoint you can restore. When you are happy, commit from the source control panel like any other change.</p>
+      </div>
+      <div class="step-vis" aria-hidden="true">
+        <div class="mock">
+          <div class="mock-row"><span class="mono">invoices.ts</span><span class="mock-dim mono">AI diff · +12 −3</span></div>
+          <div class="mock-row"><span class="mono">InvoiceList.tsx</span><span class="mock-dim mono">AI diff · +6 −2</span></div>
+          <div class="mock-row end"><span class="pill">Reject</span><span class="pill solid">Accept</span></div>
+        </div>
+      </div>
+    </li>
+  </ol>
+
+  <section class="sec-tight wrap" aria-labelledby="next-title">
+    <div class="sec-head">
+      <h2 id="next-title">Where to go next</h2>
+    </div>
+    <div class="grid">
+      <a class="tile tile-link" href="/docs/get-started/"><h3>Get started guide</h3><p>Install, first launch and your first task, with troubleshooting.</p><span class="more">Read the guide</span></a>
+      <a class="tile tile-link" href="/docs/agent-modes-and-approvals/"><h3>Modes and approvals</h3><p>Choose how often the agent asks, and what counts as risky.</p><span class="more">Learn the modes</span></a>
+      <a class="tile tile-link" href="/use-cases/"><h3>Use cases</h3><p>How students, solo developers and small teams use Maurf day to day.</p><span class="more">See use cases</span></a>
+    </div>
+  </section>
+</Page>
+
+<style>
+  .loop { margin: 0 0 24px; padding: 24px; border-radius: var(--r-lg); border: 1px solid var(--fg-08); background: var(--fg-03); }
+  .loop svg { width: 100%; height: auto; overflow: visible; }
+  .loop-line path { stroke: var(--fg-24); stroke-width: 2; stroke-dasharray: 2 8; stroke-linecap: round; fill: none; }
+  .loop-dot { fill: var(--seg); }
+  .loop-dot.ask { fill: var(--attention); }
+  .loop-t { fill: var(--fg); font: 600 18px var(--display); }
+  .loop-s { fill: var(--fg-64); font: 14px var(--mono); }
+  @media (max-width: 640px) { .loop { padding: 12px 4px; } .loop-s { display: none; } .loop-t { font-size: 22px; } }
+  .steps { margin: 0 auto; list-style: none; }
+  .step { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: clamp(24px, 5vw, 72px); align-items: center; padding: clamp(40px, 6vh, 64px) 0; border-top: 1px solid var(--fg-08); }
+  .step h2 { margin: 0 0 14px; font-size: clamp(26px, 3vw, 38px); font-weight: 700; font-stretch: 88%; line-height: 1.08; letter-spacing: -0.02em; }
+  .step p { color: var(--fg-80); }
+  .step a { color: var(--accent); }
+  .step kbd { padding: 1px 6px; border: 1px solid var(--fg-24); border-radius: 5px; font-size: 0.85em; }
+  @media (max-width: 860px) { .step { grid-template-columns: 1fr; } }
+  .mock { display: grid; gap: 10px; padding: 18px; border-radius: var(--r-lg); border: 1px solid var(--fg-14); background: var(--inset); font-size: 14px; }
+  .mock-ask { border-color: var(--attention); }
+  .mock-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .mock-row.end { justify-content: flex-end; }
+  .mock-label { font-size: 12px; color: var(--fg-64); }
+  .mock-field { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--fg-14); background: var(--bg); font-size: 13.5px; }
+  .mock-dim { color: var(--fg-64); font-size: 12px; }
+  .pill { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--fg-14); font-size: 13px; }
+  .pill.solid { background: var(--lime); border-color: var(--lime); color: var(--black); font-weight: 600; }
+  .pill.ok { color: var(--accent); border-color: var(--l-24); }
+  .pill.coral { color: var(--attention); border-color: var(--attention); font-weight: 600; }
+  .seg3 { display: inline-flex; padding: 3px; border-radius: 8px; background: var(--fg-08); }
+  .seg3 span { padding: 3px 10px; border-radius: 6px; font-size: 13px; color: var(--fg-64); }
+  .seg3 .on { background: var(--bg); color: var(--fg); }
+  .diff-l { padding: 6px 10px; border-radius: 6px; font-size: 13px; }
+  .diff-l.del { background: var(--fg-04); color: var(--fg-64); }
+  .diff-l.add { background: var(--l-12); color: var(--fg); }
+</style>

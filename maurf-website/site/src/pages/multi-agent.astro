@@ -1,0 +1,145 @@
+---
+import Page from '../layouts/Page.astro';
+import { faqPage } from '../lib/schema.mjs';
+
+const STAGES = [
+  ['You set the goal', 'Open Mission Control, describe the goal, pick the agents you want, one model (or leave it per agent) and a budget in dollars.'],
+  ['The orchestrator drafts a plan', 'It reads the code and splits the goal into subtasks, each assigned to an agent, with dependencies: "Backend waits for Architect". The plan is a draft until you approve it. You can edit it first.'],
+  ['Specialists work in parallel', 'Every subtask whose dependencies are done starts at once. Each agent has its own instructions, its own tools and its own model, so the Architect can reason on a strong model while the Tester runs on a fast one.'],
+  ['Each agent gets an isolated copy', 'Agents never write into your project or into each other\'s work. Each one gets a git worktree on its own branch (once you allow it) or a plain copy of the project. Commands an agent runs are kept inside its copy.'],
+  ['Agents talk to each other', 'They ask questions, share decisions and agree on contracts, like the shape of an API response. A question that nobody answers goes to the orchestrator, and then to you.'],
+  ['Work is merged and checked', 'When the agents finish, their changes are merged line by line into one copy. Your project\'s own build and test commands run there. Overlapping edits are flagged, and a model can propose a resolution for you to review.'],
+  ['You review and apply', 'You see the combined result with a decision per file, and each agent\'s own work. Nothing reaches your project until you apply it. Then the checks run once more, in your project.'],
+];
+
+const FAQ = [
+  { q: 'Is multi-agent always better than one agent?', a: 'No. For a small fix, one agent is faster and cheaper. Multi-agent pays off when a goal has parts that can run in parallel or need different strengths: a backend change, a frontend change and tests, or a refactor that touches several modules.' },
+  { q: 'Does running several agents cost more?', a: 'It can cost less. Each agent runs on the model you choose, so only the hard parts use an expensive model, and each agent is given only the shared context its subtask needs. You set a dollar budget for the run, and Maurf enforces it, along with limits on agents, steps and tokens.' },
+  { q: 'Can an agent change files I am working on?', a: 'Not while it works. Every agent writes into its own isolated copy. Your files change only when you apply the reviewed result, and a file you changed in the meantime is shown as a conflict instead of being overwritten.' },
+  { q: 'Can I use my own agents?', a: 'Yes. Start from one of the ten built-in templates or write your own: instructions, which tools it may use, which files it may edit, which commands it may run, and its preferred model.' },
+];
+---
+<Page
+  title="Multi-agent coding: a team of AI agents on your codebase | Maurf"
+  description="Multi-agent coding in Maurf: an orchestrator plans, specialist AI agents work in parallel in isolated copies, and you review the merged, tested result."
+  ogTitle="Multi-agent coding in Maurf"
+  crumbs={[{ name: 'Multi-agent', href: '/multi-agent/' }]}
+  eyebrow="Multi-agent coding"
+  h1="A team of AI agents, with you as the lead."
+  lede="Multi-agent coding splits one big goal across specialist AI agents that plan, build, test and review in parallel. In Maurf, every agent works in its own copy of your project, and nothing lands until you approve it."
+  schema={[faqPage(FAQ)]}
+  cta={{ title: 'Watch four agents finish one refactor.', text: 'The live demo runs a scripted Mission Control session: plan, parallel work, a question between agents, merge and review.', primary: { href: '/demo/', label: 'Run the multi-agent demo' }, secondary: { href: '/download/', label: 'Download Maurf' } }}
+>
+  <section class="wrap" aria-labelledby="diagram-title">
+    <h2 id="diagram-title" class="sr-only">How a plan runs</h2>
+    <figure class="dag">
+      <svg viewBox="0 0 980 360" role="img" aria-labelledby="dag-desc">
+        <title id="dag-desc">A plan in Mission Control. The Architect defines the contract first. Then the Backend and Frontend agents work in parallel, each in an isolated copy. The Tester starts after the Backend. Their work is merged, the project's checks run, and you review the result.</title>
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" class="dag-arrow" /></marker>
+        </defs>
+        <g class="dag-edges" marker-end="url(#arr)">
+          <path d="M210 180 C 250 180, 250 90, 300 90" />
+          <path d="M210 180 C 250 180, 250 270, 300 270" />
+          <path d="M500 90 H 560" />
+          <path d="M760 90 C 790 90, 790 180, 812 180" />
+          <path d="M500 270 C 650 270, 760 270, 790 200" />
+        </g>
+        {[
+          { x: 20, y: 140, t: 'Architect', m: 'reasoning model', s: 'Defines the contract' },
+          { x: 300, y: 50, t: 'Backend', m: 'coding model', s: 'Own copy · branch' },
+          { x: 300, y: 230, t: 'Frontend', m: 'fast model', s: 'Own copy · branch' },
+          { x: 560, y: 50, t: 'Tester', m: 'local model', s: 'Waits for Backend' },
+        ].map((n) => (
+          <g transform={`translate(${n.x} ${n.y})`} class="dag-node">
+            <rect width="200" height="80" rx="14" />
+            <text x="18" y="32" class="dag-t">{n.t}</text>
+            <text x="18" y="54" class="dag-m">{n.m}</text>
+            <text x="18" y="70" class="dag-s">{n.s}</text>
+          </g>
+        ))}
+        <g transform="translate(812 130)" class="dag-node dag-you">
+          <rect width="150" height="100" rx="14" />
+          <text x="18" y="34" class="dag-t">Merge,</text>
+          <text x="18" y="56" class="dag-t">check, review</text>
+          <circle cx="126" cy="80" r="8" class="dag-coral" />
+        </g>
+        <text x="300" y="350" class="dag-m">Backend and Frontend run at the same time</text>
+      </svg>
+    </figure>
+  </section>
+
+  <section class="sec-tight wrap" aria-labelledby="how-title">
+    <div class="sec-head">
+      <h2 id="how-title">How it works, start to finish</h2>
+      <p>Mission Control is the tab where you start a run, watch every agent and step in when one needs you.</p>
+    </div>
+    <ol class="grid stages" style="--cols: 3">
+      {STAGES.map(([t, d], i) => (
+        <li class="tile"><span class="num">{i + 1}</span><h3>{t}</h3><p>{d}</p></li>
+      ))}
+    </ol>
+  </section>
+
+  <section class="sec-tight wrap" aria-labelledby="example-title">
+    <div class="split">
+      <div>
+        <p class="eyebrow">A concrete example</p>
+        <h2 id="example-title">"Move invoice totals from the UI into the API, with tests."</h2>
+        <p>Here is how a run like that goes in Maurf, step by step. The models are examples; you choose your own.</p>
+      </div>
+      <ol class="timeline">
+        <li><b>Architect</b> on a reasoning model reads <code>src/api</code> and <code>src/components</code> and writes the contract: <code>listInvoices</code> returns <code>totalCents</code> and <code>openCents</code>.</li>
+        <li><b>Backend</b> on a strong coding model adds the totals to the API in its own branch. At the same time, <b>Frontend</b> on a fast model removes the client-side sums and reads the new fields.</li>
+        <li><b>Frontend</b> asks <b>Backend</b>: "Is <code>openCents</code> there when every invoice is paid?" Backend answers: "Yes, it is 0." No human needed.</li>
+        <li><b>Tester</b>, on a local model that costs nothing, waits for Backend and writes four tests. Approvals are set to "Ask every time" here, so it asks before running <code>pnpm test</code>. The head of its Crawl turns coral: it needs you.</li>
+        <li>Maurf merges the three copies, runs the type check and the test suite on the merged copy, and shows you three changed files. You read them and apply. The checks run again in your project.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="sec-tight wrap" aria-labelledby="control-title">
+    <div class="sec-head">
+      <h2 id="control-title">Limits are enforced in code, not in a prompt</h2>
+      <p>A team of agents needs guard rails. Maurf's Rust core decides what may run, so a model cannot talk its way past them.</p>
+    </div>
+    <ul class="grid" style="--cols: 3; list-style: none; padding: 0; margin: 0">
+      <li class="tile"><h3>Budgets and limits</h3><p>A dollar budget per run, plus limits on plan size, agents at once, steps per agent, tokens, retries and re-plans. Every model request is checked before it is sent.</p></li>
+      <li class="tile"><h3>One level of delegation</h3><p>Agents in a plan cannot start plans of their own. Runaway chains of agents spawning agents are ruled out by design.</p></li>
+      <li class="tile"><h3>Approvals still apply</h3><p>Writing files and running commands follows your approval setting, and an agent can never approve its own action. Messages between agents carry no permissions.</p></li>
+      <li class="tile"><h3>Tools per agent</h3><p>The Architect reads but cannot write. The Tester may run tests. Each agent gets only the tools and commands its job needs.</p></li>
+      <li class="tile"><h3>Crash safe</h3><p>Isolated copies are recorded before they exist, so anything a crash leaves behind is found and cleaned up later.</p></li>
+      <li class="tile"><h3>See everything</h3><p>Mission Control shows each agent's progress as a Crawl, its messages, what it spent and the board. A coral head means an agent is waiting for you.</p></li>
+    </ul>
+  </section>
+
+  <section class="sec-tight wrap" aria-labelledby="mfaq-title">
+    <div class="sec-head"><h2 id="mfaq-title">Questions about multi-agent coding</h2></div>
+    <div class="faq">
+      {FAQ.map((f) => (
+        <details><summary>{f.q}</summary><div class="answer"><p>{f.a}</p></div></details>
+      ))}
+    </div>
+    <p style="margin-top: 28px"><a class="inline" href="/blog/multi-agent-coding-explained/">Read: multi-agent coding explained</a> · <a class="inline" href="/docs/mission-control/">Mission Control docs</a></p>
+  </section>
+</Page>
+
+<style>
+  .dag { margin: 0; padding: clamp(12px, 3vw, 32px); border-radius: var(--r-lg); border: 1px solid var(--fg-08); background: var(--fg-03); }
+  .dag svg { width: 100%; height: auto; }
+  .dag-edges path { fill: none; stroke: var(--fg-24); stroke-width: 2; }
+  .dag-arrow { fill: var(--fg-48); }
+  .dag-node rect { fill: var(--bg); stroke: var(--fg-14); stroke-width: 1.5; }
+  .dag-you rect { stroke: var(--seg); }
+  .dag-t { fill: var(--fg); font: 600 18px var(--display); }
+  .dag-m { fill: var(--accent); font: 13px var(--mono); }
+  .dag-s { fill: var(--fg-64); font: 12px var(--mono); }
+  .dag-coral { fill: var(--attention); }
+  .stages { margin: 0; padding: 0; list-style: none; }
+  .timeline { margin: 0; padding: 0 0 0 28px; list-style: none; border-left: 2px solid var(--fg-14); }
+  .timeline li { position: relative; padding: 0 0 22px 8px; color: var(--fg-80); }
+  .timeline li::before { content: ''; position: absolute; left: -36px; top: 6px; width: 14px; height: 14px; border-radius: 50%; background: var(--seg); }
+  .timeline li:nth-child(4)::before { background: var(--attention); }
+  .timeline code { font-size: 0.88em; padding: 1px 5px; border-radius: 5px; background: var(--fg-08); }
+  a.inline { color: var(--accent); }
+</style>

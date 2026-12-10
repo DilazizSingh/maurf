@@ -1,0 +1,94 @@
+---
+import Page from '../layouts/Page.astro';
+
+const CASES = [
+  {
+    id: 'students',
+    who: 'Students',
+    title: 'Learn by watching an agent reason, not by copying its answer.',
+    before: 'Priya is in her second year and stuck on a data structures assignment. A chatbot in a browser tab gives her a full solution she does not understand, and her free credits run out by Wednesday.',
+    after: 'She opens the assignment folder in Maurf and uses Ask mode, which reads her code but never edits it. She asks why her linked list loses its tail, and the agent points to the exact line and explains the pointer update. When she does want help writing code, Plan mode gives her steps to try herself. She runs a free local model through Ollama for everyday questions and keeps a paid model for the hard ones.',
+    uses: ['Ask mode (read-only)', 'Plan mode', 'Local models with Ollama', 'Free models on OpenRouter'],
+  },
+  {
+    id: 'solo',
+    who: 'Solo developers',
+    title: 'Ship the boring parts with agents, and keep your evenings.',
+    before: 'Marco runs a small SaaS on his own. He has three CLI agents open in three terminals, loses track of which one is waiting for him, and pays frontier prices for an agent that mostly writes docs and test boilerplate.',
+    after: 'He launches his CLI agents side by side in Maurf and gets one notification when any of them needs him. For a new billing feature he opens Mission Control: a strong model writes the backend, a cheaper one updates the UI, a local model writes the tests, and he reviews one merged diff. A daily budget warns him before a long session gets expensive.',
+    uses: ['CLI agents side by side', 'Mission Control', 'A model per agent', 'Budgets and usage view'],
+  },
+  {
+    id: 'teams',
+    who: 'Small teams',
+    title: 'Agree on how agents work in your repo, without a server.',
+    before: 'A four-person team uses AI agents, but each person set up their own: different instructions, different models, and no shared rules about what an agent may run. Reviews keep catching the same mistakes.',
+    after: 'They commit an AGENTS.md with their conventions and a .maurf/models.toml with the models they recommend. Each teammate trusts the files once in Maurf and keeps their own keys. Project memory gathers what the team learns ("run migrations with make db") in a file they can review in pull requests. Every agent edit still lands as a diff, so code review stays the same.',
+    uses: ['AGENTS.md and team instructions', 'Shared model recommendations', 'Project memory', 'AI diffs and approvals'],
+  },
+  {
+    id: 'onboarding',
+    who: 'Anyone new to a codebase',
+    title: 'Find your way around a big repo on day one.',
+    before: 'Sam joins a team with a 200,000-line codebase. The wiki is out of date, and the first ticket touches a module nobody on the team wrote.',
+    after: 'Sam clones the repo from Maurf\'s welcome screen. The code index finds definitions, references and callers, and the agent starts from a map of the project\'s layers. In Ask mode Sam asks "where is a payment marked as paid?" and gets an answer with real file names to open. Once the ticket is clear, Agent mode drafts the change and Sam reviews every line of it before committing.',
+    uses: ['Clone from the welcome screen', 'Code index and references', 'Project architecture', 'Ask, then Agent mode'],
+  },
+];
+---
+<Page
+  title="Use cases: how students, solo devs and teams use Maurf"
+  description="How Maurf, the AI coding agent IDE, helps students learn, solo developers ship, small teams share agent rules, and newcomers learn a codebase."
+  ogTitle="How Maurf helps"
+  crumbs={[{ name: 'Use cases', href: '/use-cases/' }]}
+  eyebrow="Use cases"
+  h1="How Maurf helps, depending on who you are."
+  lede="Four common situations, each as a before and after. The people are examples; the features they use are real and in the app today."
+>
+  <Fragment slot="hero">
+    <nav class="jump" aria-label="Use cases">
+      {CASES.map((c) => <a href={`#${c.id}`}>{c.who}</a>)}
+    </nav>
+  </Fragment>
+
+  {CASES.map((c) => (
+    <section class="sec-tight wrap case" id={c.id} aria-labelledby={`${c.id}-title`}>
+      <p class="eyebrow">{c.who}</p>
+      <h2 id={`${c.id}-title`}>{c.title}</h2>
+      <div class="ba">
+        <div class="tile"><h3>Before</h3><p>{c.before}</p></div>
+        <div class="tile after"><h3>With Maurf</h3><p>{c.after}</p></div>
+      </div>
+      <p class="uses"><span class="mono">Uses</span> {c.uses.join(' · ')}</p>
+    </section>
+  ))}
+
+  <section class="sec-tight wrap" aria-labelledby="fit-title">
+    <div class="split">
+      <div>
+        <h2 id="fit-title">When Maurf is not the right fit</h2>
+        <p>Honest answers save everyone time.</p>
+      </div>
+      <ul class="checks">
+        <li>You want an AI that writes code with no review step. Maurf is built around reviewing changes before they land.</li>
+        <li>You need a hosted, browser-based IDE. Maurf is a desktop app for macOS, Windows and Linux.</li>
+        <li>You need enterprise features like SSO or central admin. Maurf has no accounts and no server.</li>
+      </ul>
+    </div>
+  </section>
+</Page>
+
+<style>
+  .jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+  .jump a { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--fg-14); font-size: 14px; text-decoration: none; color: var(--fg-80); }
+  .jump a:hover { border-color: var(--accent); color: var(--fg); }
+  .case { border-top: 1px solid var(--fg-08); }
+  .case h2 { max-width: 24ch; margin: 0 0 28px; font-size: clamp(28px, 3.4vw, 44px); font-weight: 700; font-stretch: 88%; line-height: 1.06; letter-spacing: -0.02em; }
+  .ba { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 800px) { .ba { grid-template-columns: 1fr; } }
+  .ba .after { border-color: var(--l-24); background: var(--l-06); }
+  .ba h3 { font: 500 13px/1.3 var(--mono); color: var(--fg-64); text-transform: uppercase; letter-spacing: 0.06em; }
+  .ba p { font-size: 16.5px; color: var(--fg-80); }
+  .uses { margin: 18px 0 0; color: var(--fg-64); font-size: 15px; }
+  .uses .mono { margin-right: 10px; color: var(--accent); font-size: 13px; }
+</style>

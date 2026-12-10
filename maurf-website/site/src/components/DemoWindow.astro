@@ -1,0 +1,97 @@
+---
+// The Maurf window, simulated. Rendered at build time in its first "needs you" state; on the demo page the
+// engine loads when the window scrolls into view (or a task is picked) and plays the scripted tasks.
+import '../styles/demo.css';
+import { PROJECT, SCENARIOS } from '../scripts/demo/scenarios.js';
+import { snapshot } from '../scripts/demo/snapshot.js';
+import { icon, tree } from '../scripts/demo/render.js';
+
+interface Props { preview?: boolean }
+const { preview = false } = Astro.props;
+const first = SCENARIOS[0];
+const snap = snapshot(first);
+---
+<div class:list={['mf-demo', { 'is-preview': preview }]} data-demo={preview ? undefined : ''} data-view="chat">
+  {!preview && (
+    <div class="mf-controls">
+      <div class="mf-picks" role="group" aria-label="Pick a task for the agent">
+        {SCENARIOS.map((s) => (
+          <button type="button" class="mf-pick" data-scenario={s.id} aria-pressed={s.id === first.id ? 'true' : 'false'}>{s.label}</button>
+        ))}
+      </div>
+      <button type="button" class="mf-pick mf-restart" data-restart>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4.5V8h3.5"/></svg>
+        Restart
+      </button>
+    </div>
+  )}
+
+  <div class="mf-app" role={preview ? undefined : 'region'} aria-label={preview ? undefined : 'Interactive demo of the Maurf app. Simulated: no real AI calls.'} aria-hidden={preview ? 'true' : undefined} inert={preview}>
+    <div class="mf-titlebar">
+      <span class="mf-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="mf-proj"><span class="mf-m" aria-hidden="true">m</span><b>{PROJECT.name}</b><small>{PROJECT.branch}</small></span>
+      <span class="mf-search" aria-hidden="true"><Fragment set:html={icon('search')} />Search files, commands and agents</span>
+      <span class="mf-sim">Interactive demo · simulated</span>
+    </div>
+
+    <div class="mf-views" role="group" aria-label="Show panel">
+      <button type="button" data-view-btn="chat" aria-pressed="true">Agent</button>
+      <button type="button" data-view-btn="editor" aria-pressed="false">Editor</button>
+      <button type="button" data-view-btn="term" aria-pressed="false">Terminal</button>
+    </div>
+
+    <div class="mf-body">
+      <div class="mf-activity" aria-hidden="true" set:html={['file', 'search', 'map', 'board'].map((n) => icon(n)).join('')} />
+      <div class="mf-side" aria-label="Project files" role="group">
+        <div class="mf-pane-head"><b>{PROJECT.name}</b><small>{PROJECT.branch}</small></div>
+        <ul class="mf-tree" set:html={tree(PROJECT.tree)} />
+      </div>
+      <div class="mf-main">
+        <div class="mf-tabs" data-tabs set:html={snap.tabs} />
+        <div class="mf-editor" data-editor tabindex="0" aria-label="Editor" set:html={snap.editor} />
+        <div class="mf-term-wrap">
+          <div class="mf-pane-head"><b>Terminal</b><small>zsh</small></div>
+          <div class="mf-term" data-term tabindex="0" aria-label="Terminal output" set:html={snap.term} />
+        </div>
+      </div>
+      <div class="mf-ai">
+        <div class="mf-pane-head"><b>Agents</b><small>1 session</small></div>
+        <div data-sessions set:html={snap.sessions} />
+        <div class="mf-chat" data-chat tabindex="-1" aria-label="Conversation with the agent" set:html={snap.chat} />
+        <div class="mf-composer" aria-hidden="true">
+          <div class="mf-prompt"><span data-prompt></span><span class="mf-ph">Reply to Maurf · @ files · # snippets</span></div>
+          <div class="mf-composer-row">
+            <span class="mf-modes">{['Ask', 'Plan', 'Agent'].map((m) => <span data-mode-pill={m} class:list={{ 'is-on': m === first.mode }}>{m}</span>)}</span>
+            <span class="mf-model" data-model>{first.model}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="mf-status" aria-hidden="true">
+      <span>Local</span><span>main</span><span>0 problems</span><span class="mf-status-right">No real AI calls · no API key needed</span>
+    </div>
+  </div>
+  {!preview && <p class="sr-only" aria-live="polite" data-live></p>}
+  {!preview && <noscript><p class="mf-noscript">The live demo needs JavaScript. Above is a still of the first task.</p></noscript>}
+</div>
+
+<script>
+  // Load the engine only when the demo is about to be seen, or as soon as a task is picked. The preview has no [data-demo].
+  const root = document.querySelector<HTMLElement>('[data-demo]');
+  if (root) {
+    let started = false;
+    const go = (id?: string) => {
+      if (started) return;
+      started = true;
+      import('../scripts/demo/engine.js').then((m) => m.start(root, id));
+    };
+    root.querySelectorAll<HTMLButtonElement>('[data-scenario]').forEach((b) => b.addEventListener('click', () => go(b.dataset.scenario), { once: true }));
+    new IntersectionObserver((entries, io) => {
+      if (entries[0].isIntersecting) {
+        io.disconnect();
+        go();
+      }
+    }, { rootMargin: '100px' }).observe(root);
+  }
+</script>

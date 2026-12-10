@@ -1,0 +1,64 @@
+---
+import Page from '../layouts/Page.astro';
+import DemoWindow from '../components/DemoWindow.astro';
+---
+<Page
+  title="Live demo: try the Maurf AI coding agent IDE in your browser"
+  description="Watch Maurf's AI agent fix a failing test, add a feature, explain a codebase and run a multi-agent refactor. You approve each step. Simulated, no API key needed."
+  ogTitle="Try the Maurf live demo"
+  crumbs={[{ name: 'Live demo', href: '/demo/' }]}
+  eyebrow="Interactive demo · simulated"
+  h1="Watch an agent work. Then make the call."
+  lede="Pick a task and watch Maurf's agent read code, run commands and propose changes. Every edit waits for you: approve it or deny it, then accept or reject the result."
+  cta={{
+    title: 'Ready for your own code?',
+    text: 'The real app works the same way on your projects, with the model you choose. It takes a few minutes to set up.',
+    primary: { href: '/download/', label: 'Download Maurf' },
+    secondary: { href: '/docs/get-started/', label: 'Read the setup guide' },
+  }}
+>
+  <section class="wrap" aria-labelledby="demo-title">
+    <h2 id="demo-title" class="sr-only">Interactive demo</h2>
+    <DemoWindow />
+    <p class="caption">This is a simulation with scripted data. No model is called, no code leaves your browser, and no API key is needed. The demo uses the strictest approval setting, "Ask every time", so you see each approval; by default the app asks only for risky actions. In the real app every answer comes from the model you pick.</p>
+  </section>
+
+  <section class="sec-tight wrap" aria-labelledby="what-title">
+    <div class="sec-head">
+      <h2 id="what-title">What each task shows</h2>
+      <p>Four short scripts, each built around one part of the app you will use every day.</p>
+    </div>
+    <div class="grid" style="--cols: 2">
+      <article class="tile">
+        <h3>Fix a failing test</h3>
+        <p>The agent runs the test, reads the code, explains the bug, and asks before it edits a file. After your approval it runs the tests again and hands you a one-file diff to accept or reject.</p>
+      </article>
+      <article class="tile">
+        <h3>Add a dark mode toggle</h3>
+        <p>A small feature across three files: a todo list, a new hook, a header change and a type check. "Approve for this task" lets the agent finish without asking at every file.</p>
+      </article>
+      <article class="tile">
+        <h3>Explain this codebase</h3>
+        <p>Ask mode is read-only. The agent maps the project, finds references and answers with real file names. Nothing is edited and no command runs.</p>
+      </article>
+      <article class="tile">
+        <h3>Run a multi-agent refactor</h3>
+        <p>Mission Control splits a goal across an Architect, Backend, Frontend and Tester agent, each on its own model and in its own isolated copy. They message each other, the work is merged and checked, and you review the result. <a href="/multi-agent/">How multi-agent works</a>.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="sec-tight wrap" aria-labelledby="keys-title">
+    <div class="split">
+      <div>
+        <h2 id="keys-title">Keyboard friendly</h2>
+        <p>Tab to a task and press Enter to play it. When the agent needs you, the approve button takes focus, and a screen reader hears what is being asked. On a phone, switch between the agent, editor and terminal with the tabs above the window.</p>
+      </div>
+      <ul class="checks">
+        <li>No account, no API key, no network calls</li>
+        <li>Respects your reduced motion setting: text appears at once</li>
+        <li>Loads only when you scroll to it, so this page stays fast</li>
+      </ul>
+    </div>
+  </section>
+</Page>

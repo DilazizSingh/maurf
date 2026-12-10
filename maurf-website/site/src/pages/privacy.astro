@@ -1,0 +1,47 @@
+---
+import Page from '../layouts/Page.astro';
+import { SITE } from '../data/site.mjs';
+const updated = '2026-12-09';
+---
+<Page
+  title="Privacy policy | Maurf"
+  description="How the maurf.com website and the Maurf desktop app handle personal data: no accounts, no cookies, no telemetry. Draft policy pending legal review."
+  crumbs={[{ name: 'Privacy policy', href: '/privacy/' }]}
+  h1="Privacy policy"
+  lede="Short version: the website sets no cookies and the app has no telemetry. Maurf never sees your code, prompts or keys."
+  cta={false}
+>
+  <article class="wrap-narrow prose">
+    <div class="note warn"><p style="margin:0"><strong>Draft.</strong> This policy is a plain-language draft written for the Maurf maintainers to review with a legal professional before relying on it. Last updated <time datetime={updated}>{updated}</time>.</p></div>
+
+    <h2>Who we are</h2>
+    <p>Maurf is an open-source project. This policy covers the website at maurf.com and the Maurf desktop app. Contact: <a href={`mailto:${SITE.email}`}>{SITE.email}</a>.</p>
+
+    <h2>The website</h2>
+    <ul>
+      <li><strong>No cookies and no tracking by default.</strong> The site does not set cookies, does not use advertising or social media trackers, and serves its fonts from its own domain.</li>
+      <li><strong>Hosting logs.</strong> Like any website, our hosting provider may record standard request data such as IP address, browser type and the page requested, to deliver the site and protect it from abuse. These logs are kept by the host under its own policy.</li>
+      <li><strong>GitHub.</strong> The download page asks GitHub's public API for the latest release, directly from your browser. GitHub receives that request, including your IP address, under <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>. Download files are served by GitHub.</li>
+      <li><strong>Analytics, if enabled.</strong> If we turn on analytics, we will use a privacy-friendly service that sets no cookies and does not collect personal data, and we will name it here.</li>
+      <li><strong>Email.</strong> If you email us, we use your message only to reply.</li>
+    </ul>
+
+    <h2>The desktop app</h2>
+    <ul>
+      <li><strong>No account and no Maurf server.</strong> Maurf does not collect, receive or store your code, prompts, replies, files or API keys.</li>
+      <li><strong>No telemetry.</strong> The app contains no analytics or usage reporting. Usage and cost records stay in a local database on your computer.</li>
+      <li><strong>Model providers you choose.</strong> When you use a cloud model, your prompts and the code the agent reads are sent from your computer directly to that provider with your own API key. That provider's terms and privacy policy apply. Local models keep everything on your machine.</li>
+      <li><strong>Update checks.</strong> The app contacts GitHub to check for and download updates. You can turn automatic checks off in Settings.</li>
+      <li><strong>API keys</strong> are stored in your operating system's keychain (or a user-only file on Linux) and never leave your computer except in requests to the provider they belong to.</li>
+    </ul>
+
+    <h2>Your rights</h2>
+    <p>Because we do not hold personal data about website visitors or app users, there is usually nothing for us to access, correct or delete. If you have emailed us and want that correspondence deleted, ask at the address above.</p>
+
+    <h2>Children</h2>
+    <p>Maurf is a developer tool and is not directed at children under 13.</p>
+
+    <h2>Changes</h2>
+    <p>If this policy changes, we will update this page and its date. Material changes will be noted in the <a href="/changelog/">changelog</a> or on the blog.</p>
+  </article>
+</Page>

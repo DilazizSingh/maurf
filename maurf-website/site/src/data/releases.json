@@ -1,0 +1,55 @@
+{
+  "latest": {
+    "version": "0.9.0",
+    "date": "2026-12-09T13:00:03Z",
+    "notesUrl": "https://github.com/DilazizSingh/maurf/releases/tag/v0.9.0",
+    "files": {
+      "macos-arm64": {
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.9.0/Maurf_0.9.0_aarch64.dmg",
+        "name": "Maurf_0.9.0_aarch64.dmg",
+        "size": 18770841,
+        "sha256": "e4c58e3ded10a4fe758f0cf066b83d61599830d59b04e65e1fc697b6d0b2defb"
+      },
+      "macos-x64": {
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.9.0/Maurf_0.9.0_x64.dmg",
+        "name": "Maurf_0.9.0_x64.dmg",
+        "size": 19657108,
+        "sha256": "d82986f4687d73949ccee7bace76c4c65ecd87fd7c746489ac1e953feb335eee"
+      },
+      "windows-x64": {
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.9.0/Maurf_0.9.0_x64-setup.exe",
+        "name": "Maurf_0.9.0_x64-setup.exe",
+        "size": 14000917,
+        "sha256": "e71bb7dba9290e247db8b131a992d62356cff59ae17cdf2e190c372c13c80e36"
+      },
+      "linux-x64-appimage": {
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.9.0/Maurf_0.9.0_amd64.AppImage",
+        "name": "Maurf_0.9.0_amd64.AppImage",
+        "size": 165595640,
+        "sha256": "c363d05e786cac62b3f293f44714f09f5de4f31c212f5a398c0548a0b799ab4d"
+      },
+      "linux-x64-deb": {
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.9.0/Maurf_0.9.0_amd64.deb",
+        "name": "Maurf_0.9.0_amd64.deb",
+        "size": 20105000,
+        "sha256": "1e8a843ea96ed02ddce1206b6a2c06d7d787e50b3e88aac730b1855d290ee626"
+      },
+      "linux-x64-rpm": {
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.9.0/Maurf-0.9.0-1.x86_64.rpm",
+        "name": "Maurf-0.9.0-1.x86_64.rpm",
+        "size": 20105725,
+        "sha256": "0009a125b7d2595eb75ba7a31cc4fc9bb1c1d9fcc93057d024662092a6e06b61"
+      }
+    }
+  },
+  "releases": [
+    {
+      "tag": "v0.9.0",
+      "name": "Maurf 0.9.0",
+      "date": "2026-12-09T13:00:14Z",
+      "url": "https://github.com/DilazizSingh/maurf/releases/tag/v0.9.0",
+      "html": "<p>Maurf 0.9.0</p>",
+      "prerelease": false
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+---
+import { Picture } from 'astro:assets';
+import Page from '../layouts/Page.astro';
+import ProviderTiles from '../components/ProviderTiles.astro';
+import { releaseData } from '../lib/github.mjs';
+import { softwareApplication } from '../lib/schema.mjs';
+import workspaceDark from '../assets/shots/workspace-dark.png';
+import themesDark from '../assets/shots/onboarding-themes-dark.png';
+
+const { latest } = await releaseData();
+
+const GROUPS = [
+  { id: 'agents', title: 'Agent modes and approvals', lede: 'Three modes, one rule: the agent asks before it does anything you did not allow.', items: [
+    ['Ask, Plan and Agent modes', 'Ask answers from your code and never edits a file. Plan explores read-only and writes a step-by-step plan for you to approve. Agent edits files and runs commands.'],
+    ['Approvals decided in code', 'Choose "Ask every time", "Ask for risky actions only" or "Never ask inside the project folder". Risky actions (deleting files, writes outside the project, installs, sudo, git history rewrites) are detected from the action itself, never from what the model claims.'],
+    ['Approve for this task', 'Let an agent finish a task without asking at every file, then go back to asking on the next one.'],
+    ['Checkpoints for every step', 'Before an agent changes a file, Maurf keeps a copy. Restore any point of a task, even without git.'],
+    ['Todos, plan review and history', 'See the agent\'s todo list as it works, review plans before they run, and search every past task in the agent history.'],
+    ['Background agents', 'Send a task to the background, keep working, and get a notification with a sound when an agent finishes or needs you.'],
+  ] },
+  { id: 'codebase', title: 'Codebase understanding', lede: 'The agent sees your project the way you do: files, symbols and how they connect.', items: [
+    ['A local code index', 'A tree-sitter symbol index powers go-to-definition, references, callers and type relationships. It updates as files change, including unsaved edits, and never leaves your machine.'],
+    ['Project architecture', 'Maurf detects the layers and modules of a project and gives the agent a map, so it reads the right files first.'],
+    ['Smart context', 'Each request is packed to fit the model\'s context window. Old tool output and superseded file reads go first; your current turn goes last.'],
+    ['Project memory', 'Short facts about a project (conventions, how to build and test, decisions) carry over between chats. Share them with your team through a file in the repo if you like.'],
+    ['Team instructions', 'Maurf reads AGENTS.md and .maurf/instructions.md, but only after you have read and trusted that exact content.'],
+  ] },
+  { id: 'multi-agent', title: 'Multi-agent teamwork', lede: 'Split a big goal across specialist agents that work in parallel and never step on your files.', items: [
+    ['Mission Control', 'Give a goal, pick the agents, a model and a budget. An orchestrator drafts a plan of subtasks with dependencies, and you approve it before anything starts.'],
+    ['Ten built-in specialists', 'Architect, Frontend, Backend, Tester, Debugger, Code Reviewer, Security Reviewer, Documentation Writer, Refactorer and DevOps. Each gets only the tools and permissions its job needs.'],
+    ['Your own agents', 'Duplicate a template or write one from scratch: instructions, tools, file and command permissions, and a preferred model.'],
+    ['Isolated workspaces', 'Every agent works in its own copy of the project (a git worktree on its own branch, or a plain copy), so parallel agents never write into your files or each other\'s.'],
+    ['Agents that talk', 'Agents ask each other questions and share decisions and contracts. When nobody answers, the orchestrator does, and then you.'],
+    ['Merge, check, then review', 'Finished work is merged line by line, your project\'s own build and test commands run on the result, and you accept it file by file.'],
+  ] },
+  { id: 'models', title: 'Models and providers', lede: 'Fourteen providers, cloud and local, and the tools to spend wisely across them.', items: [
+    ['Bring your own API key', 'Paste a key for OpenAI, Anthropic, Google Gemini, xAI, Cerebras, Groq, DeepSeek, Mistral, OpenRouter or NVIDIA NIM. Maurf tests it right away.'],
+    ['Local models', 'Point Maurf at Ollama, LM Studio, MLX or any OpenAI-compatible server. Prompts to a local model stay on your machine.'],
+    ['Auto model routing', 'Leave the choice to Maurf and it picks a connected model for each request from the kind of work, your rules and what each model is good at.'],
+    ['Compare models', 'Send one prompt to several models side by side. An optional AI judge reads the answers without knowing who wrote them.'],
+    ['Usage, costs and budgets', 'Token, cache and cost stats in every chat, a usage view with charts, and daily, monthly or per-run budgets that warn or stop.'],
+    ['AI completion', 'Inline code completion from a model of your choice, separate from the chat model.'],
+  ] },
+  { id: 'git', title: 'Git and diffs', lede: 'Every agent change is a diff you can read, accept or throw away.', items: [
+    ['AI diff tabs', 'Each agent edit opens as a diff. Accept it or reject it in place.'],
+    ['Source control panel', 'Stage, unstage, discard and commit, per file or per hunk, with branch checkout and worktrees.'],
+    ['History graph', 'Browse and search the commit history with a graph rail and per-commit file diffs.'],
+    ['Clone from the start screen', 'Paste a repository URL on the welcome screen and start working.'],
+  ] },
+  { id: 'workspace', title: 'Editor and terminal', lede: 'A real editor and a fast terminal in the same window as your agents.', items: [
+    ['A GPU terminal', 'Built on the Ghostty core with a WebGPU renderer. Plain terminals, Warp-style block terminals, and private terminals that are hidden from AI.'],
+    ['CLI agents side by side', 'Launch Claude Code, Codex, Gemini CLI, Pi, OpenCode and Grok in terminals, several of each, with one notification and review flow.'],
+    ['CodeMirror editor', 'LSP for diagnostics and navigation, vim mode, format on save, and Markdown, web and media previews.'],
+    ['Spaces and split panes', 'Group tabs per project in Spaces, split panes in any direction, and jump anywhere from the command palette.'],
+    ['Local and WSL', 'Work in local folders or inside WSL distributions on Windows.'],
+  ] },
+  { id: 'privacy', title: 'Privacy and security', lede: 'Your keys and your code stay yours. Details on the security page.', items: [
+    ['Keys in the OS keychain', 'macOS Keychain, Windows Credential Manager, or a user-only (0600) file on Linux. Never in a config file.'],
+    ['Secrets kept from the AI', 'Files like .env, private keys and cloud credentials are refused to the agent, never indexed, and never copied into checkpoints.'],
+    ['Masked logs and exports', 'Anything that looks like a key or token is masked before a log line, history record or shared file is written.'],
+    ['No telemetry', 'Maurf does not phone home with your code, prompts or usage. Usage stats stay in a local database.'],
+  ] },
+  { id: 'custom', title: 'Customization', lede: 'Make it yours without reading a manual.', items: [
+    ['16 themes and your own', 'Maurf Default, Tokyo Night, Catppuccin, Rosé Pine, Nord, Gruvbox, Dracula, Solarized and more, in light and dark, plus your own JSON themes.'],
+    ['Rebindable shortcuts', 'Every action has a command in the palette and a shortcut you can change.'],
+    ['Native on every OS', 'Traffic lights and vibrancy on macOS, Mica on Windows, borderless chrome on Linux.'],
+    ['Signed updates', 'Updates are verified against a signature and a checksum before they install, and nothing installs until you click.'],
+  ] },
+];
+---
+<Page
+  title="Features: AI agents, multi-agent teams, 14 providers | Maurf"
+  description="Everything in Maurf, the desktop AI coding agent IDE: Ask, Plan and Agent modes, multi-agent Mission Control, 14 providers with your own key, and git diffs."
+  ogTitle="Everything in Maurf"
+  crumbs={[{ name: 'Features', href: '/features/' }]}
+  eyebrow="Features"
+  h1="Everything an AI coding agent needs, in one desktop app."
+  lede="Maurf combines a code editor, a fast terminal, git and a team of AI agents. Here is what it does today, grouped so you can find what matters to you."
+  schema={[softwareApplication(latest)]}
+>
+  <Fragment slot="hero">
+    <nav class="jump" aria-label="Feature groups">
+      {GROUPS.map((g) => <a href={`#${g.id}`}>{g.title}</a>)}
+    </nav>
+  </Fragment>
+
+  <section class="wrap" aria-label="Maurf workspace screenshot">
+    <figure class="shot">
+      <Picture src={workspaceDark} formats={['avif', 'webp']} widths={[800, 1400, 2000]} sizes="(min-width: 1240px) 1128px, 92vw" alt="The Maurf window: file explorer, welcome screen with Open Folder and Clone, and the AI panel with Ask, Plan and Agent modes and a model picker." loading="eager" />
+    </figure>
+    <p class="caption">The Maurf window on first launch, dark theme.</p>
+  </section>
+
+  {GROUPS.map((g, i) => (
+    <section class="sec-tight wrap feature-group" id={g.id} aria-labelledby={`${g.id}-title`}>
+      <div class="sec-head">
+        <h2 id={`${g.id}-title`}>{g.title}</h2>
+        <p>{g.lede}</p>
+      </div>
+      {g.id === 'models' && <div style="margin-bottom: 24px"><ProviderTiles /></div>}
+      <ul class="grid" style="--cols: 3">
+        {g.items.map(([t, d]) => (
+          <li class="tile"><h3>{t}</h3><p>{d}</p></li>
+        ))}
+      </ul>
+      {g.id === 'multi-agent' && <p class="more"><a href="/multi-agent/">How multi-agent coding works in Maurf</a></p>}
+      {g.id === 'models' && <p class="more"><a href="/docs/models-and-api-keys/">Get an API key and choose a model</a></p>}
+      {g.id === 'privacy' && <p class="more"><a href="/security/">Read the security and privacy details</a></p>}
+      {g.id === 'custom' && (
+        <figure class="shot" style="margin-top: 32px">
+          <Picture src={themesDark} formats={['avif', 'webp']} widths={[800, 1400]} sizes="(min-width: 1240px) 1128px, 92vw" alt="The first-launch theme picker showing all 16 built-in Maurf themes." loading="lazy" />
+        </figure>
+      )}
+    </section>
+  ))}
+
+  <section class="sec-tight wrap" aria-labelledby="soon-title">
+    <div class="note">
+      <h2 id="soon-title" style="margin: 0 0 8px; font-size: 18px">Something missing?</h2>
+      <p style="margin: 0">This page lists only what ships today. Tell us what you need on the <a href="https://github.com/DilazizSingh/maurf/issues">issue tracker</a>, or see what is planned on the <a href="/about/#roadmap">roadmap</a>.</p>
+    </div>
+  </section>
+</Page>
+
+<style>
+  .jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+  .jump a { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--fg-14); font-size: 14px; text-decoration: none; color: var(--fg-80); }
+  .jump a:hover { border-color: var(--accent); color: var(--fg); }
+  .feature-group .grid { margin: 0; padding: 0; list-style: none; }
+  .more { margin: 24px 0 0; }
+  .more a, .note a { color: var(--accent); }
+</style>

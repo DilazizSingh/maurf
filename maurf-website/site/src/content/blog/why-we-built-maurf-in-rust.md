@@ -67,4 +67,4 @@ We keep the boundary simple: logic goes in Rust, the UI stays thin, and performa
 
 ## The result
 
-An app that can run several agents, terminals and an index at once and stay responsive, with safety rules no model output can change. If you want to see the code, it's [open source on GitHub](https://github.com/DilazizSingh/maurf). If you want to see the app, [download it](/download/) or [try the demo](/demo/).
+An app that can run several agents, terminals and an index at once and stay responsive, with safety rules no model output can change. If you want to see it for yourself, [download it](/download/) or [try the demo](/demo/).

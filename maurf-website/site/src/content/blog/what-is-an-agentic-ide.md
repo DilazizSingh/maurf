@@ -93,4 +93,4 @@ Agentic tools are powerful, and that cuts both ways.
 
 ## Where Maurf fits
 
-Maurf is an agentic IDE built around those points: Ask, Plan and Agent modes; approvals decided in its Rust core; diffs and checkpoints for every change; 14 model providers with your own key or local models; and Mission Control for multi-agent runs where every agent works in its own copy of your project. You can [try the loop in your browser](/demo/) before installing anything, or read [how it works](/how-it-works/) step by step.
+Maurf is an agentic IDE built around those points: Ask, Plan, Agent and Debug modes; approvals decided in its Rust core; diffs and checkpoints for every change; 14 model providers with your own key or local models; and Mission Control for multi-agent runs where every agent works in its own copy of your project. You can [try the loop in your browser](/demo/) before installing anything, or read [how it works](/how-it-works/) step by step.

@@ -1,7 +1,15 @@
 # Apache and LiteSpeed hosts (MilesWeb) read this file; Cloudflare Pages and Netlify read _headers.
-# Same headers as _headers, plus the 404 page and one canonical address.
+# Same headers as _headers, plus the error pages and one canonical address.
 
+# Error pages are built from src/data/errors.mjs.
+ErrorDocument 400 /error/400/index.html
+ErrorDocument 401 /error/401/index.html
+ErrorDocument 403 /error/403/index.html
 ErrorDocument 404 /404.html
+ErrorDocument 500 /error/500/index.html
+ErrorDocument 502 /error/502/index.html
+ErrorDocument 503 /error/503/index.html
+ErrorDocument 504 /error/504/index.html
 Options -Indexes
 
 <IfModule mod_rewrite.c>

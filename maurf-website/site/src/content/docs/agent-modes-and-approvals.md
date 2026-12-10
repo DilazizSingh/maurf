@@ -1,20 +1,23 @@
 ---
-title: "Agent modes and approvals: Ask, Plan and Agent"
+title: "Agent modes and approvals: Ask, Plan, Agent, Debug"
 h1: "Agent modes and approvals"
-description: "How Maurf's Ask, Plan and Agent modes work, which agent actions need your approval, how to change approval strictness, and how checkpoints let you undo any step."
+description: "How Maurf's Ask, Plan, Agent and Debug modes work, which agent actions need your approval, how strict approvals are, and how checkpoints let you undo any step."
 section: "Agents"
 order: 20
-summary: "Ask, Plan and Agent modes, what counts as risky, and how to set how often the agent asks you."
-updated: 2026-12-09
+summary: "Ask, Plan, Agent and Debug modes, what counts as risky, and how to set how often the agent asks you."
+updated: 2026-12-11
 ---
 
-## The three modes
+## The four modes
 
 Pick a mode in the prompt bar of the AI panel. Maurf remembers your choice.
 
 - **Ask** answers from your code. It is read-only: it never edits a file or runs a command. Use it to understand a codebase, find where something happens, or get a second opinion.
 - **Plan** explores read-only and writes a step-by-step plan for you to approve. Use it before a change you want to think through.
 - **Agent** edits files and runs commands to finish a task. Reads outside the project, and the actions your approval setting covers, ask first.
+- **Debug** is for something that is broken. It reproduces the problem, finds the root cause from logs and output, then makes the smallest fix and checks that it worked. It asks for approval the same way Agent does. In a [firmware project](/docs/firmware/) it can read the Serial Monitor too.
+
+You can attach screenshots to any prompt: paste, drop or attach up to 10 images per message. If the selected model can't read images, Maurf tells you before sending.
 
 To ask about a piece of code without leaving the editor, select it and press <kbd>⌘</kbd>+<kbd>J</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> (Windows, Linux).
 

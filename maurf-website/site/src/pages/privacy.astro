@@ -1,47 +1,92 @@
 ---
 import Page from '../layouts/Page.astro';
-import { SITE } from '../data/site.mjs';
-const updated = '2026-12-09';
+import People from '../components/People.astro';
+import { SITE, mailto } from '../data/site.mjs';
+const updated = SITE.legalUpdated;
 ---
 <Page
   title="Privacy policy | Maurf"
-  description="How the maurf.com website and the Maurf desktop app handle personal data: no accounts, no cookies, no telemetry. Draft policy pending legal review."
+  description="How the maurf.com website and the Maurf desktop app handle personal data: no accounts, no cookies, no telemetry, and your code goes only where you send it."
   crumbs={[{ name: 'Privacy policy', href: '/privacy/' }]}
+  eyebrow={`Effective ${updated}`}
   h1="Privacy policy"
-  lede="Short version: the website sets no cookies and the app has no telemetry. Maurf never sees your code, prompts or keys."
+  lede="Short version: the website sets no cookies and the app has no telemetry. Maurf never sees your code, prompts, images or keys."
   cta={false}
 >
   <article class="wrap-narrow prose">
-    <div class="note warn"><p style="margin:0"><strong>Draft.</strong> This policy is a plain-language draft written for the Maurf maintainers to review with a legal professional before relying on it. Last updated <time datetime={updated}>{updated}</time>.</p></div>
+    <nav class="toc" aria-label="On this page">
+      <p class="mono">On this page</p>
+      <ol>
+        <li><a href="#summary">The summary</a></li>
+        <li><a href="#website">The website</a></li>
+        <li><a href="#app">The desktop app</a></li>
+        <li><a href="#firmware">Firmware and boards</a></li>
+        <li><a href="#third-parties">Services you choose</a></li>
+        <li><a href="#local">Data on your computer</a></li>
+        <li><a href="#rights">Your rights</a></li>
+        <li><a href="#changes">Changes and contact</a></li>
+      </ol>
+    </nav>
 
-    <h2>Who we are</h2>
-    <p>Maurf is an open-source project. This policy covers the website at maurf.com and the Maurf desktop app. Contact: <a href={`mailto:${SITE.email}`}>{SITE.email}</a>.</p>
-
-    <h2>The website</h2>
-    <ul>
-      <li><strong>No cookies and no tracking by default.</strong> The site does not set cookies, does not use advertising or social media trackers, and serves its fonts from its own domain.</li>
-      <li><strong>Hosting logs.</strong> Like any website, our hosting provider may record standard request data such as IP address, browser type and the page requested, to deliver the site and protect it from abuse. These logs are kept by the host under its own policy.</li>
-      <li><strong>GitHub.</strong> The download page asks GitHub's public API for the latest release, directly from your browser. GitHub receives that request, including your IP address, under <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>. Download files are served by GitHub.</li>
-      <li><strong>Analytics, if enabled.</strong> If we turn on analytics, we will use a privacy-friendly service that sets no cookies and does not collect personal data, and we will name it here.</li>
-      <li><strong>Email.</strong> If you email us, we use your message only to reply.</li>
+    <h2 id="summary">The summary</h2>
+    <ul class="checks">
+      <li>No Maurf account, no Maurf server, no telemetry, no cookies.</li>
+      <li>Your prompts, code, images and files go only to the AI provider you pick, with your own key. With a local model they never leave your computer.</li>
+      <li>API keys stay in your operating system's keychain.</li>
+      <li>Passwords and tokens in firmware sketches are hidden from the AI model.</li>
+      <li>We never sell, rent or share personal data, because we don't collect it.</li>
     </ul>
 
-    <h2>The desktop app</h2>
+    <h2 id="who">Who we are</h2>
+    <p>Maurf is an independent project. "We" means the two people who make Maurf, <People subject="Maurf privacy" />. This policy covers the website at maurf.com and the Maurf desktop app.</p>
+
+    <h2 id="website">The website</h2>
     <ul>
-      <li><strong>No account and no Maurf server.</strong> Maurf does not collect, receive or store your code, prompts, replies, files or API keys.</li>
-      <li><strong>No telemetry.</strong> The app contains no analytics or usage reporting. Usage and cost records stay in a local database on your computer.</li>
-      <li><strong>Model providers you choose.</strong> When you use a cloud model, your prompts and the code the agent reads are sent from your computer directly to that provider with your own API key. That provider's terms and privacy policy apply. Local models keep everything on your machine.</li>
-      <li><strong>Update checks.</strong> The app contacts GitHub to check for and download updates. You can turn automatic checks off in Settings.</li>
-      <li><strong>API keys</strong> are stored in your operating system's keychain (or a user-only file on Linux) and never leave your computer except in requests to the provider they belong to.</li>
+      <li><strong>No cookies and no tracking.</strong> The site sets no cookies and uses no advertising or social media trackers. Fonts are served from our own domain.</li>
+      <li><strong>Saved in your browser only.</strong> The site keeps three small values in your browser's local storage, which are never sent to us: your light or dark theme choice, the date of the terms you agreed to before downloading (so we don't ask again until they change), and, for 15 minutes, the latest release details from GitHub. Clear your browser's site data to remove them.</li>
+      <li><strong>Hosting logs.</strong> Like any website, our hosting provider may record standard request data such as IP address, browser type and the page requested, to deliver the site and protect it from abuse. The host keeps these logs under its own policy.</li>
+      <li><strong>GitHub.</strong> The download page asks GitHub's public API for the latest release, directly from your browser, and the installer files themselves are served by GitHub. GitHub receives those requests, including your IP address, under the <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>.</li>
+      <li><strong>Analytics, if enabled.</strong> If we turn on analytics, we will use a privacy-friendly service that sets no cookies and collects no personal data, and we will name it here first.</li>
+      <li><strong>Email.</strong> If you email us, we use your message only to reply, and delete it on request.</li>
     </ul>
 
-    <h2>Your rights</h2>
-    <p>Because we do not hold personal data about website visitors or app users, there is usually nothing for us to access, correct or delete. If you have emailed us and want that correspondence deleted, ask at the address above.</p>
+    <h2 id="app">The desktop app</h2>
+    <ul>
+      <li><strong>No account and no Maurf server.</strong> Maurf does not collect, receive or store your code, prompts, replies, images, files or API keys.</li>
+      <li><strong>No telemetry.</strong> The app contains no analytics, crash reporting to us or usage reporting. Token and cost records stay in a local database on your computer, and they never contain the text of your prompts or replies.</li>
+      <li><strong>Model providers you choose.</strong> When you use a cloud model, your prompt, the code and files the agent reads for it, and any images you attach are sent from your computer directly to that provider with your own API key. That provider's terms and privacy policy apply. Local models (Ollama, LM Studio, MLX) keep everything on your machine, and Maurf never falls back from a local model to a cloud one on its own.</li>
+      <li><strong>Secret files stay out.</strong> Files like <code>.env</code>, private keys and cloud credentials are refused to the agent, never indexed and never copied into checkpoints. Anything that looks like a key or token is masked before a log line or export is written. Private terminals are hidden from AI.</li>
+      <li><strong>Update checks.</strong> About 20 seconds after launch and then every 6 hours, the app asks GitHub whether a new version exists, and downloads it only when you click <strong>Update now</strong>. You can turn automatic checks off in Settings.</li>
+      <li><strong>API keys</strong> are stored in the macOS Keychain, the Windows Credential Manager or a user-only file on Linux, and leave your computer only in requests to the provider they belong to.</li>
+    </ul>
 
-    <h2>Children</h2>
-    <p>Maurf is a developer tool and is not directed at children under 13.</p>
+    <h2 id="firmware">Firmware and boards</h2>
+    <ul>
+      <li><strong>Serial output stays on screen.</strong> What a board prints in the Serial Monitor is shown, never logged. It is written to disk only when you click <strong>Save log</strong>.</li>
+      <li><strong>WiFi passwords and tokens are hidden from the model.</strong> When the agent reads a sketch or serial output, each secret it finds is replaced with a marker such as <code>&lt;REDACTED#1&gt;</code>. The real value is put back only on your computer when the agent writes the file.</li>
+      <li><strong>Toolchains run on your machine.</strong> Builds and uploads use your own arduino-cli, PlatformIO or cargo. If you ask Maurf to install arduino-cli, it downloads the official release from GitHub and checks it against its published SHA-256 first. Library and board searches are made by those tools to the Arduino and PlatformIO indexes, under their own policies.</li>
+    </ul>
 
-    <h2>Changes</h2>
-    <p>If this policy changes, we will update this page and its date. Material changes will be noted in the <a href="/changelog/">changelog</a> or on the blog.</p>
+    <h2 id="third-parties">Services you choose</h2>
+    <p>Maurf connects only to services you set up or click: the AI providers you add a key for, GitHub (updates, and git remotes you use), the CLI agents you install and run in its terminals (Claude Code, Codex, Gemini CLI and others), and the firmware tools above. Each is run by its own company under its own terms. We don't control them and are not responsible for how they process your data. AI providers may process data outside your country.</p>
+
+    <h2 id="local">Data on your computer</h2>
+    <p>Chats, agent history, checkpoints, the code index, project memory, usage records and settings are stored locally in Maurf's app data folder and in the projects you open. You control them: delete a chat or checkpoint in the app, or remove the app data folder to erase everything. Uninstalling Maurf does not touch your projects.</p>
+
+    <h2 id="rights">Your rights</h2>
+    <p>Depending on where you live (for example under the GDPR, the UK GDPR, India's DPDP Act or US state laws) you may have the right to access, correct or delete personal data about you, and to complain to a data protection authority. Because we don't hold personal data about website visitors or app users, there is usually nothing for us to hand over or erase. If you have emailed us and want that correspondence deleted, ask at the address above and we will do it within 30 days.</p>
+
+    <h2 id="children">Children</h2>
+    <p>Maurf is a developer tool and is not directed at children under 13, or under the minimum age for consent in your country.</p>
+
+    <h2 id="changes">Changes and contact</h2>
+    <p>If this policy changes, we update this page and the date at the top. The download page then asks for your agreement again, and material changes are noted in the <a href="/changelog/">changelog</a>. Questions: <a href={mailto('Maurf privacy')}>email us</a>. See also the <a href="/terms/">terms of use</a> and the <a href="/security/">security details</a>.</p>
   </article>
 </Page>
+
+<style>
+  .toc { margin-bottom: 8px; padding: 18px 22px; border-radius: var(--r-md); border: 1px solid var(--fg-08); background: var(--fg-03); }
+  .toc p { margin: 0 0 8px; font-size: 12.5px; color: var(--fg-48); }
+  .toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 32px; font-size: 15.5px; }
+  @media (max-width: 560px) { .toc ol { columns: 1; } }
+</style>

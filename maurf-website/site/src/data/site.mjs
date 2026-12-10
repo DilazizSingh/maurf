@@ -4,21 +4,26 @@ export const SITE = {
   url: 'https://maurf.com',
   // One-sentence definition used in meta, JSON-LD and the home hero. Keep it identical everywhere.
   definition:
-    'Maurf is a free, open-source desktop AI coding agent IDE built in Rust, where several AI agents plan, code, test and review together and you bring your own API key.',
-  repo: 'https://github.com/DilazizSingh/maurf',
-  releases: 'https://github.com/DilazizSingh/maurf/releases',
-  releasesFeed: 'https://github.com/DilazizSingh/maurf/releases.atom',
-  issues: 'https://github.com/DilazizSingh/maurf/issues',
-  newIssue: 'https://github.com/DilazizSingh/maurf/issues/new',
-  license: 'https://github.com/DilazizSingh/maurf/blob/main/LICENSE',
-  email: 'dilaziz.singh181207@gmail.com',
-  emailWork: 'work.dhavalgupta@gmail.com',
-  // Profiles for Organization.sameAs and the footer. Add X, Discord, YouTube... here when they exist.
-  social: [{ name: 'GitHub', url: 'https://github.com/DilazizSingh/maurf' }],
+    'Maurf is a free desktop AI coding agent IDE built in Rust, where several AI agents plan, code, test and review together and you bring your own API key.',
+  // Public profiles for Organization.sameAs. Add X, Discord, YouTube... here when they exist. The code repository is private.
+  social: [],
   // Flip to true once the release workflow signs and notarizes (see RELEASING.md in the app repo).
   signed: { windows: false, macos: false },
   locale: 'en_US',
+  // Date of the current Terms and Privacy policy. Bumping it asks every visitor to agree again before downloading.
+  legalUpdated: '2026-12-11',
 };
+
+// The two people who make Maurf, as equals. Wherever the site names who makes it or how to reach them, it shows both,
+// together and in this order (alphabetical by first name). Contact links write to both at once.
+export const PEOPLE = [
+  { name: 'Dhaval Gupta', email: 'work.dhavalgupta@gmail.com' },
+  { name: 'Dilaziz Singh', email: 'dilaziz.singh181207@gmail.com' },
+];
+
+/** mailto: link to everyone in PEOPLE, with an optional subject line. */
+export const mailto = (subject = '') =>
+  `mailto:${PEOPLE.map((p) => p.email).join(',')}${subject ? `?subject=${encodeURIComponent(subject)}` : ''}`;
 
 export const NAV = [
   { href: '/features/', label: 'Features' },
@@ -56,8 +61,7 @@ export const FOOTER = [
     links: [
       { href: '/about/', label: 'About and roadmap' },
       { href: '/security/', label: 'Security and privacy' },
-      { href: SITE.repo, label: 'Source on GitHub' },
-      { href: SITE.issues, label: 'Report an issue' },
+      { href: mailto('Maurf feedback'), label: 'Contact and bug reports' },
       { href: '/privacy/', label: 'Privacy policy' },
       { href: '/terms/', label: 'Terms' },
     ],

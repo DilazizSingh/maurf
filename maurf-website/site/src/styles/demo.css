@@ -87,7 +87,7 @@
 .mf-proj small, .mf-pane-head small { color: var(--mf-fg-subtle); font-size: 11px; }
 .mf-m { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--mf-lime); color: var(--mf-ink); font: 700 11px/1 var(--mf-sans); }
 .mf-search { display: flex; align-items: center; gap: 8px; flex: 1; max-width: 420px; height: 26px; margin: 0 auto; padding: 0 10px; border-radius: 6px; border: 1px solid var(--mf-border-subtle); background: var(--mf-pane); color: var(--mf-fg-subtle); font-size: 12px; }
-.mf-sim { padding: 3px 8px; border-radius: 4px; border: 1px solid var(--mf-border); color: var(--mf-fg-muted); font: 500 11px/1.3 var(--mono); white-space: nowrap; }
+.mf-sim { min-width: 0; overflow: hidden; padding: 3px 8px; border-radius: 4px; border: 1px solid var(--mf-border); color: var(--mf-fg-muted); font: 500 11px/1.3 var(--mono); white-space: nowrap; text-overflow: ellipsis; }
 
 .mf-views { display: none; }
 .mf-body { display: grid; grid-template-columns: 44px 196px minmax(0, 1fr) minmax(300px, 360px); grid-template-rows: minmax(0, 1fr); height: clamp(520px, 68vh, 640px); }
@@ -236,6 +236,7 @@
   .mf-search, .mf-proj small, .mf-lights, .mf-status span:not(.mf-status-right) { display: none; }
   .mf-proj b { white-space: nowrap; }
   .mf-sim { font-size: 10px; }
+  .mf-proj { min-width: 0; }
   .mf-titlebar { justify-content: space-between; }
   .mf-views { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--mf-border-subtle); }
   .mf-views button { position: relative; flex: 1; min-height: 36px; border: 0; border-radius: 6px; background: transparent; color: var(--mf-fg-muted); font: 500 13px/1 var(--mf-sans); cursor: pointer; }
@@ -251,6 +252,8 @@
   .mf-cards { grid-template-columns: 1fr; }
   .mf-restart { margin-left: 0; }
 }
+
+@media (max-width: 420px) { .mf-sim-more { display: none; } } /* the status line says "no real AI calls" */
 
 /* Home preview: a still, faded at the bottom, that links to the real demo */
 .mf-demo.is-preview .mf-body { height: 460px; }

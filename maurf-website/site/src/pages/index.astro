@@ -11,7 +11,6 @@ import { releaseData } from '../lib/github.mjs';
 import { softwareApplication, website } from '../lib/schema.mjs';
 
 const DOWNLOAD = '/download/';
-const REPO = SITE.repo;
 const { latest } = await releaseData();
 
 /* Tagline: "Many agents. One mind."
@@ -25,7 +24,7 @@ const start = credits(defaults());
 ---
 <Layout home
   title="Maurf: the multi-agent AI coding IDE, built in Rust"
-  description="Maurf is a free, open-source desktop AI coding agent IDE. Several agents plan, code, test and review together on the models you choose, with your own API key."
+  description="Maurf is a free desktop AI coding agent IDE, built in Rust. Several agents plan, code, test and review together on the models you choose, with your own API key."
   ogTitle="Many agents. One mind. The multi-agent AI coding IDE"
   schema={[website(), softwareApplication(latest)]}
 >
@@ -65,7 +64,7 @@ const start = credits(defaults());
           <a class="btn btn-lime btn-magnet" href={DOWNLOAD}><span class="btn-label">Download for desktop</span></a>
           <a class="btn btn-ghost" href="/demo/">Try the live demo</a>
         </div>
-        <p class="hero-fact mono" data-intro="ui">Free and open source · macOS, Windows, Linux · Bring your own API key</p>
+        <p class="hero-fact mono" data-intro="ui">Free · macOS, Windows, Linux · Bring your own API key · <a href="#firmware">New: Arduino and ESP32</a></p>
       </div>
     </section>
 
@@ -256,6 +255,65 @@ const start = credits(defaults());
       </div>
     </section>
 
+    <!-- NEW: FIRMWARE. A playable bench: Verify, Upload, Serial Monitor, a crash, Ask AI, approve. Scripted, no hardware. -->
+    <section class="sec bench-sec" id="firmware" aria-labelledby="fw-title" tabindex="-1">
+      <div class="wrap bench-grid">
+        <header class="sec-head" data-reveal>
+          <p class="eyebrow">New · Firmware and boards</p>
+          <h2 id="fw-title">From sketch to running board, with an agent that knows the chip.</h2>
+          <p>Arduino, ESP32, ESP8266 and PlatformIO projects get a board picker, Verify, Upload, a Serial Monitor and Plotter, and ESP crash decoding. The agent reads your board's specs, and every upload waits for your OK. <a class="inline-link" href="/docs/firmware/">Set up your board</a>.</p>
+          <ul class="checks">
+            <li>Finds the board and port by USB id, clones included</li>
+            <li>Turns ESP crash dumps into function, file and line</li>
+            <li>Keeps WiFi passwords in your sketches hidden from the model</li>
+          </ul>
+        </header>
+
+        <div class="app bench" data-reveal data-bench>
+          <div class="app-bar">
+            <span class="app-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="app-title mono">weather-station.ino</span>
+            <span class="bench-demo mono">Interactive demo</span>
+          </div>
+          <div class="bench-tools" role="toolbar" aria-label="Firmware toolbar, demo">
+            <span class="bench-pill mono"><i aria-hidden="true"></i>ESP32 Dev Module</span>
+            <span class="bench-pill mono">COM3 · CP210x</span>
+            <span class="bench-spacer"></span>
+            <button type="button" class="bench-btn" data-act="verify">Verify</button>
+            <button type="button" class="bench-btn is-main" data-act="upload">Upload</button>
+          </div>
+          <div class="bench-status">
+            <span class="crawl" data-crawl aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i class="head"></i></span>
+            <span class="mono" data-status role="status">Ready. Press Upload to flash the board.</span>
+          </div>
+          <div class="bench-panes">
+            <div class="bench-pane">
+              <p class="bench-label mono">Serial Monitor · 115200 baud</p>
+              <ol class="bench-log mono" data-log aria-label="Serial output"></ol>
+            </div>
+            <div class="bench-pane">
+              <p class="bench-label mono">Serial Plotter · temp °C</p>
+              <svg class="bench-plot" viewBox="0 0 300 120" preserveAspectRatio="none" aria-hidden="true">
+                <line x1="0" y1="60" x2="300" y2="60" /><polyline data-plot points="" />
+              </svg>
+            </div>
+          </div>
+          <div class="bench-ai" data-ai hidden>
+            <p class="bench-crash mono"><span>Decoded crash</span> readSensor() at weather-station.ino:42 ← loop() at :61</p>
+            <button type="button" class="btn btn-sm btn-ghost" data-act="ask">Ask AI about this</button>
+            <div class="bench-answer" data-answer hidden>
+              <p><code>setup()</code> returns early when WiFi fails, before <code>sensor</code> is created, so <code>loop()</code> reads a null pointer. I create the sensor first and retry WiFi from <code>loop()</code>. 3 lines changed.</p>
+              <div class="bench-approve">
+                <span class="crawl" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="head ask"></i></span>
+                <span>Upload to ESP32 Dev Module on COM3?</span>
+                <button type="button" class="btn btn-sm btn-lime" data-act="approve">Approve upload</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- PROVIDERS -->
     <section class="sec-tight providers-sec" aria-labelledby="providers-title">
       <div class="wrap">
@@ -296,10 +354,10 @@ const start = credits(defaults());
           {Array.from({ length: 9 }).map((_, i) => <span style={`--i: ${i}`}></span>)}
         </div>
         <h2 id="close-title">Give every role the right model.</h2>
-        <p>Free and open source under Apache-2.0. For macOS 13 and later, Windows 10 and 11, and Linux.</p>
+        <p>Free to download and use. For macOS 13 and later, Windows 10 and 11, and Linux.</p>
         <div class="close-ctas">
           <a class="btn btn-lime btn-magnet" href={DOWNLOAD}><span class="btn-label">Download for Desktop</span></a>
-          <a class="btn btn-ghost" href={REPO}>View the source</a>
+          <a class="btn btn-ghost" href="/docs/get-started/">Read the setup guide</a>
         </div>
       </div>
     </section>

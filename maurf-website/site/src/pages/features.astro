@@ -1,6 +1,7 @@
 ---
 import { Picture } from 'astro:assets';
 import Page from '../layouts/Page.astro';
+import { mailto } from '../data/site.mjs';
 import ProviderTiles from '../components/ProviderTiles.astro';
 import { releaseData } from '../lib/github.mjs';
 import { softwareApplication } from '../lib/schema.mjs';
@@ -10,13 +11,13 @@ import themesDark from '../assets/shots/onboarding-themes-dark.png';
 const { latest } = await releaseData();
 
 const GROUPS = [
-  { id: 'agents', title: 'Agent modes and approvals', lede: 'Three modes, one rule: the agent asks before it does anything you did not allow.', items: [
-    ['Ask, Plan and Agent modes', 'Ask answers from your code and never edits a file. Plan explores read-only and writes a step-by-step plan for you to approve. Agent edits files and runs commands.'],
-    ['Approvals decided in code', 'Choose "Ask every time", "Ask for risky actions only" or "Never ask inside the project folder". Risky actions (deleting files, writes outside the project, installs, sudo, git history rewrites) are detected from the action itself, never from what the model claims.'],
-    ['Approve for this task', 'Let an agent finish a task without asking at every file, then go back to asking on the next one.'],
+  { id: 'agents', title: 'Agent modes and approvals', lede: 'Four modes, one rule: the agent asks before it does anything you did not allow.', items: [
+    ['Ask, Plan, Agent and Debug', 'Ask answers from your code and never edits a file. Plan explores read-only and writes a step-by-step plan for you to approve. Agent edits files and runs commands. Debug reproduces a problem, finds the root cause in logs and output, then makes the smallest fix and checks it.'],
+    ['Approvals decided in code', 'Choose "Ask every time", "Ask for risky actions only" or "Never ask inside the project folder". Risky actions (deleting files, writes outside the project, installs, sudo, git history rewrites) are detected from the action itself, never from what the model claims. Or approve for the whole task, and Maurf asks again on the next one.'],
     ['Checkpoints for every step', 'Before an agent changes a file, Maurf keeps a copy. Restore any point of a task, even without git.'],
     ['Todos, plan review and history', 'See the agent\'s todo list as it works, review plans before they run, and search every past task in the agent history.'],
     ['Background agents', 'Send a task to the background, keep working, and get a notification with a sound when an agent finishes or needs you.'],
+    ['Screenshots in the prompt', 'Paste, drop or attach up to 10 images per message: a screenshot of the bug, a mockup, a wiring diagram. Each is shrunk once to the size your provider takes, and Maurf warns you before sending images to a model that can\'t read them.'],
   ] },
   { id: 'codebase', title: 'Codebase understanding', lede: 'The agent sees your project the way you do: files, symbols and how they connect.', items: [
     ['A local code index', 'A tree-sitter symbol index powers go-to-definition, references, callers and type relationships. It updates as files change, including unsaved edits, and never leaves your machine.'],
@@ -32,6 +33,17 @@ const GROUPS = [
     ['Isolated workspaces', 'Every agent works in its own copy of the project (a git worktree on its own branch, or a plain copy), so parallel agents never write into your files or each other\'s.'],
     ['Agents that talk', 'Agents ask each other questions and share decisions and contracts. When nobody answers, the orchestrator does, and then you.'],
     ['Merge, check, then review', 'Finished work is merged line by line, your project\'s own build and test commands run on the result, and you accept it file by file.'],
+  ] },
+  { id: 'firmware', title: 'Firmware and boards', lede: 'Arduino, ESP32, ESP8266 and PlatformIO projects, with an agent that knows the chip on your desk.', items: [
+    ['Opens as a firmware project', 'Open an Arduino sketch, a PlatformIO project or an embedded Rust project and the firmware toolbar appears: board, port, Verify, Upload and Serial Monitor. A lone C or C++ file builds for a board too.'],
+    ['Board and port detection', 'Plug a board in and Maurf finds its port and matches it by USB id, clones with CH340, CP210x and FTDI chips included. No board found? It says why, often a charge-only cable, and links the right driver.'],
+    ['Verify and Upload', 'Build and flash with the project\'s own toolchain (arduino-cli, PlatformIO or cargo) in the background. Errors land in Problems, with memory usage and upload failures explained in plain language.'],
+    ['Serial Monitor and Plotter', 'Read what the board prints at any baud rate, with reconnects after uploads, resets and replugging. Numbers are drawn live in the Serial Plotter, and Save log writes the session to a file.'],
+    ['ESP crash decoding', 'When an ESP32 or ESP8266 crashes, Maurf spots the dump in the serial output and turns its addresses into function, file and line from your last build.'],
+    ['Libraries, examples and templates', 'Search and install libraries from the Arduino index or the PlatformIO registry, open any example as a new sketch, or start from Blink, Serial, WiFi scan or Web server.'],
+    ['An agent that knows your board', 'The agent is told the board, chip, memory and installed libraries, and can compile, upload, read the serial output and install libraries. Uploads, serial writes and installs wait for your approval, enforced in Rust.'],
+    ['Ask AI from the Serial Monitor', 'Select a strange line or a crash in the monitor and ask the agent about it, with the board context already attached.'],
+    ['WiFi passwords stay hidden', 'Passwords and tokens in sketches and serial output reach the model as <REDACTED> markers and are put back when the agent writes the file, so an edit never loses a secret. New WiFi templates keep them in a git-ignored secrets.h.'],
   ] },
   { id: 'models', title: 'Models and providers', lede: 'Fourteen providers, cloud and local, and the tools to spend wisely across them.', items: [
     ['Bring your own API key', 'Paste a key for OpenAI, Anthropic, Google Gemini, xAI, Cerebras, Groq, DeepSeek, Mistral, OpenRouter or NVIDIA NIM. Maurf tests it right away.'],
@@ -50,7 +62,8 @@ const GROUPS = [
   { id: 'workspace', title: 'Editor and terminal', lede: 'A real editor and a fast terminal in the same window as your agents.', items: [
     ['A GPU terminal', 'Built on the Ghostty core with a WebGPU renderer. Plain terminals, Warp-style block terminals, and private terminals that are hidden from AI.'],
     ['CLI agents side by side', 'Launch Claude Code, Codex, Gemini CLI, Pi, OpenCode and Grok in terminals, several of each, with one notification and review flow.'],
-    ['CodeMirror editor', 'LSP for diagnostics and navigation, vim mode, format on save, and Markdown, web and media previews.'],
+    ['CodeMirror editor', 'LSP for diagnostics and navigation, vim mode, format on save, Markdown and web previews, and a media viewer that opens even a 1 GB video without loading the whole file.'],
+    ['Run File', 'Press Run on any open file: Python (with the project\'s venv), JavaScript, TypeScript, Rust, C, C++, Go, Java, C#, PHP, Ruby, Lua, shell and more run in their own terminal tab, with the exit code and time. Set your own command per file type.'],
     ['Spaces and split panes', 'Group tabs per project in Spaces, split panes in any direction, and jump anywhere from the command palette.'],
     ['Local and WSL', 'Work in local folders or inside WSL distributions on Windows.'],
   ] },
@@ -70,7 +83,7 @@ const GROUPS = [
 ---
 <Page
   title="Features: AI agents, multi-agent teams, 14 providers | Maurf"
-  description="Everything in Maurf, the desktop AI coding agent IDE: Ask, Plan and Agent modes, multi-agent Mission Control, 14 providers with your own key, and git diffs."
+  description="Everything in Maurf, the desktop AI coding agent IDE: Ask, Plan, Agent and Debug modes, multi-agent teams, Arduino and ESP32 firmware tools, and 14 providers."
   ogTitle="Everything in Maurf"
   crumbs={[{ name: 'Features', href: '/features/' }]}
   eyebrow="Features"
@@ -105,6 +118,8 @@ const GROUPS = [
       </ul>
       {g.id === 'multi-agent' && <p class="more"><a href="/multi-agent/">How multi-agent coding works in Maurf</a></p>}
       {g.id === 'models' && <p class="more"><a href="/docs/models-and-api-keys/">Get an API key and choose a model</a></p>}
+      {g.id === 'firmware' && <p class="more"><a href="/docs/firmware/">Set up Arduino, ESP32 and PlatformIO boards</a></p>}
+      {g.id === 'workspace' && <p class="more"><a href="/docs/run-file/">How Run File picks a command</a></p>}
       {g.id === 'privacy' && <p class="more"><a href="/security/">Read the security and privacy details</a></p>}
       {g.id === 'custom' && (
         <figure class="shot" style="margin-top: 32px">
@@ -117,7 +132,7 @@ const GROUPS = [
   <section class="sec-tight wrap" aria-labelledby="soon-title">
     <div class="note">
       <h2 id="soon-title" style="margin: 0 0 8px; font-size: 18px">Something missing?</h2>
-      <p style="margin: 0">This page lists only what ships today. Tell us what you need on the <a href="https://github.com/DilazizSingh/maurf/issues">issue tracker</a>, or see what is planned on the <a href="/about/#roadmap">roadmap</a>.</p>
+      <p style="margin: 0">This page lists only what ships today. <a href={mailto('Feature request')}>Email us</a> what you need, or see what is planned on the <a href="/about/#roadmap">roadmap</a>.</p>
     </div>
   </section>
 </Page>

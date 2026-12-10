@@ -1,6 +1,7 @@
 ---
 import { getCollection } from 'astro:content';
 import Page from '../../layouts/Page.astro';
+import { mailto } from '../../data/site.mjs';
 
 const docs = (await getCollection('docs')).sort((a, b) => a.data.order - b.data.order);
 const SECTIONS = ['Start here', 'Agents', 'Models', 'Workspace', 'Help'] as const;
@@ -13,7 +14,7 @@ const SECTIONS = ['Start here', 'Agents', 'Models', 'Workspace', 'Help'] as cons
   eyebrow="Documentation"
   h1="Maurf docs."
   lede="Everything you need to set Maurf up and get real work done with its agents. New here? Start with the setup guide; it takes about ten minutes."
-  cta={{ title: 'Stuck on something?', text: 'Check the troubleshooting guide, or ask on the issue tracker. Docs feedback is welcome too.', primary: { href: '/docs/troubleshooting/', label: 'Troubleshooting' }, secondary: { href: 'https://github.com/DilazizSingh/maurf/issues', label: 'Ask on GitHub' } }}
+  cta={{ title: 'Stuck on something?', text: 'Check the troubleshooting guide, or email us. Docs feedback is welcome too.', primary: { href: '/docs/troubleshooting/', label: 'Troubleshooting' }, secondary: { href: mailto('Maurf help'), label: 'Email us' } }}
 >
   <div class="wrap">
     <div class="search">

@@ -1,6 +1,7 @@
 ---
 import Logo from './Logo.astro';
-import { FOOTER, SITE } from '../data/site.mjs';
+import People from './People.astro';
+import { FOOTER, PEOPLE } from '../data/site.mjs';
 const year = new Date().getUTCFullYear();
 ---
 <footer class="foot">
@@ -8,7 +9,8 @@ const year = new Date().getUTCFullYear();
     <div class="foot-top">
       <div class="foot-brand">
         <a class="foot-logo" href="/" aria-label="Maurf home"><Logo decorative /></a>
-        <p>The desktop AI coding agent IDE built in Rust. Free and open source, with your own API keys.</p>
+        <p>The desktop AI coding agent IDE built in Rust. Free to use, with your own API keys.</p>
+        <p class="foot-made">Made by {PEOPLE.map((p) => p.name).join(' and ')}.</p>
         <p><a class="btn btn-lime btn-sm" href="/download/">Download Maurf</a></p>
       </div>
       {FOOTER.map((col) => (
@@ -19,8 +21,8 @@ const year = new Date().getUTCFullYear();
       ))}
     </div>
     <div class="foot-base">
-      <span>© {year} Maurf. Apache-2.0 licensed.</span>
-      <span>Questions? <a href={`mailto:${SITE.email}`}>{SITE.email}</a></span>
+      <span>© {year} Maurf. All rights reserved.</span>
+      <div class="foot-contact"><span>Contact</span><People variant="compact" /></div>
     </div>
   </div>
 </footer>

@@ -1,0 +1,80 @@
+---
+// One error page for every status code: the code itself huge (readable across a room), what happened, and a way on.
+import Layout from '../layouts/Layout.astro';
+import { ERRORS } from '../data/errors.mjs';
+import { mailto } from '../data/site.mjs';
+
+interface Props { code: keyof typeof ERRORS }
+const { code } = Astro.props;
+const e = ERRORS[code];
+const LINKS = [
+  ['/download/', 'Download', 'Maurf for macOS, Windows and Linux.'],
+  ['/docs/', 'Docs', 'Setup, models and API keys, agents and boards.'],
+  ['/demo/', 'Live demo', 'Try the agent in your browser.'],
+  ['/features/', 'Features', 'Everything Maurf does today.'],
+  ['/blog/', 'Blog', 'Guides on agentic coding and AI models.'],
+  ['/', 'Home', 'Start from the beginning.'],
+];
+---
+<Layout title={`${code} ${e.name} | Maurf`} description={`Error ${code} (${e.name.toLowerCase()}) on maurf.com. Find Maurf's download, docs, live demo and blog from here.`} noindex>
+  <main id="main" class="page err" tabindex="-1">
+    <section class="wrap">
+      <div class="err-code" aria-hidden="true">
+        {String(code).split('').map((d, i) => <span class="err-digit" style={`--i: ${i}`}>{d}</span>)}
+      </div>
+      <div class="err-track" aria-hidden="true">
+        <span class="err-worm">{[0, 1, 2, 3, 4].map((k) => <i style={`--k: ${k}`}></i>)}<i class="head" style="--k: 5"></i></span>
+      </div>
+      <p class="eyebrow">Error {code} · {e.name}</p>
+      <h1><span class="sr-only">Error {code}: </span>{e.title}</h1>
+      <p class="lede">{e.text}</p>
+      {e.server && (
+        <div class="ctas">
+          <button class="btn btn-lime" type="button" onclick="location.reload()">Try again</button>
+          <a class="btn btn-ghost" href="/">Go to the home page</a>
+        </div>
+      )}
+      <ul class="grid" style="--cols: 3">
+        {LINKS.map(([href, title, text]) => (
+          <li><a class="tile tile-link" href={href}><h2>{title}</h2><p>{text}</p></a></li>
+        ))}
+      </ul>
+      <p class="caption">Think this should work? <a href={mailto(`Broken link (${code})`)}>Email us</a>.</p>
+    </section>
+  </main>
+</Layout>
+
+<style>
+  .err .wrap { padding-block: clamp(24px, 6vh, 72px) clamp(56px, 10vh, 120px); }
+  /* The code fills the width of the page: seen from across the room, not just from the chair. */
+  .err-code {
+    display: flex; margin: 0 0 0 -0.035em;
+    font-size: clamp(150px, min(68vw, 86svh), 900px); font-weight: 800; font-stretch: 75%;
+    line-height: 0.8; letter-spacing: -0.01em; font-variant-numeric: tabular-nums;
+    color: var(--accent); user-select: none;
+  }
+  .err-digit { display: inline-block; }
+  html.motion .err-digit { animation: err-rise 0.6s var(--ease) both; animation-delay: calc(var(--i) * 90ms); }
+  @keyframes err-rise { from { opacity: 0; transform: translateY(18%); } }
+
+  /* The caterpillar crawls under the code; coral head: this needs you. */
+  .err-track { position: relative; height: 3em; margin: clamp(10px, 2vh, 20px) 0 clamp(20px, 4vh, 40px); overflow: hidden; font-size: clamp(9px, 1.4vw, 18px); border-bottom: 1px solid var(--fg-08); }
+  .err-worm { position: absolute; left: 6%; bottom: 0.5em; display: flex; align-items: flex-end; gap: 0.3em; }
+  .err-worm i { width: 1em; height: 1em; border-radius: 50%; background: var(--seg); }
+  .err-worm i.head { width: 1.5em; height: 1.5em; background: var(--attention); }
+  html.motion .err-worm { animation: err-crawl 9s linear infinite; }
+  html.motion .err-worm i { animation: err-bob 0.5s ease-in-out infinite alternate; animation-delay: calc(var(--k) * -0.1s); }
+  @keyframes err-crawl { from { left: -10em; } to { left: 100%; } }
+  @keyframes err-bob { to { transform: translateY(-0.45em); } }
+
+  .err .eyebrow { font-size: clamp(13px, 1.2vw, 16px); }
+  .err h1 { max-width: 18ch; margin: 0; font-size: clamp(36px, 5.4vw, 72px); font-weight: 700; font-stretch: 88%; line-height: 1; letter-spacing: -0.03em; }
+  .err .lede { max-width: 56ch; margin: 20px 0 32px; font-size: clamp(17px, 1.5vw, 20px); color: var(--fg-80); }
+  .err .ctas { display: flex; flex-wrap: wrap; gap: 12px; margin: -8px 0 40px; }
+  .err ul { margin: 0; padding: 0; list-style: none; }
+  .err .tile { display: block; height: 100%; }
+  .err h2 { margin: 0 0 6px; font-size: 20px; }
+  .err .caption { margin-top: 24px; }
+  .err .caption a { color: var(--accent); }
+  @media (max-width: 560px) { .err .ctas .btn { width: 100%; } }
+</style>

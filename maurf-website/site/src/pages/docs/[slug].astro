@@ -2,6 +2,7 @@
 import { getCollection, render } from 'astro:content';
 import Page from '../../layouts/Page.astro';
 import { article } from '../../lib/schema.mjs';
+import { mailto } from '../../data/site.mjs';
 
 export async function getStaticPaths() {
   const docs = await getCollection('docs');
@@ -47,7 +48,7 @@ const next = ordered[i + 1];
     </aside>
     <article class="prose doc-body">
       <Content />
-      <p class="doc-updated mono">Last updated <time datetime={day}>{day}</time> · <a href={`https://github.com/DilazizSingh/maurf/issues/new?title=${encodeURIComponent(`Docs: ${doc.data.h1}`)}`}>Suggest an edit</a></p>
+      <p class="doc-updated mono">Last updated <time datetime={day}>{day}</time> · <a href={mailto(`Docs: ${doc.data.h1}`)}>Suggest an edit</a></p>
       <nav class="doc-pager" aria-label="Next and previous page">
         {prev ? <a href={`/docs/${prev.id}/`}><span class="mono">Previous</span>{prev.data.h1}</a> : <span />}
         {next && <a class="next" href={`/docs/${next.id}/`}><span class="mono">Next</span>{next.data.h1}</a>}

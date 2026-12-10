@@ -43,6 +43,10 @@ const ALLOWED: Record<string, { allows: string[]; why: string }> = {
     allows: ["backdrop filter"],
     why: "generated AI Element; scroll-to-bottom button exists only while scrolled up",
   },
+  "modules/ai/components/ImageAttachments.tsx": {
+    allows: ["backdrop filter", "filter blur"],
+    why: "image preview overlay, mounted only while open; the thumbnail is blurred only until the full image loads",
+  },
   "modules/ai/components/PlanDiffReview.tsx": {
     allows: ["backdrop filter"],
     why: "plan review overlay, mounted only during a review",

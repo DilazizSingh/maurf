@@ -1,6 +1,7 @@
 ---
 import Page from '../layouts/Page.astro';
-import { SITE } from '../data/site.mjs';
+import People from '../components/People.astro';
+import { PEOPLE, mailto } from '../data/site.mjs';
 
 // From the maintainers' own plan. Planned, not promised: order and scope can change.
 const ROADMAP = [
@@ -8,22 +9,23 @@ const ROADMAP = [
   ['Commit messages and pull requests', 'Draft a commit message or a PR description from the actual diff, edited by you before anything is committed or pushed.'],
   ['GitHub and Linear', 'With your own token: list issues and PRs, start a task from an issue, open a PR from an agent\'s branch, and send a failing check back to an agent.'],
   ['Design Mode', 'Click an element in the web preview to send its HTML, styles and a screenshot to the agent.'],
-  ['Drag, jump and split', 'Drop files and images into any agent prompt, jump to any tab, agent or file from one switcher, and split any panes side by side.'],
+  ['Drag, jump and split', 'Drop files into any agent prompt, jump to any tab, agent or file from one switcher, and split any panes side by side.'],
   ['Automations', 'Schedule a prompt on a repo, like a nightly dependency check, that runs locally in its own workspace and waits for your review.'],
   ['Agent memory as Markdown', 'Readable, editable instruction and memory files for every agent, kept in the project or globally.'],
   ['SSH remote workspaces', 'Run agents on a more powerful machine over SSH, with reconnects and remote previews.'],
+  ['Remote control on Android and iOS', 'Phone apps for remote control of Maurf on your computer.'],
   ['Code-signed installers', 'Signed and notarized builds, so Windows and macOS stop warning on first launch.'],
 ];
 ---
 <Page
   title="About Maurf: an AI agent IDE built in Rust, and what's next"
-  description="The story behind Maurf, the open-source multi-agent AI coding IDE: the idea, why it is built in Rust on Tauri, the roadmap, and how to give feedback or contribute."
+  description="The story behind Maurf, the free multi-agent AI coding IDE: the idea, why it is built in Rust on Tauri, the roadmap, and how to give feedback or contribute."
   ogTitle="About Maurf and the roadmap"
   crumbs={[{ name: 'About and roadmap', href: '/about/' }]}
   eyebrow="About and roadmap"
   h1="Agents should have a home, and you should hold the keys."
   lede="Maurf started from a simple frustration: AI agents were scattered across terminals, chat tabs and separate apps, and it was hard to tell which one was working, which one was stuck, and what each had changed."
-  cta={{ title: 'Help shape what comes next.', text: 'Tell us what slows you down. Feature requests and bug reports go straight to the people building Maurf.', primary: { href: SITE.newIssue, label: 'Open an issue on GitHub' }, secondary: { href: '/download/', label: 'Download Maurf' } }}
+  cta={{ title: 'Help shape what comes next.', text: 'Tell us what slows you down. Feature requests and bug reports go straight to the people building Maurf.', primary: { href: mailto('Maurf feedback'), label: 'Email us both' }, secondary: { href: '/download/', label: 'Download Maurf' } }}
 >
   <section class="wrap-narrow prose" aria-labelledby="vision-title">
     <h2 id="vision-title">The idea</h2>
@@ -44,8 +46,8 @@ const ROADMAP = [
       <li><strong>Simple by default:</strong> it should work on first launch without reading a manual.</li>
     </ul>
 
-    <h2 id="open-source">Open source</h2>
-    <p>Maurf is licensed under Apache-2.0 and developed in the open on <a href={SITE.repo}>GitHub</a>. It builds on an existing Apache-2.0 open-source editor codebase, which is why the repository's history is older than the Maurf name.</p>
+    <h2 id="free">Free, and built on open source</h2>
+    <p>Maurf is free to download and use, with no account and no subscription. It builds on an existing Apache-2.0 open-source editor codebase and on many open-source libraries, which keep their own licenses and notices inside the app.</p>
   </section>
 
   <section class="sec-tight wrap" id="roadmap" aria-labelledby="roadmap-title">
@@ -58,20 +60,25 @@ const ROADMAP = [
         <li class="tile"><span class="soon mono">Planned</span><h3>{t}</h3><p>{d}</p></li>
       ))}
     </ul>
-    <p class="caption">Not planned for now: a mobile app, a hosted plugin marketplace, or anything that needs a Maurf server or account.</p>
+    <p class="caption">Not planned for now: a hosted plugin marketplace, or anything that needs a Maurf server or account.</p>
   </section>
 
-  <section class="sec-tight wrap-narrow prose" aria-labelledby="feedback-title">
-    <h2 id="feedback-title">Feedback and contact</h2>
-    <ul>
-      <li><strong>Bugs and feature requests:</strong> <a href={SITE.issues}>the issue tracker on GitHub</a>.</li>
-      <li><strong>Security problems:</strong> email <a href={`mailto:${SITE.email}`}>{SITE.email}</a> instead of filing a public issue.</li>
-      <li><strong>Everything else:</strong> <a href={`mailto:${SITE.email}`}>{SITE.email}</a> or <a href={`mailto:${SITE.emailWork}`}>{SITE.emailWork}</a>.</li>
+  <section class="sec-tight wrap-narrow" id="contact" aria-labelledby="feedback-title">
+    <div class="prose">
+      <h2 id="feedback-title">Who makes Maurf</h2>
+      <p>Maurf is made by {PEOPLE.map((p) => p.name).join(' and ')}. Write to either of us, or to both at once.</p>
+    </div>
+    <People variant="cards" />
+    <ul class="prose contact-list">
+      <li><strong>Bugs and feature requests:</strong> <a href={mailto('Maurf feedback')}>email us both</a> with your Maurf version from <strong>Settings → About</strong>.</li>
+      <li><strong>Security problems:</strong> <a href={mailto('Maurf security')}>email us both</a> and we will reply privately.</li>
     </ul>
   </section>
 </Page>
 
 <style>
   .road { margin: 0; padding: 0; list-style: none; }
+  .people-cards { margin-top: 8px; }
+  .contact-list { margin: 24px 0 0; padding-left: 20px; }
   .soon { display: inline-block; margin-bottom: 12px; padding: 2px 8px; border-radius: 999px; border: 1px dashed var(--fg-24); font-size: 11.5px; color: var(--fg-64); }
 </style>

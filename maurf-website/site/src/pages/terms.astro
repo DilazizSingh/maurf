@@ -1,38 +1,51 @@
 ---
 import Page from '../layouts/Page.astro';
+import People from '../components/People.astro';
 import { SITE } from '../data/site.mjs';
-const updated = '2026-12-09';
+const updated = SITE.legalUpdated;
 ---
 <Page
   title="Terms of use | Maurf"
-  description="Terms for using the maurf.com website and the Maurf desktop app, which is open source under the Apache-2.0 license. Draft pending legal review."
+  description="The terms for downloading and using the Maurf desktop app and the maurf.com website. Maurf is free to download and use for personal and commercial work."
   crumbs={[{ name: 'Terms', href: '/terms/' }]}
+  eyebrow={`Effective ${updated}`}
   h1="Terms of use"
-  lede="Maurf is free, open-source software. These terms cover the website; the app itself is licensed under Apache-2.0."
+  lede="Maurf is free software. These terms explain what you agree to when you download it and use the website, in plain language."
   cta={false}
 >
   <article class="wrap-narrow prose">
-    <div class="note warn"><p style="margin:0"><strong>Draft.</strong> These terms are a plain-language draft written for the Maurf maintainers to review with a legal professional before relying on them. Last updated <time datetime={updated}>{updated}</time>.</p></div>
+    <h2 id="accept">Accepting these terms</h2>
+    <p>By downloading, installing or using the Maurf desktop app, or using maurf.com, you agree to these terms and to the <a href="/privacy/">privacy policy</a>. The download page asks you to confirm this before your first download, and again whenever these documents change. If you don't agree, don't download or use Maurf.</p>
 
-    <h2>The software</h2>
-    <p>The Maurf desktop app is licensed under the <a href={SITE.license}>Apache License 2.0</a>. That license governs your use, copying, modification and distribution of the app. As the license says, the software is provided "as is", without warranties or conditions of any kind.</p>
+    <h2 id="software">Your license to use Maurf</h2>
+    <p>Maurf is free: there is no subscription, no account and no paid tier. We give you a free, non-exclusive, non-transferable license to download, install and use the Maurf desktop app on your own devices, for personal and commercial work. The code you write with Maurf is yours.</p>
+    <p>You may not sell, rent or sublicense Maurf, redistribute modified or repackaged copies, or remove its notices. Point others to maurf.com to download it instead of sharing installers, so everyone gets the current, checked version. Maurf includes open-source components that stay under their own licenses; their notices ship inside the app, and nothing here limits the rights those licenses give you.</p>
 
-    <h2>AI agents act on your instructions</h2>
-    <p>Maurf lets AI models read your files, propose changes and, with the permissions you choose, edit files and run commands on your computer. You decide which actions need approval and whether to accept each change. You are responsible for reviewing what agents do, for keeping backups, and for how you use the output.</p>
+    <h2 id="agents">AI agents act on your instructions</h2>
+    <p>Maurf lets AI models read your files, propose changes and, with the permissions you choose, edit files and run commands on your computer. You decide which actions need approval and whether to accept each change. AI output can be wrong, insecure or incomplete. You are responsible for reviewing what agents do, for keeping backups, and for how you use the output.</p>
 
-    <h2>Third-party models and services</h2>
-    <p>When you connect a model provider such as OpenAI, Anthropic, Google or OpenRouter, your use of that provider is governed by your agreement with them, including their usage policies and prices. Maurf is not affiliated with or endorsed by any provider, and provider names and logos belong to their owners. The same applies to CLI agents you run inside Maurf.</p>
+    <h2 id="hardware">Firmware and physical hardware</h2>
+    <p>Maurf can compile and upload firmware to microcontroller boards and write to their serial ports. Uploads, serial writes and library installs by an agent wait for your approval. Firmware controls real hardware: a wrong pin, voltage or timing can damage a board or anything connected to it. You are responsible for the circuits you build, for checking firmware before you upload it, and for using hardware safely.</p>
 
-    <h2>The website</h2>
-    <p>You may read, link to and share pages of maurf.com. Do not try to disrupt the site or access it in ways that harm it or other visitors. The site's content is provided for information and may change at any time. The live demo is a simulation with scripted data and does not call any AI model.</p>
+    <h2 id="third-party">Third-party models, tools and services</h2>
+    <p>When you connect a model provider such as OpenAI, Anthropic, Google or OpenRouter, your use of it is governed by your agreement with that provider, including its usage policies and prices, which you pay directly. The same applies to CLI agents you run inside Maurf, and to toolchains and libraries such as arduino-cli, PlatformIO and the libraries they install, each under its own license. Maurf is not affiliated with or endorsed by any of them, and their names and logos belong to their owners.</p>
 
-    <h2>Trademarks</h2>
-    <p>The Maurf name, the caterpillar mark and the wordmark identify the project. The Apache-2.0 license does not grant permission to use them; please ask before using them in a way that suggests endorsement.</p>
+    <h2 id="use">Using Maurf responsibly</h2>
+    <p>Use Maurf in line with the law and with the policies of the services you connect. Don't use the website or downloads to distribute malware, to attack the site or other people, or to pass off a modified build as an official Maurf release.</p>
 
-    <h2>Limitation of liability</h2>
-    <p>To the extent the law allows, the Maurf maintainers are not liable for any damages arising from your use of the website or the software, including lost data or code changed by an AI agent.</p>
+    <h2 id="website">The website</h2>
+    <p>You may read, link to and share pages of maurf.com. Don't try to disrupt the site or access it in ways that harm it or other visitors. Content is provided for information and may change at any time. The live demo is a simulation with scripted data and does not call any AI model.</p>
 
-    <h2>Changes and contact</h2>
-    <p>We may update these terms; the date above shows the latest version. Questions: <a href={`mailto:${SITE.email}`}>{SITE.email}</a>.</p>
+    <h2 id="trademarks">Trademarks</h2>
+    <p>The Maurf name, the caterpillar mark and the wordmark identify the project. Your license to use the app does not include them; please ask before using them in a way that suggests endorsement.</p>
+
+    <h2 id="warranty">No warranty</h2>
+    <p>As the license says, Maurf is provided "as is", without warranties or conditions of any kind, including fitness for a particular purpose. We don't promise that it will be error-free, always available, or that updates will keep every feature.</p>
+
+    <h2 id="liability">Limitation of liability</h2>
+    <p>To the extent the law allows, the Maurf maintainers are not liable for any damages arising from your use of the website or the software, including lost data, code changed by an AI agent, charges from your model provider, or damaged hardware. Some places don't allow these limits; there, they apply as far as the law permits.</p>
+
+    <h2 id="changes">Changes and contact</h2>
+    <p>We may update these terms. The date at the top shows the current version, and the download page asks you to agree again after a change. Questions: email <People subject="Maurf terms" />.</p>
   </article>
 </Page>

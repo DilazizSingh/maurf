@@ -1,6 +1,7 @@
 ---
 import Page from '../layouts/Page.astro';
-import { SITE } from '../data/site.mjs';
+import People from '../components/People.astro';
+import { mailto } from '../data/site.mjs';
 ---
 <Page
   title="Security and privacy: what Maurf sends, stores and protects"
@@ -10,7 +11,7 @@ import { SITE } from '../data/site.mjs';
   eyebrow="Security and privacy"
   h1="Your code, your keys, your call."
   lede="Maurf runs on your computer and has no server of its own. This page explains exactly what stays on your machine, what goes to the model provider you choose, and the guard rails between an AI agent and your files."
-  cta={{ title: 'Read the code yourself.', text: 'Maurf is open source under Apache-2.0. Every claim on this page can be checked in the repository.', primary: { href: SITE.repo, label: 'View the source on GitHub' }, secondary: { href: '/download/', label: 'Download Maurf' } }}
+  cta={{ title: 'Questions about security?', text: 'Email us before you trust Maurf with your code, and report security problems privately the same way.', primary: { href: mailto('Maurf security'), label: 'Email the maintainers' }, secondary: { href: '/download/', label: 'Download Maurf' } }}
 >
   <section class="wrap" aria-labelledby="summary-title">
     <h2 id="summary-title" class="sr-only">Summary</h2>
@@ -63,6 +64,6 @@ import { SITE } from '../data/site.mjs';
     <p>Maurf contains no analytics or telemetry. Token counts and costs are kept in a local database for your usage view; they never include prompts, replies or keys, and they are not sent anywhere.</p>
 
     <h2 id="report">Report a security issue</h2>
-    <p>Please email <a href={`mailto:${SITE.email}`}>{SITE.email}</a> with the details instead of opening a public issue. We will reply as soon as we can and credit you if you like.</p>
+    <p>Please email <People subject="Maurf security" /> with the details instead of opening a public issue. We will reply as soon as we can and credit you if you like.</p>
   </section>
 </Page>

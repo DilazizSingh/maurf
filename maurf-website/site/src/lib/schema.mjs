@@ -1,5 +1,5 @@
 // JSON-LD builders. Only facts the site can stand behind: no ratings or reviews until real ones exist.
-import { SITE, abs } from '../data/site.mjs';
+import { PEOPLE, SITE, abs } from '../data/site.mjs';
 import { PLATFORMS } from './releases.mjs';
 
 const ORG_ID = `${SITE.url}/#organization`;
@@ -10,8 +10,9 @@ export const organization = () => ({
   name: SITE.name,
   url: SITE.url,
   logo: abs('/apple-touch-icon.png'),
-  email: SITE.email,
-  sameAs: SITE.social.map((s) => s.url),
+  email: PEOPLE.map((p) => p.email),
+  founder: PEOPLE.map((p) => ({ '@type': 'Person', name: p.name, email: p.email })),
+  ...(SITE.social.length ? { sameAs: SITE.social.map((s) => s.url) } : {}),
 });
 
 export const website = () => ({
@@ -39,12 +40,10 @@ export function softwareApplication(release) {
     downloadUrl: files.length ? files : abs('/download/'),
     installUrl: abs('/download/'),
     ...(release ? { softwareVersion: release.version, ...(release.date ? { datePublished: release.date.slice(0, 10) } : {}) } : {}),
-    license: 'https://www.apache.org/licenses/LICENSE-2.0',
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     publisher: { '@id': ORG_ID },
     screenshot: abs('/images/workspace-dark.webp'),
-    codeRepository: SITE.repo,
   };
 }
 

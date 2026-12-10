@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
@@ -5,6 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { defineConfig, type PluginOption, type UserConfig } from "vite";
 import Inspect from "vite-plugin-inspect";
+import { configDefaults } from "vitest/config";
 
 const host = process.env.TAURI_DEV_HOST;
 const rootDir = import.meta.dirname;
@@ -143,6 +145,8 @@ function lazyChunk(id: string): string | null {
 
 // https://vite.dev/config/
 export default defineConfig(async ({ mode }): Promise<UserConfig> => ({
+  // The website (maurf-website/) has its own node:test suite (`npm test` there); keep Vitest out of it.
+  test: { exclude: [...configDefaults.exclude, "maurf-website/**"] },
   plugins: [
     babel({
       presets: [reactCompilerPreset({ target: "19" })],

@@ -29,6 +29,7 @@ jobs:
       - run: npm run build
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASES_REPO: ${{ vars.RELEASES_REPO || github.repository }}
       - name: SEO audit (titles, headings, canonicals, internal links, JSON-LD, sitemap, orphans)
         run: npm run audit
       # 403 is accepted because provider consoles often refuse bots; 429 means rate limited, not broken.

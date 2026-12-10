@@ -3,7 +3,9 @@
 // GitHub REST API (CORS-enabled, used by the browser to pick up releases newer than the build).
 // Shared by the build (src/lib/github.mjs) and the download page script (src/scripts/download.js).
 
-export const REPO = 'DilazizSingh/maurf';
+// The public repository whose Releases hold the installers: the app's RELEASES_REPO variable once the code is private
+// (the Website workflow passes it to the build), else the app repository. The browser gets it from the download page.
+export const REPO = globalThis.process?.env?.RELEASES_REPO || 'DilazizSingh/maurf';
 
 // Keys match `downloads` in latest.json; `match` finds the same file among a release's API assets.
 export const PLATFORMS = [
@@ -79,4 +81,19 @@ export function isNewer(a, b) {
   if (!x.pre) return true;
   if (!y.pre) return false;
   return x.pre.localeCompare(y.pre, 'en', { numeric: true }) > 0;
+}
+
+/**
+ * The `## [version] - date` sections of the app's CHANGELOG.md, in file order. Same rule as the release workflow:
+ * a section runs until the next `## [` heading. Sections with no text are left out.
+ */
+export function changelogSections(md) {
+  const heads = [...md.matchAll(/^## \[([^\]]+)\](?:\s*-\s*(\d{4}-\d{2}-\d{2}))?.*$/gm)];
+  return heads
+    .map((m, k) => ({
+      version: m[1],
+      date: m[2] ?? null,
+      body: md.slice(m.index + m[0].length, heads[k + 1]?.index ?? md.length).trim(),
+    }))
+    .filter((s) => s.body);
 }

@@ -1,0 +1,20 @@
+---
+// Dhaval Gupta and Dilaziz Singh, always together and with equal weight (PEOPLE in site.mjs sets the order).
+// inline: a phrase inside a sentence. compact: one line each, for the footer. cards: side by side, for the About page.
+import { PEOPLE } from '../data/site.mjs';
+
+interface Props { variant?: 'inline' | 'compact' | 'cards'; subject?: string }
+const { variant = 'inline', subject = '' } = Astro.props;
+const href = (email: string) => `mailto:${email}${subject ? `?subject=${encodeURIComponent(subject)}` : ''}`;
+---
+{variant === 'inline' ? (
+  <span class="people-inline">{PEOPLE.map((p, i) => (
+    <>{i > 0 && ' and '}{p.name} (<a href={href(p.email)}>{p.email}</a>)</>
+  ))}</span>
+) : (
+  <ul class:list={['people', `people-${variant}`]}>
+    {PEOPLE.map((p) => (
+      <li><span class="people-name">{p.name}</span> <a href={href(p.email)}>{p.email}</a></li>
+    ))}
+  </ul>
+)}

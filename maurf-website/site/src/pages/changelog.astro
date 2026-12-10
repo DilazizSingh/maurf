@@ -1,62 +1,70 @@
 ---
+import { getCollection } from 'astro:content';
 import Page from '../layouts/Page.astro';
-import { SITE } from '../data/site.mjs';
+import { mailto } from '../data/site.mjs';
 import { releaseData } from '../lib/github.mjs';
 import { formatDate } from '../lib/releases.mjs';
 
-const { releases } = await releaseData();
+const { releases, latest } = await releaseData();
 const sorted = [...releases].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+// Notes come from CHANGELOG.md (the text each release was published from); GitHub's copy is the fallback.
+const changelog = new Map((await getCollection('changelog')).map((e) => [e.id, e.rendered?.html]));
+const notesFor = (r: (typeof releases)[number]) => changelog.get(r.tag.replace(/^v/, '')) || r.html;
 ---
 <Page
   title="Changelog: what's new in each Maurf release"
-  description="Every Maurf release, newest first, with the release notes from GitHub. Maurf is a free, open-source AI coding agent IDE for macOS, Windows and Linux."
+  description="Every Maurf release, newest first, with its release notes. Maurf is a free AI coding agent IDE for macOS, Windows and Linux, built in Rust."
   ogTitle="Maurf changelog"
   crumbs={[{ name: 'Changelog', href: '/changelog/' }]}
   eyebrow="Changelog"
   h1="What's new in Maurf."
   lede="Every release, newest first. Installed copies of Maurf update themselves; this page is the same list, with the notes from each release."
-  cta={{ title: 'Get the latest version.', primary: { href: '/download/', label: 'Download Maurf' }, secondary: { href: SITE.releases, label: 'All releases on GitHub' } }}
+  cta={{ title: 'Get the latest version.', primary: { href: '/download/', label: 'Download Maurf' }, secondary: { href: '/docs/updates/', label: 'How updates work' } }}
 >
   <section class="wrap-narrow" aria-label="Releases">
     {sorted.length === 0 ? (
-      <div class="note"><p style="margin:0">No releases yet. Watch the <a href={SITE.repo}>repository</a> on GitHub (Watch → Custom → Releases) to hear about the first one.</p></div>
+      <div class="note"><p style="margin:0">No releases yet. The first one will appear here, and on the <a href="/download/">download page</a>.</p></div>
     ) : (
       <ol class="releases">
         {sorted.map((r) => (
           <li class="release" id={r.tag}>
-            <header>
+            <header class="release-head">
               <h2><a href={`#${r.tag}`}>{r.name}</a></h2>
               <p class="mono meta">
                 <time datetime={r.date}>{formatDate(r.date)}</time>
+                {latest && r.tag === `v${latest.version}` && <span class="badge is-latest">Latest</span>}
                 {r.prerelease && <span class="badge">Pre-release</span>}
-                · <a href={r.url}>On GitHub</a>
               </p>
             </header>
-            {r.html ? <div class="prose" set:html={r.html} /> : <p class="muted">No notes for this release.</p>}
+            {notesFor(r) ? <div class="prose release-notes" set:html={notesFor(r)} /> : <p class="muted">No notes for this release.</p>}
           </li>
         ))}
       </ol>
     )}
-    <p class="caption">Release notes are written in the app's CHANGELOG.md and published with each GitHub release. This page is rebuilt when a new release appears.</p>
+    <p class="caption">This page is rebuilt within minutes of every release, so it always lists the latest version, and the download page links that version's installers and checksums at the same time.</p>
   </section>
 
   <section class="sec-tight wrap-narrow prose" aria-labelledby="how-releases">
     <h2 id="how-releases">How Maurf releases work</h2>
     <p><strong>Version numbers.</strong> A patch release (1.0.1) fixes bugs, a minor release (1.1.0) adds features, and a version with <code>-beta</code> in it is a test build for the Beta channel.</p>
-    <p><strong>Updating.</strong> You don't need this page to stay current. Installed copies check GitHub about 20 seconds after launch and every 6 hours, show a small notice when an update is ready, and install it only when you click. Every update is checked against a signature and a checksum before it installs. Details in the <a href="/docs/updates/">updates guide</a>.</p>
+    <p><strong>Updating.</strong> You don't need this page to stay current. Installed copies check for updates about 20 seconds after launch and every 6 hours, show a small notice when an update is ready, and install it only when you click. Every update is checked against a signature and a checksum before it installs. Details in the <a href="/docs/updates/">updates guide</a>.</p>
     <p><strong>Channels.</strong> Stable is the default. Choose Beta in <strong>Settings → General → Updates</strong> to get test builds earlier.</p>
     <p><strong>Your data.</strong> Before a new version first starts, Maurf backs up your settings, chats and agent state and migrates them if needed. If anything goes wrong, the backup is put back.</p>
-    <p><strong>Found a problem in a release?</strong> <a href={SITE.issues}>Open an issue</a> with your version number from <strong>Settings → About</strong>.</p>
+    <p><strong>Found a problem in a release?</strong> <a href={mailto('Maurf bug')}>Email us</a> with your version number from <strong>Settings → About</strong>.</p>
   </section>
 </Page>
 
 <style>
-  .releases { margin: 0; padding: 0; list-style: none; }
-  .release { padding: 32px 0; border-top: 1px solid var(--fg-08); }
-  .release h2 { margin: 0; font-size: 28px; letter-spacing: -0.015em; }
+  .releases { max-width: 960px; margin: 0; padding: 0; list-style: none; }
+  /* Version and date on the left and in view while you read; the notes on the right. One column on phones. */
+  .release { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px 48px; padding: 40px 0; border-top: 1px solid var(--fg-08); }
+  .release-head { position: sticky; top: calc(var(--nav-h) + 24px); align-self: start; }
+  .release h2 { margin: 0; font-size: 28px; font-weight: 700; font-stretch: 88%; line-height: 1.1; letter-spacing: -0.02em; }
   .release h2 a { text-decoration: none; }
-  .meta { margin: 6px 0 18px; font-size: 13px; color: var(--fg-64); }
-  .meta a, .note a { color: var(--accent); }
-  .badge { margin-left: 8px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--fg-24); font-size: 11.5px; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 13px; color: var(--fg-64); }
+  .note a { color: var(--accent); }
+  .badge { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--fg-24); font-size: 11.5px; line-height: 1.6; }
+  .badge.is-latest { border-color: var(--lime); background: var(--lime); color: var(--black); }
+  @media (max-width: 760px) { .release { grid-template-columns: 1fr; padding: 32px 0; } .release-head { position: static; } }
   .muted { color: var(--fg-64); }
 </style>

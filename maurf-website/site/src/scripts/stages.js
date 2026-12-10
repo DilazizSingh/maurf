@@ -1,5 +1,6 @@
 // The six blocks of the "How it works" journey, in order. Edit a stage here and the block, its faces and its panel follow.
-// front / face / side: block surfaces (d1 = #181818, d2 = #242424, lime, white). front shows first, face is revealed by the flip.
+// front / face / side: block surfaces (d1, d2 = the two cube tones of the current theme, --cube-1 and --cube-2; lime; white).
+// front shows first, face is revealed by the flip.
 // tier: the role's default model tier from credits.js, so this section and the picker never disagree. null = a human step.
 import { ROLES } from './credits.js';
 

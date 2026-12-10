@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectOS, formatSize, fromApiRelease, fromLatestJson, isNewer } from './releases.mjs';
+import { changelogSections, detectOS, formatSize, fromApiRelease, fromLatestJson, isNewer } from './releases.mjs';
 
 const dl = (name, size = 1) => ({ url: `https://x/${name}`, name, size, sha256: 'ab' });
 
@@ -58,4 +58,13 @@ test('sizes', () => {
   assert.equal(formatSize(18770841), '18.8 MB');
   assert.equal(formatSize(165595640), '166 MB');
   assert.equal(formatSize(null), '');
+});
+
+test('changelog sections split on version headings, keep dates and skip empty ones', () => {
+  const md = '# Changelog\n\nIntro.\n\n## [1.0.0] - 2027-01-02\n\n### Fixes\n\n- One\n\n## [0.9.1]\n\n## [0.9.0] - 2026-12-09\n\nFirst.\n';
+  assert.deepEqual(changelogSections(md), [
+    { version: '1.0.0', date: '2027-01-02', body: '### Fixes\n\n- One' },
+    { version: '0.9.0', date: '2026-12-09', body: 'First.' },
+  ]);
+  assert.deepEqual(changelogSections('# Changelog\n'), []);
 });

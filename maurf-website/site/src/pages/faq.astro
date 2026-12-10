@@ -1,14 +1,15 @@
 ---
 import Page from '../layouts/Page.astro';
-import { SITE } from '../data/site.mjs';
+import { PEOPLE, mailto } from '../data/site.mjs';
 import { faqPage } from '../lib/schema.mjs';
 
 // `a` is the plain-text answer (also used in FAQPage JSON-LD); `more` adds a link under it.
 const GROUPS = [
   { title: 'The basics', items: [
-    { q: 'What is Maurf?', a: 'Maurf is a free, open-source desktop AI coding agent IDE built in Rust. It combines a code editor, a GPU terminal, git and AI agents in one window. The agents read your code, run commands and propose changes as diffs, and several of them can work together on one goal. You approve what they do and accept or reject every change.', more: { href: '/features/', label: 'See all features' } },
-    { q: 'Is Maurf free?', a: 'Yes. Maurf is free and open source under the Apache-2.0 license. There is no subscription and no Maurf account. The AI models are billed by the provider you choose, through your own API key, at that provider\'s prices. Local models such as those run with Ollama cost nothing to use, and OpenRouter and NVIDIA NIM offer some free models.', more: { href: '/blog/bring-your-own-api-key/', label: 'How bring-your-own-key works' } },
-    { q: 'Which platforms does Maurf run on?', a: 'macOS 13 or later on Apple Silicon and Intel, Windows 10 and 11 (64-bit), and Linux x64 as an AppImage, a .deb package or an .rpm package.', more: { href: '/download/', label: 'Download Maurf' } },
+    { q: 'What is Maurf?', a: 'Maurf is a free desktop AI coding agent IDE built in Rust. It combines a code editor, a GPU terminal, git and AI agents in one window. The agents read your code, run commands and propose changes as diffs, and several of them can work together on one goal. You approve what they do and accept or reject every change.', more: { href: '/features/', label: 'See all features' } },
+    { q: 'Is Maurf free?', a: 'Yes. Maurf is free to download and use, for personal and commercial work. There is no subscription, no paid tier and no Maurf account. The AI models are billed by the provider you choose, through your own API key, at that provider\'s prices. Local models such as those run with Ollama cost nothing to use, and OpenRouter and NVIDIA NIM offer some free models.', more: { href: '/blog/bring-your-own-api-key/', label: 'How bring-your-own-key works' } },
+    { q: 'Which platforms does Maurf run on?', a: 'macOS 13 or later on Apple Silicon and Intel, Windows 10 and 11 (64-bit), and Linux x64 as an AppImage, a .deb package or an .rpm package. Android and iOS apps for remote control are coming soon.', more: { href: '/download/', label: 'Download Maurf' } },
+    { q: 'Who makes Maurf?', a: `Maurf is an independent project made by ${PEOPLE.map((p) => p.name).join(' and ')}. You can reach them at ${PEOPLE.map((p) => p.email).join(' and ')}.`, more: { href: '/about/#contact', label: 'About the people behind Maurf' } },
     { q: 'Who is Maurf for?', a: 'Developers who work with AI coding agents every day: solo developers and small teams shipping products, students learning to code, and anyone getting to know an unfamiliar codebase. It suits people who want agents to do real work but still review every change.', more: { href: '/use-cases/', label: 'Use cases' } },
   ] },
   { title: 'Models and keys', items: [
@@ -25,9 +26,10 @@ const GROUPS = [
     { q: 'How is Maurf different from a normal editor with a chat sidebar?', a: 'In a chat sidebar, one model answers in one conversation. In Maurf, agents are part of the workspace: they run commands in real terminals, propose changes as reviewable diffs with checkpoints, and several specialist agents can split a big goal and work in parallel in isolated copies of your project. External CLI agents like Claude Code and Codex run side by side in the same notification and review flow.', more: { href: '/blog/what-is-an-agentic-ide/', label: 'What is an agentic IDE?' } },
     { q: 'What is multi-agent coding?', a: 'Multi-agent coding splits one goal across several AI agents with different jobs, such as planning, backend, frontend and testing. In Maurf an orchestrator drafts the plan, you approve it, the agents work in parallel in isolated copies and talk to each other, and the merged result is tested before you review it.', more: { href: '/multi-agent/', label: 'Multi-agent in Maurf' } },
     { q: 'Can I use Claude Code, Codex or Gemini CLI inside Maurf?', a: 'Yes. The agent launcher runs Claude Code, Codex, Gemini CLI, Pi, OpenCode and Grok in terminals side by side, several of each. Install them the usual way first. Maurf tells you when any of them is done or needs you.', more: { href: '/docs/cli-agents/', label: 'CLI agents' } },
+    { q: 'Can Maurf program Arduino and ESP32 boards?', a: 'Yes. Open an Arduino sketch, a PlatformIO project or an embedded Rust project and Maurf shows a firmware toolbar: pick the board and port, Verify, Upload and open the Serial Monitor and Plotter. It decodes ESP32 and ESP8266 crashes, manages libraries and examples, and the agent knows your board. Uploads by the agent wait for your approval, and WiFi passwords in sketches are hidden from the model.', more: { href: '/docs/firmware/', label: 'Firmware and boards' } },
     { q: 'How do updates work?', a: 'Maurf checks for a new version about 20 seconds after launch and then every 6 hours. When one is ready, a small notice appears; nothing installs until you click Update now. Every update is verified against a signature and a checksum first. You can choose the Stable or Beta channel, or turn automatic checks off.', more: { href: '/docs/updates/', label: 'Updates' } },
-    { q: 'Why does Windows or macOS warn me when I open Maurf?', a: 'The current installers are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper ask you to confirm the first launch. On Windows click More info, then Run anyway. On macOS open System Settings, Privacy & Security, and click Open Anyway. You can check the download against the SHA-256 checksum on the download page.', more: { href: '/download/', label: 'Download and verify' } },
-    { q: 'How do I report a bug or ask for a feature?', a: 'Open an issue on GitHub at github.com/DilazizSingh/maurf/issues. For security problems, email the maintainers instead of filing a public issue.', more: { href: SITE.issues, label: 'Open the issue tracker' } },
+    { q: 'Why does Windows or macOS warn me when I open Maurf?', a: 'The Windows and macOS installers are not code-signed yet. Code signing tells your system who published an app, and it needs a paid Apple Developer ID and a Windows code-signing certificate, both renewed every year after an identity check. Maurf is a young, independent, free project, so we ship unsigned builds first and will sign them as soon as we can. Until then Windows SmartScreen and macOS Gatekeeper ask you to confirm the first launch: on Windows click More info, then Run anyway; on macOS open System Settings, Privacy & Security, and click Open Anyway. You can check the download against the SHA-256 checksum on the download page.', more: { href: '/download/#unsigned', label: 'Why the builds are unsigned' } },
+    { q: 'How do I report a bug or ask for a feature?', a: `Email ${PEOPLE.map((p) => `${p.name} (${p.email})`).join(' and ')} with your Maurf version (Settings, About), your operating system, what you did and what happened. Security problems go to the same addresses and get a private reply.`, more: { href: mailto('Maurf feedback'), label: 'Email us both' } },
   ] },
 ];
 const all = GROUPS.flatMap((g) => g.items);
@@ -39,7 +41,7 @@ const all = GROUPS.flatMap((g) => g.items);
   crumbs={[{ name: 'FAQ', href: '/faq/' }]}
   eyebrow="FAQ"
   h1="Questions, answered plainly."
-  lede="The things people ask most about Maurf. If yours is missing, open an issue and we will add it."
+  lede="The things people ask most about Maurf. If yours is missing, email us and we will add it."
   schema={[faqPage(all)]}
 >
   <section class="wrap-narrow faq" aria-label="Frequently asked questions">

@@ -1,0 +1,11 @@
+---
+// /error/400/ ... /error/504/: the host serves these for its own errors (public/.htaccess). 404 is /404.html.
+import ErrorPage from '../../components/ErrorPage.astro';
+import { ERRORS } from '../../data/errors.mjs';
+
+export function getStaticPaths() {
+  return Object.keys(ERRORS).filter((c) => c !== '404').map((code) => ({ params: { code }, props: { code: Number(code) } }));
+}
+const { code } = Astro.props;
+---
+<ErrorPage code={code} />

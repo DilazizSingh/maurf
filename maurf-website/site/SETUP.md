@@ -131,8 +131,8 @@ Visitors and installed copies of Maurf can't download anything from a private re
 
 1. **Create the public repository**, for example `DilazizSingh/maurf-releases`, with a README (it needs one commit). Its Releases hold the installers, update manifests and notes; its Issues tab can be the public bug tracker.
 2. **Let the app repository publish there.** Create a fine-grained token (GitHub → Settings → Developer settings → Fine-grained tokens) with access to only that repository and **Contents: Read and write**. In the app repository add the secret `RELEASES_TOKEN` (the token) and the variable `RELEASES_REPO` (`DilazizSingh/maurf-releases`). Release builds from then on publish there and check for updates there.
-3. **Point the site at it.** In `src/lib/releases.mjs` set `REPO` to the releases repository. In `src/data/site.mjs` point `releases`, `releasesFeed`, `issues`, `newIssue` and `social` at it, and remove or replace `repo` and `license`. Also search the pages for `github.com/DilazizSingh/maurf` (home "View the source" button, FAQ, 404, features, the docs "Suggest an edit" link).
-4. **Fix the claims.** The site calls Maurf "free, open-source" (`SITE.definition` in `src/data/site.mjs` and several pages). Change that if the code is no longer public.
+3. **The site follows on its own.** The Website workflow passes the same `RELEASES_REPO` variable to the build, and the download page reads it, so download links, checksums and the changelog come from the new repository from the next build on. The site no longer links to the code repository or its issues (feedback goes to the contact email), and it calls Maurf free rather than open source.
+4. *(Done already.)*
 5. **Move existing users over before you switch.** Copies already installed look for updates in `DilazizSingh/maurf`. While it is still public, release a new version (it goes to the new repository), then give the old repository a release with that version's manifests so those copies find it:
    ```bash
    v=v1.2.3   # the version you just released

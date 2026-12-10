@@ -1,16 +1,24 @@
 ---
 import { Image } from 'astro:assets';
+import { getEntry } from 'astro:content';
 import Page from '../layouts/Page.astro';
+import PlatformIcon from '../components/PlatformIcon.astro';
 import appIcon from '../assets/app-icon-256.png';
-import { SITE } from '../data/site.mjs';
+import { SITE, mailto } from '../data/site.mjs';
 import { releaseData } from '../lib/github.mjs';
-import { PLATFORMS, formatDate, formatSize } from '../lib/releases.mjs';
+import { PLATFORMS, REPO, formatDate, formatSize } from '../lib/releases.mjs';
 import { softwareApplication } from '../lib/schema.mjs';
 
 const { latest, releases } = await releaseData();
-const notes = latest ? releases.find((r) => r.tag.replace(/^v/, '') === latest.version) : null;
+// What's new: CHANGELOG.md's section for this version, else the notes published on the release.
+const notesHtml = latest
+  ? (await getEntry('changelog', latest.version))?.rendered?.html || releases.find((r) => r.tag.replace(/^v/, '') === latest.version)?.html
+  : '';
 const date = latest ? formatDate(latest.date) : '';
 const unsigned = !SITE.signed.windows || !SITE.signed.macos;
+// Phone apps, listed with the downloads but not built yet.
+const SOON = [{ os: 'android', label: 'Android' }, { os: 'ios', label: 'iOS' }] as const;
+const unsignedOs = [!SITE.signed.windows && 'Windows', !SITE.signed.macos && 'macOS'].filter(Boolean).join(' and ');
 ---
 <Page
   title={latest ? `Download Maurf ${latest.version} for macOS, Windows and Linux` : 'Download Maurf for macOS, Windows and Linux'}
@@ -19,31 +27,58 @@ const unsigned = !SITE.signed.windows || !SITE.signed.macos;
   crumbs={[{ name: 'Download', href: '/download/' }]}
   eyebrow={latest ? `Version ${latest.version}${date ? ` · ${date}` : ''}` : 'Coming soon'}
   h1="Download Maurf."
-  lede="Free and open source for macOS, Windows and Linux. Most downloads are around 20 MB, there is no account to create, and you pay your AI provider directly through your own API key."
+  lede="Free for macOS, Windows and Linux. Most downloads are around 20 MB, there is no account to create, and you pay your AI provider directly through your own API key."
   schema={[softwareApplication(latest)]}
   cta={{ title: 'Installed? Connect a model next.', text: 'Add an API key or point Maurf at a local model, then open a folder and ask the agent something.', primary: { href: '/docs/get-started/', label: 'Follow the setup guide' }, secondary: { href: '/docs/models-and-api-keys/', label: 'Get an API key' } }}
 >
   <link slot="head" rel="preconnect" href="https://api.github.com" crossorigin />
-  <div class="wrap dl" data-download data-version={latest?.version ?? ''} data-built={Date.now()}>
+  <div class="wrap dl" data-download data-repo={REPO} data-version={latest?.version ?? ''} data-built={Date.now()}>
     <section class="dl-hero" aria-labelledby="pick-title" hidden={!latest} data-has-release>
       <Image src={appIcon} alt="" width={96} height={96} densities={[1.5, 2]} class="dl-icon" loading="eager" />
       <div>
         <h2 id="pick-title" class="dl-title">Get the right installer</h2>
         <p class="dl-sub" data-detected>Choose your system below.</p>
         <div class="dl-ctas">
-          <a class="btn btn-lime" href="#all" data-primary><span data-primary-label>See all downloads</span></a>
+          <a class="btn btn-lime" href="#all" data-primary>
+            <PlatformIcon os="mac" size={18} class="for-mac" /><PlatformIcon os="windows" size={17} class="for-windows" /><PlatformIcon os="linux" size={18} class="for-linux" />
+            <span data-primary-label>See all downloads</span>
+          </a>
           <a class="btn btn-ghost" href="#all" data-secondary hidden></a>
         </div>
-        <p class="dl-meta mono"><span data-version-label>{latest ? `v${latest.version}` : ''}</span>{date && <> · <span data-date-label>{date}</span></>} · <a href={latest?.notesUrl ?? SITE.releases} data-notes-link>Release notes</a></p>
+        <p class="dl-legal">By downloading you agree to the <a href="/terms/">Terms of use</a> and the <a href="/privacy/">Privacy policy</a>.</p>
+        <p class="dl-meta mono"><span data-version-label>{latest ? `v${latest.version}` : ''}</span>{date && <> · <span data-date-label>{date}</span></>} · <a href="/changelog/">Release notes</a></p>
       </div>
     </section>
 
     <section class="soon" aria-labelledby="soon-title" hidden={!!latest} data-no-release>
       <h2 id="soon-title">The first release is on its way.</h2>
-      <p>There is no public build yet. Watch the repository to get an email the moment it ships: on GitHub choose <strong>Watch → Custom → Releases</strong>. Or follow the <a href={SITE.releasesFeed}>releases feed</a> in any feed reader.</p>
-      <p><a class="btn btn-lime" href={SITE.repo}>Watch Maurf on GitHub</a></p>
-      <p class="caption">Can't wait? You can build Maurf from source today: see the <a href={`${SITE.repo}#-start-from-absolute-zero`}>setup instructions</a>.</p>
+      <p>There is no public build yet. The installers appear right here the moment the first version ships.</p>
+      <p><a class="btn btn-lime" href={mailto('Tell me when Maurf ships')}>Email me when it ships</a></p>
     </section>
+
+    {unsigned && (
+      <section id="unsigned" class="unsigned" aria-labelledby="signing-title">
+        <h2 id="signing-title" class="h3">Heads up: the {unsignedOs} installers aren't code-signed yet.</h2>
+        <p class="unsigned-why">Code signing tells your operating system who published an app. It needs a paid Apple Developer ID and a Windows code-signing certificate, both renewed every year after an identity check. Maurf is a young, independent and free project, so we ship unsigned builds first and will sign them as soon as we can. It is on the <a href="/about/#roadmap">roadmap</a>.</p>
+        <div class="grid" style="--cols: 3">
+          <div>
+            <h3>What you will see</h3>
+            <ul>
+              {!SITE.signed.windows && <li><strong>Windows:</strong> "Windows protected your PC". Click <strong>More info</strong>, then <strong>Run anyway</strong>.</li>}
+              {!SITE.signed.macos && <li><strong>macOS:</strong> it can't verify the developer. Open <strong>System Settings → Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>.</li>}
+            </ul>
+          </div>
+          <div>
+            <h3>Only the first time</h3>
+            <p>You confirm the first launch once. Updates installed from inside Maurf are verified against a signing key built into the app, and they don't ask again. Linux packages are not affected.</p>
+          </div>
+          <div>
+            <h3>Check your file</h3>
+            <p>Download Maurf only from maurf.com, and compare the file with the SHA-256 checksum in the table below. <a href="#verify-title">How to check it</a>.</p>
+          </div>
+        </div>
+      </section>
+    )}
 
     <section id="all" class="sec-tight" aria-labelledby="all-title" hidden={!latest} data-has-release>
       <h2 id="all-title" class="h2">All downloads</h2>
@@ -55,26 +90,35 @@ const unsigned = !SITE.signed.windows || !SITE.signed.macos;
               const f = latest?.files[p.key];
               return (
                 <tr data-key={p.key} data-os={p.os} hidden={!f}>
-                  <th scope="row">{p.label} <span class="arch">{p.arch}</span></th>
+                  <th scope="row"><span class="os"><PlatformIcon os={p.os} />{p.label} <span class="arch">{p.arch}</span></span></th>
                   <td>{p.format}</td>
                   <td class="mono" data-size>{formatSize(f?.size)}</td>
-                  <td><code class="sha" data-sha>{f?.sha256 ?? 'see release page'}</code></td>
-                  <td><a class="btn btn-sm btn-ghost" href={f?.url ?? SITE.releases} data-url aria-label={`Download Maurf for ${p.label} ${p.arch}, ${p.format}`}>Download</a></td>
+                  <td><code class="sha" data-sha>{f?.sha256 ?? 'not published'}</code></td>
+                  <td><a class="btn btn-sm btn-ghost" href={f?.url ?? '#all'} data-url aria-label={`Download Maurf for ${p.label} ${p.arch}, ${p.format}`}>Download</a></td>
                 </tr>
               );
             })}
+            {SOON.map((p) => (
+              <tr class="is-soon">
+                <th scope="row"><span class="os"><PlatformIcon os={p.os} />{p.label}</span></th>
+                <td>Remote control app</td>
+                <td></td>
+                <td></td>
+                <td><span class="soon-badge mono">Coming soon</span></td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
-      <p class="caption">Files come straight from <a href={SITE.releases}>GitHub Releases</a>. This page checks GitHub for a newer version when it loads. <a href={SITE.releases}>Older versions</a> · <a href="/changelog/">Changelog</a></p>
+      <p class="caption">These links always point to the latest release: the page is rebuilt with every release and also checks for a newer one when it loads. Installers are served from GitHub's download servers. <a href="/changelog/">Changelog</a></p>
     </section>
 
     <section class="sec-tight" aria-labelledby="req-title">
       <h2 id="req-title" class="h2">System requirements</h2>
       <div class="grid">
-        <div class="tile" id="macos"><h3>macOS</h3><ul><li>macOS 13 Ventura or later</li><li>Apple Silicon (M1 and newer) or Intel: pick the matching download</li></ul></div>
-        <div class="tile" id="windows"><h3>Windows</h3><ul><li>Windows 10 or 11, 64-bit (x64)</li><li>Installs for your user only, no admin rights needed</li><li>Microsoft Edge WebView2, which Windows 11 and current Windows 10 already have; the installer fetches it if missing</li></ul></div>
-        <div class="tile" id="linux"><h3>Linux</h3><ul><li>x64, on a distribution from 2022 or newer (for example Ubuntu 22.04, Debian 12, Fedora 36)</li><li>The .deb and .rpm packages pull in WebKitGTK 4.1 and GTK 3</li><li>The AppImage bundles its media libraries, so it is larger (about 166 MB)</li></ul></div>
+        <div class="tile" id="macos"><h3 class="os-head"><PlatformIcon os="mac" size={22} />macOS</h3><ul><li>macOS 13 Ventura or later</li><li>Apple Silicon (M1 and newer) or Intel: pick the matching download</li></ul></div>
+        <div class="tile" id="windows"><h3 class="os-head"><PlatformIcon os="windows" size={20} />Windows</h3><ul><li>Windows 10 or 11, 64-bit (x64)</li><li>Installs for your user only, no admin rights needed</li><li>Microsoft Edge WebView2, which Windows 11 and current Windows 10 already have; the installer fetches it if missing</li></ul></div>
+        <div class="tile" id="linux"><h3 class="os-head"><PlatformIcon os="linux" size={22} />Linux</h3><ul><li>x64, on a distribution from 2022 or newer (for example Ubuntu 22.04, Debian 12, Fedora 36)</li><li>The .deb and .rpm packages pull in WebKitGTK 4.1 and GTK 3</li><li>The AppImage bundles its media libraries, so it is larger (about 166 MB)</li></ul></div>
       </div>
       <p class="caption">AI features need either an internet connection to your model provider or a model running on your machine.</p>
     </section>
@@ -83,7 +127,7 @@ const unsigned = !SITE.signed.windows || !SITE.signed.macos;
       <h2 id="install-title" class="h2">Install</h2>
       <div class="grid">
         <div class="tile">
-          <h3>macOS</h3>
+          <h3 class="os-head"><PlatformIcon os="mac" size={22} />macOS</h3>
           <ol>
             <li>Open the <code>.dmg</code> and drag Maurf into Applications.</li>
             <li>Open Maurf from Applications.</li>
@@ -91,7 +135,7 @@ const unsigned = !SITE.signed.windows || !SITE.signed.macos;
           </ol>
         </div>
         <div class="tile">
-          <h3>Windows</h3>
+          <h3 class="os-head"><PlatformIcon os="windows" size={20} />Windows</h3>
           <ol>
             <li>Run <code>Maurf_…_x64-setup.exe</code>.</li>
             {!SITE.signed.windows && <li>If SmartScreen shows "Windows protected your PC", click <strong>More info → Run anyway</strong>.</li>}
@@ -99,7 +143,7 @@ const unsigned = !SITE.signed.windows || !SITE.signed.macos;
           </ol>
         </div>
         <div class="tile">
-          <h3>Linux</h3>
+          <h3 class="os-head"><PlatformIcon os="linux" size={22} />Linux</h3>
           <ol>
             <li><strong>Debian, Ubuntu:</strong> <code>sudo apt install ./Maurf_*_amd64.deb</code></li>
             <li><strong>Fedora, openSUSE:</strong> <code>sudo dnf install ./Maurf-*.x86_64.rpm</code></li>
@@ -108,15 +152,6 @@ const unsigned = !SITE.signed.windows || !SITE.signed.macos;
         </div>
       </div>
     </section>
-
-    {unsigned && (
-      <section class="sec-tight" aria-labelledby="signing-title">
-        <div class="note warn">
-          <h2 id="signing-title" class="h3">Why your system may warn you</h2>
-          <p>The current Windows and macOS builds are not code-signed yet. Code signing tells your operating system who made an app; without it, Windows SmartScreen and macOS Gatekeeper ask you to confirm the first launch. The app itself is the same either way, and you can check that your download is exactly the published file with the SHA-256 checksum above. Updates installed from inside Maurf are verified against a signing key built into the app and don't ask again.</p>
-        </div>
-      </section>
-    )}
 
     <section class="sec-tight" aria-labelledby="first-title">
       <div class="split">
@@ -143,20 +178,36 @@ const unsigned = !SITE.signed.windows || !SITE.signed.macos;
       </div>
     </section>
 
-    {notes?.html && (
+    {notesHtml && (
       <section class="sec-tight" aria-labelledby="notes-title" data-has-release>
         <h2 id="notes-title" class="h2">What's new in {latest?.version}</h2>
-        <div class="prose notes" set:html={notes.html} />
+        <div class="prose release-notes notes" set:html={notesHtml} />
       </section>
     )}
 
-    <section class="sec-tight" aria-labelledby="src-title">
-      <div class="note">
-        <h2 id="src-title" class="h3">Prefer to build it yourself?</h2>
-        <p>Maurf is open source under Apache-2.0. With Git, Node 22+, Rust and your OS build tools: <code>git clone {SITE.repo}.git</code>, then <code>pnpm install</code> and <code>pnpm tauri dev</code>. <a href={`${SITE.repo}#-start-from-absolute-zero`}>Full instructions</a>.</p>
-      </div>
-    </section>
   </div>
+
+  <dialog class="legal" data-legal-dialog data-version={SITE.legalUpdated} aria-labelledby="legal-title" aria-describedby="legal-desc">
+    <form method="dialog">
+      <span class="crawl" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="head ask"></i></span>
+      <h2 id="legal-title">One thing before you download.</h2>
+      <p id="legal-desc">Please read and agree to our Terms of use and Privacy policy. The short version:</p>
+      <ul class="checks">
+        <li>Maurf is free to use and provided as is.</li>
+        {unsigned && <li>The {unsignedOs} installers aren't code-signed yet, so your system will ask you to confirm the first launch. That is expected; the note on this page explains why.</li>}
+        <li>AI agents act on your instructions. You review and approve what they change, in your code and on your boards.</li>
+        <li>No account and no telemetry. Your code goes only to the AI provider you choose.</li>
+      </ul>
+      <label class="agree">
+        <input type="checkbox" data-legal-check />
+        <span>I have read and agree to the <a href="/terms/" target="_blank" rel="noopener">Terms of use</a> and the <a href="/privacy/" target="_blank" rel="noopener">Privacy policy</a>.</span>
+      </label>
+      <div class="legal-ctas">
+        <button type="button" class="btn btn-lime" data-legal-go disabled>Agree and download</button>
+        <button class="btn btn-ghost" value="cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
 </Page>
 
 <script>
@@ -180,6 +231,30 @@ const unsigned = !SITE.signed.windows || !SITE.signed.macos;
   .sha { display: block; max-width: 30ch; font-size: 11.5px; word-break: break-all; color: var(--fg-64); }
   .dl-table tr.is-yours th, .dl-table tr.is-yours td { background: var(--l-06); }
   .dl-table td:last-child { text-align: right; }
+  /* Platform marks: the visitor's system shows in the main button; every row and card carries its own. */
+  .os { display: inline-flex; align-items: center; gap: 10px; }
+  .os-head { display: flex; align-items: center; gap: 10px; }
+  .os :global(.os-mark), .os-head :global(.os-mark) { flex: none; }
+  [data-primary] :global(.os-mark) { display: none; }
+  [data-os='mac'] [data-primary] :global(.for-mac), [data-os='windows'] [data-primary] :global(.for-windows), [data-os='linux'] [data-primary] :global(.for-linux) { display: block; }
+  .dl-table tr.is-soon th, .dl-table tr.is-soon td { color: var(--fg-48); }
+  .soon-badge { display: inline-block; padding: 5px 12px; border-radius: 999px; border: 1px dashed var(--fg-24); font-size: 12px; line-height: 1.3; color: var(--fg-64); white-space: nowrap; }
+  /* Phones: each download becomes a small card (name and size, package, checksum, button) instead of a squeezed row. */
+  @media (max-width: 640px) {
+    .dl-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .dl-table, .dl-table tbody { display: block; }
+    .dl-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 16px; border-bottom: 1px solid var(--fg-08); }
+    .dl-table tbody tr:last-child { border-bottom: 0; }
+    .dl-table th, .dl-table td, .dl-table tbody tr:last-child > * { padding: 0; border: 0; }
+    .dl-table td:nth-child(2) { grid-row: 2; color: var(--fg-64); font-size: 14px; }
+    .dl-table td[data-size] { grid-column: 2; grid-row: 1; color: var(--fg-64); }
+    .dl-table td:nth-child(4) { grid-column: 1 / -1; margin-top: 6px; }
+    .dl-table td:last-child { grid-column: 1 / -1; margin-top: 10px; text-align: left; }
+    .dl-table td:last-child .btn { width: 100%; }
+    .sha { max-width: none; }
+    .dl-table tr.is-yours { background: var(--l-06); }
+    .dl-table tr.is-yours th, .dl-table tr.is-yours td { background: none; }
+  }
   .tile ol, .tile ul { margin: 10px 0 0; padding-left: 20px; color: var(--fg-80); font-size: 15px; }
   .tile li + li { margin-top: 6px; }
   .tile code, .note code { font-size: 0.86em; padding: 1px 5px; border-radius: 5px; background: var(--fg-08); word-break: break-word; }
@@ -189,4 +264,32 @@ const unsigned = !SITE.signed.windows || !SITE.signed.macos;
   .soon h2 { margin: 0 0 12px; font-size: 28px; }
   .soon a:not(.btn), .note a, .caption a { color: var(--accent); }
   .notes { max-width: 72ch; }
+  .unsigned { margin-top: 24px; padding: 28px; border-radius: var(--r-lg); border: 1px solid var(--attention); }
+  .unsigned .h3 { font-size: clamp(20px, 2.2vw, 24px); }
+  .unsigned-why { max-width: 80ch; margin: 0 0 20px; color: var(--fg-80); }
+  .unsigned-why a, .unsigned .grid a { color: var(--accent); }
+  .unsigned .grid h3 { margin: 0 0 6px; font-size: 16px; }
+  .unsigned .grid p, .unsigned .grid ul { margin: 0; font-size: 15px; color: var(--fg-80); }
+  .unsigned .grid ul { padding-left: 18px; }
+  .unsigned .grid li + li { margin-top: 6px; }
+  @media (max-width: 640px) { .unsigned { padding: 22px 18px; } }
+  .dl-legal { margin: 14px 0 0; font-size: 13.5px; color: var(--fg-64); }
+  .dl-legal a { color: var(--accent); }
+
+  /* Agreement before the first download (and after the terms change) */
+  .legal { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 28px; border-radius: var(--r-lg); border: 1px solid var(--fg-14); background: var(--bg); color: var(--fg); box-shadow: 0 40px 120px -40px rgb(0 0 0 / 0.6); }
+  .legal::backdrop { background: rgb(0 0 0 / 0.62); backdrop-filter: blur(6px); }
+  .legal[open] { animation: legal-in 0.22s var(--ease); }
+  @keyframes legal-in { from { opacity: 0; transform: translateY(14px) scale(0.98); } }
+  .legal h2 { margin: 18px 0 8px; font-size: clamp(24px, 4vw, 30px); font-weight: 700; font-stretch: 88%; line-height: 1.1; letter-spacing: -0.02em; }
+  .legal p { margin: 0; color: var(--fg-80); }
+  .legal .checks { margin: 12px 0 0; font-size: 15.5px; }
+  .agree { display: flex; gap: 12px; align-items: flex-start; margin-top: 20px; padding: 14px 16px; border-radius: var(--r-md); border: 1px solid var(--fg-14); cursor: pointer; transition: border-color 0.2s var(--ease), background-color 0.2s var(--ease); }
+  .agree:has(input:checked) { border-color: var(--l-24); background: var(--l-06); }
+  .agree input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--seg); cursor: pointer; }
+  .agree a { color: var(--accent); }
+  .legal-ctas { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+  .legal .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .legal .btn:disabled::before { display: none; }
+  @media (max-width: 560px) { .legal { padding: 22px 18px; } .legal-ctas .btn { width: 100%; } }
 </style>

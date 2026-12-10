@@ -62,4 +62,4 @@ Maurf never lets AI read secret files such as `.env`, private keys or credential
 
 ## Still stuck?
 
-Open an issue on [GitHub](https://github.com/DilazizSingh/maurf/issues) with your OS, Maurf version (**Settings → About**), what you did and what happened.
+Email Dhaval Gupta ([work.dhavalgupta@gmail.com](mailto:work.dhavalgupta@gmail.com?subject=Maurf%20bug)) and Dilaziz Singh ([dilaziz.singh181207@gmail.com](mailto:dilaziz.singh181207@gmail.com?subject=Maurf%20bug)), or [both at once](mailto:work.dhavalgupta@gmail.com,dilaziz.singh181207@gmail.com?subject=Maurf%20bug), with your OS, Maurf version (**Settings → About**), what you did and what happened.

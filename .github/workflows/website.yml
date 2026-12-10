@@ -46,6 +46,8 @@ jobs:
         env:
           # Read-only token for the GitHub API (release data); it only goes to api.github.com.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Where the installers are published: the same repository the Release workflow publishes to.
+          RELEASES_REPO: ${{ vars.RELEASES_REPO || github.repository }}
           # Optional repository variables; empty ones add nothing to the page (SETUP.md, section 4).
           PUBLIC_GOOGLE_SITE_VERIFICATION: ${{ vars.PUBLIC_GOOGLE_SITE_VERIFICATION }}
           PUBLIC_BING_SITE_VERIFICATION: ${{ vars.PUBLIC_BING_SITE_VERIFICATION }}

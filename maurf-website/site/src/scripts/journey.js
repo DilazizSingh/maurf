@@ -1,5 +1,6 @@
 // How it works: the caterpillar hops from block to block as each one scrolls into view, every block flips to show
-// its role, and hovering or clicking a block opens its sheet. All motion is Web Animations on transform and opacity, so it runs on
+// its role, and hovering or clicking a block opens its sheet. On touch and narrow screens the caterpillar then hops
+// over to the block you opened. All motion is Web Animations on transform and opacity, so it runs on
 // the compositor; layout is read once per hop and on resize, never per frame.
 const root = document.querySelector('[data-journey]');
 if (root) journey(root);
@@ -20,11 +21,14 @@ function journey(root) {
   let wanted = -1; // block to open as soon as it is revealed
   let busy = false;
   let facing = 1;
+  let perch = 0; // block the caterpillar sits on
+  let target = -1; // block it should move to once the reveal is over
 
   const done = (a) => a.finished.catch(() => {});
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const at = (el, box) => { const r = el.getBoundingClientRect(); return [r.left - box.left, r.top - box.top]; };
-  const bump = (a, b) => Math.min(150, Math.max(48, Math.abs(b[0] - a[0]) * 0.18)); // hop height above the straight line
+  // Hop height above the straight line: at least 48px, less on small blocks so the hop stays clear of the text above.
+  const bump = (a, b) => Math.min(150, Math.max(Math.min(48, blocks[0].offsetWidth * 0.4), Math.abs(b[0] - a[0]) * 0.18));
   const OUT = 'cubic-bezier(.33,.67,.67,1)'; // quadratic ease out/in: together they make an exact parabola
   const IN = 'cubic-bezier(.33,0,.67,.33)';
 
@@ -53,7 +57,12 @@ function journey(root) {
   root.addEventListener('click', (e) => {
     const i = blocks.indexOf(e.target.closest('.jr-block'));
     if (i < 0) return;
-    if (i <= shown) return open(stages[i].classList.contains('is-open') && i !== hovered ? -1 : i); // a click never shuts a hovered sheet
+    if (i <= shown) {
+      const next = stages[i].classList.contains('is-open') && i !== hovered ? -1 : i; // a click never shuts a hovered sheet
+      open(next);
+      if (next >= 0 && !wide.matches) follow(next);
+      return;
+    }
     wanted = i; // not revealed yet: call the caterpillar over, then open
     reached = Math.max(reached, i);
     run();
@@ -85,7 +94,7 @@ function journey(root) {
   if (!motion) {
     // Reduced motion: the journey is already over. Every role shows, the caterpillar waits on Ship.
     stages.forEach((s) => s.classList.add('is-revealed'));
-    shown = reached = last;
+    shown = reached = perch = last;
     perches[last].append(cat);
     paint();
     return;
@@ -117,7 +126,23 @@ function journey(root) {
     if (shown === last) {
       seen.disconnect();
       cat.classList.add('is-calling'); // Ship needs you: the antenna dot pings
+      if (target >= 0) follow(target); // a block was opened during the reveal
     }
+  }
+
+  // After the reveal: hop to the block that was opened, then settle out of the landing squash.
+  async function follow(i) {
+    target = i;
+    if (!motion) { perches[i].append(cat); perch = i; return; }
+    if (busy || shown < last) return;
+    busy = true;
+    while (perch !== target) {
+      await hop(perch, target, 1.4);
+      const land = body.animate([{ transform: 'scale(1.24, .72)' }, { transform: 'scale(1, 1)' }], { duration: 320, easing: 'cubic-bezier(.3,1.5,.5,1)' });
+      body.getAnimations().forEach((a) => a !== land && a.cancel());
+      await done(land);
+    }
+    busy = false;
   }
 
   // Crouch, fly a parabola to the next block, land with a squash. Resolves on touchdown.
@@ -154,6 +179,7 @@ function journey(root) {
     await done(fly);
 
     perches[to].append(cat); // touchdown: ride the block from here on
+    perch = to;
     cat.style.transform = '';
     fly.cancel();
   }

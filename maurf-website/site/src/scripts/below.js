@@ -4,6 +4,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
 import { credits } from './credits.js';
 import './journey.js';
+import { bench } from './bench.js';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -36,6 +37,7 @@ if (motion) {
 picker();
 cards();
 closeCrawl();
+bench();
 
 // Role → tier picker with a live "credits saved" count.
 function picker() {

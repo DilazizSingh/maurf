@@ -5,9 +5,13 @@
   position: relative; isolation: isolate; overflow: hidden; background: var(--black);
   display: flex; flex-direction: column; min-height: 100svh; padding: 0 var(--gutter) 44px;
 }
-.hero-media, .hero-shade { position: absolute; left: 0; right: 0; top: 40px; height: var(--band); }
-.hero-media { z-index: -3; mask-image: linear-gradient(to bottom, #000 72%, transparent); -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent); }
-.hero-video { width: 100%; height: 100%; object-fit: cover; object-position: 8% 45%; filter: saturate(0.3) contrast(1.06); }
+/* Phones and tablets: the footage runs from the top edge (under the transparent nav) and fades out into the hero. */
+.hero-media, .hero-shade { position: absolute; left: 0; right: 0; top: 0; height: calc(var(--band) + 40px); }
+.hero-media {
+  --fade: linear-gradient(to bottom, #000 56%, rgb(0 0 0 / 0.6) 76%, rgb(0 0 0 / 0.18) 90%, transparent);
+  z-index: -3; mask-image: var(--fade); -webkit-mask-image: var(--fade);
+}
+.hero-video { width: 100%; height: 100%; object-fit: cover; object-position: 22% 45%; filter: saturate(0.3) contrast(1.06); }
 .hero-shade {
   z-index: -2;
   background:
@@ -89,7 +93,7 @@ html.motion:not(.js-ok) [data-intro] { animation: mf-show 0.01s 3s forwards; }
 .tier-key div { display: flex; gap: 14px; }
 .tier-key dt { width: 9ch; color: var(--accent); }
 .tier-key dd { margin: 0; color: var(--fg-48); }
-.app { overflow: hidden; border: 1px solid var(--fg-14); border-radius: var(--r-lg); background: var(--fg-03); box-shadow: 0 40px 120px -48px rgb(193 255 114 / 0.22); }
+.app { overflow: hidden; border: 1px solid var(--fg-14); border-radius: var(--r-lg); background: var(--fg-03); box-shadow: var(--lift); }
 .app-bar { display: flex; align-items: center; gap: 16px; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--fg-08); }
 .app-lights { display: flex; gap: 7px; }
 .app-lights i { width: 10px; height: 10px; border-radius: 50%; background: var(--fg-14); }
@@ -153,7 +157,7 @@ html.motion:not(.js-ok) [data-intro] { animation: mf-show 0.01s 3s forwards; }
 .card:hover::before, .card:hover::after { opacity: 1; }
 .card h3 { margin: 22px 0 8px; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
 .card p { margin: 0; font-size: 15.5px; color: var(--fg-64); }
-.card-vis { height: 140px; padding: 16px; overflow: hidden; border-radius: var(--r-md); border: 1px solid var(--fg-08); background: var(--inset); font-size: 12px; }
+.card-vis { min-height: 140px; padding: 16px; overflow: hidden; border-radius: var(--r-md); border: 1px solid var(--fg-08); background: var(--inset); font-size: 12px; }
 .vis-roles { display: flex; flex-wrap: wrap; align-content: center; gap: 8px; }
 .chip { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--fg-14); font-size: 13px; }
 .c-dot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--fg-48); }
@@ -206,9 +210,9 @@ html.motion:not(.js-ok) [data-intro] { animation: mf-show 0.01s 3s forwards; }
 }
 
 /* Close */
-.close { padding: clamp(120px, 18vh, 200px) 0; text-align: center; }
+.close { padding: calc(var(--sec-y) * 1.4) 0; text-align: center; }
 .close-inner { display: flex; flex-direction: column; align-items: center; }
-.close-crawl { display: flex; align-items: center; gap: 8px; margin-bottom: 40px; }
+.close-crawl { display: flex; align-items: center; gap: 8px; margin-bottom: 32px; }
 .close-crawl span { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--fg-24); transition: background-color 0.3s var(--ease), border-color 0.3s var(--ease); transition-delay: calc(var(--i, 0) * 70ms); }
 .close-crawl span:last-child { width: 24px; height: 24px; }
 .close-crawl.is-full span { background: var(--seg); border-color: var(--seg); }
@@ -232,3 +236,52 @@ html.motion:not(.js-ok) [data-intro] { animation: mf-show 0.01s 3s forwards; }
 .teaser-cta .caption { margin: 0; }
 
 .providers-sec .caption { margin-top: 16px; }
+
+/* Firmware bench: a scripted board session (src/scripts/bench.js) */
+.hero-fact a { color: var(--accent); text-underline-offset: 3px; }
+.bench-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(40px, 6vw, 96px); align-items: center; }
+.bench-sec .sec-head { margin-bottom: 0; }
+.bench-sec .checks { margin-top: 24px; font-size: 16px; }
+.bench .app-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bench-demo { margin-left: auto; flex: none; font-size: 11.5px; color: var(--accent); }
+.bench-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--fg-08); }
+.bench-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--fg-14); font-size: 12px; color: var(--fg-80); }
+.bench-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--seg); }
+.bench-spacer { flex: 1; }
+.bench-btn { min-height: 34px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--fg-24); background: transparent; color: var(--fg); font: 600 13.5px/1 var(--display); cursor: pointer; transition: border-color 0.2s var(--ease), color 0.2s var(--ease), scale 0.15s var(--ease); }
+.bench-btn:hover { border-color: var(--accent); color: var(--accent); }
+.bench-btn:active { scale: 0.96; }
+.bench-btn.is-main { border-color: var(--lime); background: var(--lime); color: var(--black); }
+.bench-status { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 10px 16px; border-bottom: 1px solid var(--fg-08); font-size: 12.5px; color: var(--fg-80); }
+.bench-status .crawl { flex: none; }
+.crawl i { transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease); }
+html.motion .crawl i.tick { animation: tick 0.6s ease-in-out infinite alternate; }
+@keyframes tick { to { transform: scale(0.78); } }
+.bench-panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.bench-pane { padding: 12px 16px 16px; min-width: 0; }
+.bench-pane + .bench-pane { border-left: 1px solid var(--fg-08); }
+.bench-label { margin: 0 0 8px; font-size: 11.5px; color: var(--fg-48); }
+.bench-log { height: calc(7 * 1.7em); margin: 0; padding: 0; overflow: hidden; list-style: none; font-size: 11.5px; line-height: 1.7; color: var(--fg); }
+.bench-log li { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+html.motion .bench-log li { animation: line-in 0.18s var(--ease); }
+@keyframes line-in { from { opacity: 0; transform: translateY(4px); } }
+.bench-log .dim { color: var(--fg-48); }
+.bench-log .crash { color: var(--attention); }
+.bench-plot { width: 100%; height: calc(7 * 1.7 * 11.5px); border-radius: var(--r-sm); background: var(--inset); }
+.bench-plot line { stroke: var(--fg-08); stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+.bench-plot polyline { fill: none; stroke: var(--seg); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.bench-ai { display: grid; gap: 12px; justify-items: start; padding: 16px; border-top: 1px solid var(--fg-08); background: rgb(193 255 114 / 0.03); }
+html.motion .bench-ai:not([hidden]), html.motion .bench-answer:not([hidden]) { animation: line-in 0.25s var(--ease); }
+.bench-crash { margin: 0; font-size: 12px; color: var(--fg-80); }
+.bench-crash span { margin-right: 8px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--attention); color: var(--attention); }
+.bench-answer p { margin: 0; font-size: 15px; color: var(--fg-80); }
+.bench-answer code { padding: 1px 5px; border-radius: 5px; background: var(--fg-08); font-size: 0.86em; }
+.bench-approve { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 14px; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid var(--attention); font-size: 14.5px; }
+.bench-approve .btn { margin-left: auto; }
+@media (max-width: 1020px) { .bench-grid { grid-template-columns: 1fr; } }
+@media (max-width: 560px) {
+  .bench-panes { grid-template-columns: 1fr; }
+  .bench-pane + .bench-pane { border-left: 0; border-top: 1px solid var(--fg-08); }
+  .bench-tools .bench-spacer, .bench .app-lights { display: none; }
+  .bench-approve .btn { width: 100%; margin-left: 0; }
+}

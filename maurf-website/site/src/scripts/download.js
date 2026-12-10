@@ -1,6 +1,7 @@
 // Download page: highlight the visitor's OS, and pick up a release newer than this build from the
 // GitHub API (CORS-enabled; release files themselves are not). Failures leave the built page as it is.
-import { PLATFORMS, REPO, detectOS, formatDate, formatSize, fromApiRelease, isNewer, primaryFor } from '../lib/releases.mjs';
+import { PLATFORMS, detectOS, formatDate, formatSize, fromApiRelease, isNewer, primaryFor } from '../lib/releases.mjs';
+import { hasAgreed, rememberAgreement, storage } from './consent.js';
 
 const CACHE_KEY = 'maurf-latest-release';
 const CACHE_MS = 15 * 60 * 1000;
@@ -11,9 +12,10 @@ export function start() {
   if (!root) return;
   const os = detectOS(navigator.userAgent, navigator.userAgentData?.platform || navigator.platform || '');
   highlight(root, os);
+  gate(root);
   // A build less than an hour old is current: the scheduled rebuild picks up releases (see SETUP.md).
   if (Date.now() - Number(root.dataset.built || 0) < 60 * 60 * 1000) return;
-  latest().then((rel) => {
+  latest(root.dataset.repo).then((rel) => {
     if (rel && (!root.dataset.version || isNewer(rel.version, root.dataset.version))) {
       apply(root, rel);
       highlight(root, os);
@@ -22,6 +24,7 @@ export function start() {
 }
 
 function highlight(root, os) {
+  root.dataset.os = os || ''; // shows that system's mark in the main button
   const rows = [...root.querySelectorAll('tr[data-key]')];
   const available = (key) => rows.some((r) => r.dataset.key === key && !r.hidden);
   for (const r of rows) r.classList.toggle('is-yours', r.dataset.os === os);
@@ -31,7 +34,7 @@ function highlight(root, os) {
   const detected = root.querySelector('[data-detected]');
   const second = root.querySelector('[data-secondary]');
   if (!primary || !available(primary.key)) {
-    if (detected) detected.textContent = os ? `No ${NAMES[os]} build in this release yet. All platforms are below.` : 'Maurf is a desktop app for macOS, Windows and Linux. Pick your system below.';
+    if (detected) detected.textContent = os ? `No ${NAMES[os]} build in this release yet. All platforms are below.` : 'Maurf is a desktop app for macOS, Windows and Linux; Android and iOS apps for remote control are coming soon. Pick your system below.';
     return;
   }
   const row = rows.find((r) => r.dataset.key === primary.key);
@@ -46,13 +49,13 @@ function highlight(root, os) {
   }
 }
 
-async function latest() {
+async function latest(repo) {
   try {
     const hit = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.rel;
   } catch {}
   try {
-    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
     if (!res.ok) return null; // rate limited or no release: keep the built data
     const rel = fromApiRelease(await res.json());
     try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), rel })); } catch {}
@@ -69,8 +72,6 @@ function apply(root, rel) {
   const set = (sel, text) => root.querySelectorAll(sel).forEach((el) => (el.textContent = text));
   set('[data-version-label]', `v${rel.version}`);
   set('[data-date-label]', formatDate(rel.date));
-  const notes = root.querySelector('[data-notes-link]');
-  if (notes && rel.notesUrl) notes.href = rel.notesUrl;
   for (const p of PLATFORMS) {
     const row = root.querySelector(`tr[data-key="${p.key}"]`);
     const f = rel.files[p.key];
@@ -79,6 +80,33 @@ function apply(root, rel) {
     if (!f) continue;
     row.querySelector('[data-url]').href = f.url;
     row.querySelector('[data-size]').textContent = formatSize(f.size);
-    row.querySelector('[data-sha]').textContent = f.sha256 ?? 'see release page';
+    row.querySelector('[data-sha]').textContent = f.sha256 ?? 'not published';
   }
+}
+
+// Every link to a release (installer files and release pages) waits for agreement to the Terms and Privacy policy.
+// Without JavaScript or <dialog>, the line under the download button still states the terms.
+function gate(root) {
+  const dialog = document.querySelector('[data-legal-dialog]');
+  if (!dialog?.showModal) return;
+  const version = dialog.dataset.version;
+  const check = dialog.querySelector('[data-legal-check]');
+  const go = dialog.querySelector('[data-legal-go]');
+  let href = '';
+  check.addEventListener('change', () => (go.disabled = !check.checked));
+  root.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href*="/releases"]:not([href$=".atom"])');
+    if (!a || hasAgreed(storage(), version)) return;
+    e.preventDefault();
+    href = a.href;
+    check.checked = false;
+    go.disabled = true;
+    dialog.showModal();
+  });
+  go.addEventListener('click', () => {
+    if (!check.checked) return;
+    rememberAgreement(storage(), version);
+    dialog.close();
+    location.href = href;
+  });
 }

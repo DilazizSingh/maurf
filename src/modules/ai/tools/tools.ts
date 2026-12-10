@@ -1,9 +1,10 @@
 import type { ToolSet } from "ai";
-import type { AgentMode } from "../store/planStore";
+import { type AgentMode, canAct } from "../store/planStore";
 import { buildManagedAgentTools } from "./agent";
 import { buildCodeTools } from "./code";
 import { confineTools } from "./context";
 import { buildEditTools } from "./edit";
+import { buildEmbeddedTools } from "./embedded";
 import { buildFsTools } from "./fs";
 import { buildMemoryTools } from "./memory";
 import { buildSearchTools } from "./search";
@@ -53,13 +54,14 @@ export function buildTools(
     ...buildTodoTools(ctx),
     ...buildMemoryTools(),
     ...buildManagedAgentTools(ctx),
+    ...buildEmbeddedTools(ctx),
     ...(ctx.extraTools?.() ?? {}),
   } as ToolSet;
   const all = confineTools(
     allowed ? Object.fromEntries(Object.entries(every).filter(([name]) => allowed.includes(name))) : every,
     ctx,
   );
-  if (mode === "agent") return trackTools(all, ctx.getSessionId);
+  if (canAct(mode)) return trackTools(all, ctx.getSessionId);
   // Ask and Plan: the model is never given a write or exec tool, so it cannot
   // call one even if it tries. An allow-list, so a new tool stays out by default.
   return trackTools(
@@ -89,4 +91,8 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "read_agent_output",
   "run_subagent", // subagents only get read_file/list_directory/grep/glob
   "todo_write", // chat checklist, not a file
+  // Firmware: what the board and libraries are, and what the board prints.
+  "list_boards_and_ports",
+  "search_library",
+  "read_serial",
 ]);

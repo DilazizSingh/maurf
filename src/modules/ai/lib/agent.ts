@@ -239,6 +239,13 @@ Format the plan in markdown:
 3. **Risks**: what could break.
 4. **Verification**: how to check it worked (commands, tests, manual checks).
 End there. The user will approve the plan and run it in Agent mode.`,
+  debug: `## DEBUG MODE — ACTIVE
+Find the root cause before you change code. You have Agent mode's tools, and its approvals still apply.
+1. **Reproduce**: run the failing command, test, build or program and capture the exact error, output or log. On a board, compile, upload and read its serial output.
+2. **Evidence**: form one hypothesis at a time and check it against the code path and the output. Read the code end to end; do not guess from names. Add a temporary log or print when the output does not settle it.
+3. **Fix**: make the smallest change that removes the cause, not the symptom. Remove temporary logging you added.
+4. **Verify**: run the same reproduction again and show that it now passes.
+If the same failure comes back after two fixes, stop and tell the user what you tried and what you found, and ask how to go on.`,
 };
 
 /** Instructions in layers, each narrower than the one before: the user's own,
@@ -249,6 +256,8 @@ export function buildStableSystem(
   customInstructions: string | undefined,
   projectMemory: string | null,
   projectInstructions?: string | null,
+  /** The open firmware project's board, limits and rules (agent.rs). */
+  boardContext?: string | null,
 ): string {
   const personaBlock = persona?.instructions.trim()
     ? `\n\n## ACTIVE AGENT — ${persona.name}\n${persona.instructions.trim()}`
@@ -263,7 +272,8 @@ export function buildStableSystem(
     projectMemory && projectMemory.trim().length > 0
       ? `\n\n## PROJECT — MAURF.md\n${projectMemory.trim()}`
       : "";
-  return `${base}${memoryBlock}${customBlock}${projectBlock}${personaBlock}`;
+  const boardBlock = boardContext?.trim() ? `\n\n${boardContext.trim()}` : "";
+  return `${base}${memoryBlock}${boardBlock}${customBlock}${projectBlock}${personaBlock}`;
 }
 
 export type AgentUsage = {
@@ -318,6 +328,8 @@ export type RunAgentOptions = {
   projectMemory?: string | null;
   /** The project's trusted AGENTS.md and .maurf/instructions.md (team.rs). */
   projectInstructions?: string | null;
+  /** The open firmware project's board, limits and rules. */
+  boardContext?: string | null;
   uiMessages: UIMessage[];
   abortSignal?: AbortSignal;
 };
@@ -341,6 +353,7 @@ export async function setUpModel(opts: SetUpOptions, modelId: string, tools: Too
     opts.customInstructions,
     opts.projectMemory ?? null,
     opts.projectInstructions ?? null,
+    opts.boardContext ?? null,
   );
   const prepare = (messages: ModelMessage[]) =>
     prepareAgentPrompt(stableSystem, MODE_PROMPTS[opts.mode ?? "agent"], messages, provider);

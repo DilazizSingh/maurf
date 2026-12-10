@@ -46,6 +46,8 @@ type Deps = {
   getCustomInstructions: () => string;
   /** The project's trusted instructions, read for each request. */
   getProjectInstructions?: () => Promise<string>;
+  /** The open firmware project's board, limits and rules. */
+  getBoardContext?: () => Promise<string | null>;
   getAgentPersona: () => { name: string; instructions: string } | null;
   getLive: () => LiveSnapshot;
   getLmstudioBaseURL?: () => string | undefined;
@@ -138,6 +140,7 @@ export function createContextAwareTransport(deps: Deps) {
       modelId,
       customInstructions: deps.getCustomInstructions(),
       projectInstructions: (await deps.getProjectInstructions?.()) ?? null,
+      boardContext: (await deps.getBoardContext?.()) ?? null,
       agentPersona: deps.getAgentPersona(),
       toolContext: deps.toolContext,
       onStep: deps.onStep,

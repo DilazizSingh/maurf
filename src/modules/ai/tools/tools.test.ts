@@ -4,6 +4,7 @@ import type { ToolContext } from "./context";
 const canonicalize = vi.hoisted(() => vi.fn());
 vi.mock("../lib/native", () => ({ native: { canonicalize } }));
 
+import { useEmbeddedStore } from "@/modules/embedded/store";
 import { isOutsideProject } from "./context";
 import { buildTools, READ_ONLY_TOOLS } from "./tools";
 
@@ -43,7 +44,12 @@ describe("buildTools modes", () => {
   });
 
   it("Agent gets every tool, and the read-only list has no typos", () => {
+    // Firmware tools come with an open firmware project.
+    useEmbeddedStore.setState({
+      project: { kind: "arduino", root: "/w", sketch: "/w/w.ino", sketchYaml: false },
+    });
     const names = Object.keys(buildTools(ctx("/w"), "agent"));
+    useEmbeddedStore.setState({ project: null });
     for (const n of [...WRITE_OR_EXEC, ...READ_ONLY_TOOLS])
       expect(names).toContain(n);
   });

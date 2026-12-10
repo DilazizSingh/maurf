@@ -443,6 +443,45 @@ pub fn resume(app: &AppHandle) {
     }
 }
 
+/// What the agent reads: lines numbered `since` and later as text (the newest
+/// `max` of them), the line still arriving, and the crashes decoded after `since`.
+pub struct Reading {
+    pub lines: Vec<String>,
+    /// Lines from `since` on that `max` left out.
+    pub skipped: usize,
+    pub partial: Option<String>,
+    pub crashes: Vec<String>,
+    /// The number the next line will get.
+    pub next: u64,
+}
+
+pub fn read_since(app: &AppHandle, since: u64, max: usize) -> Reading {
+    let state = app.state::<SerialState>();
+    let crashes = lock(&state.crashes).iter().filter(|c| c.after >= since).map(crash_text).collect();
+    let log = lock(&state.log);
+    reading(&log, since, max, crashes)
+}
+
+pub(super) fn reading(log: &Log, since: u64, max: usize, crashes: Vec<String>) -> Reading {
+    let next = log.next_seq();
+    // Lines are numbered without gaps, so the newest `next - since` are the ones from `since` on.
+    let count = usize::try_from(next.saturating_sub(since)).unwrap_or(usize::MAX);
+    let fresh: Vec<&Raw> = log.tail(count).map(|(_, raw)| raw).collect();
+    let skipped = fresh.len().saturating_sub(max);
+    Reading {
+        lines: fresh[skipped..].iter().map(|raw| monitor::text(&raw.bytes)).collect(),
+        skipped,
+        partial: log.partial.as_ref().map(|p| monitor::text(&p.bytes)),
+        crashes,
+        next,
+    }
+}
+
+/// The number the next monitor line will get.
+pub fn next_seq(app: &AppHandle) -> u64 {
+    lock(&app.state::<SerialState>().log).next_seq()
+}
+
 /// The newest lines, in text or hex; later batches follow that choice.
 pub fn snapshot(app: &AppHandle, hex: bool) -> Snapshot {
     let state = app.state::<SerialState>();

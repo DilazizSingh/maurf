@@ -18,9 +18,14 @@ export type QueuedEdit = {
 
 /**
  * Ask: read-only answers. Plan: read-only exploration that ends in a plan.
- * Agent: full tool set. Enforced by `buildTools`, not just the prompt.
+ * Agent: full tool set. Debug: Agent's tools, working from evidence to the
+ * root cause. Enforced by `buildTools`, not just the prompt.
  */
-export type AgentMode = "ask" | "plan" | "agent";
+export type AgentMode = "ask" | "plan" | "agent" | "debug";
+
+/** Modes that may edit files and run commands. */
+export const canAct = (mode: AgentMode): boolean =>
+  mode === "agent" || mode === "debug";
 
 type PlanState = {
   mode: AgentMode;

@@ -19,9 +19,14 @@ const MODES: { id: AgentMode; label: string; hint: string }[] = [
     label: "Agent",
     hint: "Agent: edits files and runs commands. Edits, commands and reads outside the project ask first.",
   },
+  {
+    id: "debug",
+    label: "Debug",
+    hint: "Debug: reproduces the problem, finds the root cause from logs and output, then makes the smallest fix and checks it. Asks like Agent.",
+  },
 ];
 
-/** Ask / Plan / Agent. Remembered between sessions (agentsStore). */
+/** Ask / Plan / Agent / Debug. Remembered between sessions (agentsStore). */
 export function ModeSwitcher() {
   const mode = usePlanStore((s) => s.mode);
   const setMode = usePlanStore((s) => s.setMode);

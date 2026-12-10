@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { Problem } from "@/modules/ai/lib/native";
+import type { ActionAssessment, Problem } from "@/modules/ai/lib/native";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 
 /** Mirrors `modules/embedded/detect.rs`. */
@@ -295,6 +295,97 @@ export const embedded = {
   pioBoards: () => invoke<PioBoard[]>("platformio_boards"),
   newProject: (project: NewProject) =>
     invoke<Created>("embedded_new_project", { project }),
+};
+
+/** A compile or upload the agent ran (agent.rs). */
+export type BuildReport = {
+  ok: boolean;
+  cancelled: boolean;
+  message: string;
+  board: string;
+  port: string | null;
+  problems: Problem[];
+  moreProblems: number;
+  usage: Usage | null;
+  missingHeaders: string[];
+  nextStep: string;
+};
+
+/** What read_serial saw, secrets masked. */
+export type SerialReport = {
+  port: string | null;
+  baud: number | null;
+  link: SerialLink;
+  matched: boolean | null;
+  matchedLine: string | null;
+  lines: string[];
+  skipped: number;
+  partial: string | null;
+  crashes: string[];
+  note: string | null;
+  nextStep: string | null;
+};
+
+export type SerialRead = {
+  lines?: number;
+  waitFor?: string;
+  timeoutSecs?: number;
+  onlyNew?: boolean;
+};
+
+/** The AI agent's firmware tools. Device actions need `approve` from the approval card first. */
+export const embeddedAgent = {
+  assess: (tool: string, input: unknown, task: string) =>
+    invoke<ActionAssessment>("embedded_agent_assess", { tool, input, task }),
+  approve: (callId: string, task: string, keys: string[], forTask: boolean) =>
+    invoke<void>("embedded_agent_approve", { callId, task, keys, forTask }),
+  boards: () => invoke<Record<string, unknown>>("embedded_agent_boards"),
+  compile: (task: string) =>
+    invoke<BuildReport>("embedded_agent_compile", { task }),
+  upload: (callId: string, task: string) =>
+    invoke<BuildReport>("embedded_agent_upload", { callId, task }),
+  readSerial: (callId: string, task: string, read: SerialRead) =>
+    invoke<SerialReport>("embedded_agent_read_serial", {
+      callId,
+      task,
+      ...read,
+    }),
+  cancelRead: (callId: string) =>
+    invoke<void>("embedded_agent_cancel", { callId }),
+  writeSerial: (
+    callId: string,
+    task: string,
+    text: string,
+    lineEnding: string | null,
+  ) =>
+    invoke<Record<string, unknown>>("embedded_agent_write_serial", {
+      callId,
+      task,
+      text,
+      lineEnding,
+    }),
+  installLibrary: (
+    callId: string,
+    task: string,
+    name: string,
+    version: string | null,
+    owner: string | null,
+  ) =>
+    invoke<Record<string, unknown>>("embedded_agent_install_library", {
+      callId,
+      task,
+      name,
+      version,
+      owner,
+    }),
+  context: () => invoke<string | null>("embedded_agent_context"),
+  serialForAi: (text: string) =>
+    invoke<string>("embedded_serial_for_ai", { text }),
+  secretView: (path: string, text: string) =>
+    invoke<string | null>("embedded_secret_view", { path, text }),
+  secretRestore: (path: string, original: string, edited: string) =>
+    invoke<string>("embedded_secret_restore", { path, original, edited }),
+  redactModel: <T>(value: T) => invoke<T>("embedded_redact_model", { value }),
 };
 
 export const PROJECT_LABEL: Record<EmbeddedProject["kind"], string> = {

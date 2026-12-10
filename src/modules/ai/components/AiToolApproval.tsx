@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import {
   AlertCircleIcon,
   Cancel01Icon,
+  ChipIcon,
   HierarchyIcon,
   Edit02Icon,
   File01Icon,
@@ -10,7 +11,9 @@ import {
   FilePlusIcon,
   FolderAddIcon,
   FolderOpenIcon,
+  LibraryIcon,
   Search01Icon,
+  SentIcon,
   TerminalIcon,
   Tick02Icon,
   ToolsIcon,
@@ -18,10 +21,13 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ToolUIPart } from "ai";
 import { memo, useEffect, useState } from "react";
+import { embeddedAgent } from "@/modules/embedded/native";
 import type { ActionAssessment } from "../lib/native";
 import { useChatStore } from "../store/chatStore";
 import {
   assessToolCall,
+  DEVICE_TOOLS,
+  firmwareTask,
   grantForTask,
   recalledAssessment,
 } from "../tools/approval";
@@ -51,6 +57,9 @@ const TOOL_META: Record<string, { label: string; icon: typeof FilePlusIcon }> =
     grep: { label: "Search outside project", icon: Search01Icon },
     glob: { label: "Find files outside project", icon: Search01Icon },
     delegate_tasks: { label: "Start specialist agents", icon: HierarchyIcon },
+    upload: { label: "Upload to the board", icon: ChipIcon },
+    write_serial: { label: "Send to the board", icon: SentIcon },
+    install_library: { label: "Install a library", icon: LibraryIcon },
   };
 
 function AiToolApprovalImpl({ part, toolName, onRespond, sessionId }: Props) {
@@ -63,6 +72,15 @@ function AiToolApprovalImpl({ part, toolName, onRespond, sessionId }: Props) {
   const shownPath = typeof input.path === "string" ? input.path : null;
   const paths = (assessment?.paths ?? []).filter((p) => p !== shownPath);
   const grantKeys = assessment?.grant_keys ?? [];
+  // A board action runs only once Rust has the user's approval; the model cannot record it.
+  const approve = (forTask: boolean) => {
+    const chat = sessionId ?? useChatStore.getState().activeSessionId;
+    if (forTask) grantForTask(chat, grantKeys);
+    if (!DEVICE_TOOLS.has(toolName)) return onRespond(true);
+    void embeddedAgent
+      .approve(part.toolCallId, firmwareTask(chat), grantKeys, forTask)
+      .finally(() => onRespond(true));
+  };
 
   return (
     <div className="rounded-lg border border-border bg-card shadow-sm">
@@ -132,10 +150,7 @@ function AiToolApprovalImpl({ part, toolName, onRespond, sessionId }: Props) {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => {
-              grantForTask(sessionId ?? useChatStore.getState().activeSessionId, grantKeys);
-              onRespond(true);
-            }}
+            onClick={() => approve(true)}
             className="h-7 text-[11px]"
             title={
               risks.length > 0
@@ -149,7 +164,7 @@ function AiToolApprovalImpl({ part, toolName, onRespond, sessionId }: Props) {
         <Button
           size="sm"
           variant="default"
-          onClick={() => onRespond(true)}
+          onClick={() => approve(false)}
           className="h-7 gap-1.5 text-[11px]"
         >
           <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2} />
@@ -196,6 +211,7 @@ const GUARDED_TOOLS = new Set([
   "create_directory",
   "bash_run",
   "bash_background",
+  ...DEVICE_TOOLS,
 ]);
 
 export const AiToolApproval = memo(AiToolApprovalImpl, (a, b) => {
@@ -304,6 +320,38 @@ function PreviewBlock({
         <div className="text-[10.5px] text-muted-foreground">
           Each runs in its own isolated copy. Their risky actions still ask you; you review the changes before they reach the project.
         </div>
+      </div>
+    );
+  }
+  if (toolName === "upload") {
+    return (
+      <div className="text-[11px] text-muted-foreground">
+        Compiles first. The Serial Monitor lets go of the port during the upload
+        and takes it back after.
+      </div>
+    );
+  }
+  if (toolName === "write_serial") {
+    const ending = typeof input.line_ending === "string" ? input.line_ending : null;
+    return (
+      <div className="space-y-1">
+        <pre className="max-h-40 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+          {String(input.text ?? "")}
+        </pre>
+        <div className="text-[10.5px] text-muted-foreground">
+          Line ending: {ending ?? "the monitor's setting"}
+        </div>
+      </div>
+    );
+  }
+  if (toolName === "install_library") {
+    const owner = typeof input.owner === "string" && input.owner ? `${input.owner}/` : "";
+    const version = typeof input.version === "string" && input.version ? ` ${input.version}` : " (latest)";
+    return (
+      <div className="font-mono text-[11.5px] text-foreground">
+        {owner}
+        {String(input.name ?? "")}
+        <span className="text-muted-foreground">{version}</span>
       </div>
     );
   }

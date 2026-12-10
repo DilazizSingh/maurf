@@ -6,6 +6,7 @@ import { newQueuedEditId, usePlanStore } from "../store/planStore";
 import { resolvePath, type ToolContext } from "./context";
 import { approvalHook } from "./approval";
 import { checkpointBeforeWrite } from "../lib/taskRuntime";
+import { modelView, secretsBack } from "./embedded";
 
 type EditResult =
   | { ok: true; replacements: number; bytesWritten: number; path: string }
@@ -31,7 +32,13 @@ async function applyEdits(
     return { error: `file too large (${r.size} bytes)`, path: abs };
 
   const original = r.content;
-  let content = original;
+  // Edits match what read_file showed: a firmware file's secrets as <REDACTED#n>.
+  let content: string;
+  try {
+    content = await modelView(abs, original);
+  } catch (err) {
+    return { error: String(err), path: abs };
+  }
   let totalReplacements = 0;
 
   for (const e of edits) {
@@ -87,6 +94,12 @@ async function applyEdits(
         content.slice(first + e.old_string.length);
       totalReplacements += 1;
     }
+  }
+
+  try {
+    content = await secretsBack(abs, content, original);
+  } catch (err) {
+    return { error: String(err), path: abs };
   }
 
   if (usePlanStore.getState().active) {

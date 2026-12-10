@@ -10,6 +10,7 @@ import { newQueuedEditId, usePlanStore } from "../store/planStore";
 import { isOutsideProject, resolvePath, type ToolContext } from "./context";
 import { approvalHook } from "./approval";
 import { checkpointBeforeWrite, otherTaskChanged } from "../lib/taskRuntime";
+import { modelView, secretsBack } from "./embedded";
 
 const READ_BYTE_CAP = 25 * 1024;
 const READ_LINE_CAP = 2000;
@@ -96,9 +97,11 @@ export function buildFsTools(ctx: ToolContext) {
             return { path: abs, unchanged: true, size: r.size, ...unsaved };
           }
           ctx.readCache.set(abs, { size: r.size, hash });
+          // A firmware project's WiFi passwords and tokens show as <REDACTED#n>.
+          const text = await modelView(abs, r.content);
 
           if (isFullRead) {
-            const lines = r.content.split("\n");
+            const lines = text.split("\n");
             const sliceEnd = Math.min(lines.length, READ_LINE_CAP);
             let content = lines.slice(0, sliceEnd).join("\n");
             let truncated = sliceEnd < lines.length;
@@ -118,7 +121,7 @@ export function buildFsTools(ctx: ToolContext) {
             };
           }
 
-          const lines = r.content.split("\n");
+          const lines = text.split("\n");
           const start = offset ?? 0;
           const requested = limit ?? READ_LINE_CAP;
           const end = Math.min(lines.length, start + requested);
@@ -178,11 +181,17 @@ export function buildFsTools(ctx: ToolContext) {
         content: z.string(),
       }),
       needsApproval: approvalHook(ctx, "write_file"),
-      execute: async ({ path, content }) => {
+      execute: async ({ path, content: written }) => {
         const reqPath = resolvePath(path, ctx.getCwd());
         const safety = await checkWritableCanonical(reqPath, native.canonicalize);
         if (!safety.ok) return { error: safety.reason, path: reqPath };
         const abs = safety.canonical;
+        let content: string;
+        try {
+          content = await secretsBack(abs, written);
+        } catch (e) {
+          return { error: String(e), path: abs };
+        }
 
         if (usePlanStore.getState().active) {
           let original = "";

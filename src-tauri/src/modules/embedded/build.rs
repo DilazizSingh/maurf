@@ -114,26 +114,10 @@ pub struct Outcome {
 
 // ---------------------------------------------------------------- text
 
-static FIRMWARE_SECRET: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)((?:#define\s+)?\b\w*(?:pass|psk|pwd|secret|token|api_?key|auth)\w*(?:\s*\[\s*\d*\s*\])?\s*=?\s*)"[^"\n]*""#).expect("firmware secret pattern")
-});
-/// `WiFi.begin("ssid", "password")`, `WiFi.softAP(ssid, "password")`.
-static WIFI_BEGIN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)(\b(?:begin|softAP)\s*\(\s*(?:"[^"\n]*"|[\w.]+)\s*,\s*)"[^"\n]*""#)
-        .expect("wifi begin pattern")
-});
 static PERCENT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(\d{1,3})(?:\.\d+)?\s?%").expect("percent pattern"));
 
-/// Masks secrets in toolchain output; compilers quote source lines, and
-/// sketches keep WiFi passwords as string literals.
-pub fn redact(text: &str) -> String {
-    let text = crate::modules::shell::redact::redact_code(text);
-    let text = FIRMWARE_SECRET.replace_all(&text, r#"${1}"<REDACTED>""#);
-    WIFI_BEGIN
-        .replace_all(&text, r#"${1}"<REDACTED>""#)
-        .into_owned()
-}
+pub use super::secrets::redact;
 
 const NO_PORT: &str =
     "Select a port first. Plug in the board; if no port shows up, see the hint in the port list.";

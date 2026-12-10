@@ -1,9 +1,22 @@
+import { embeddedAgent } from "@/modules/embedded/native";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { type ActionAssessment, native } from "../lib/native";
 import { checkShellCommand, checkWritableCanonical } from "../lib/security";
 import { getTask, useTaskStore } from "../store/taskStore";
 import { checkpointBeforeWrite } from "../lib/taskRuntime";
 import { resolvePath, type ToolContext } from "./context";
+
+/** Firmware tools the user approves on a card; Rust runs them only with that approval (agent.rs). */
+export const DEVICE_TOOLS: ReadonlySet<string> = new Set([
+  "upload",
+  "write_serial",
+  "install_library",
+]);
+
+/** The task a firmware call counts toward, for its approvals and attempts. */
+export function firmwareTask(sessionId: string | null): string {
+  return getTask(sessionId)?.id ?? sessionId ?? "chat";
+}
 
 export type ApprovalWhere = {
   cwd: string | null;
@@ -22,6 +35,8 @@ export async function assessToolCall(
   input: Record<string, unknown>,
   where: ApprovalWhere,
 ): Promise<ActionAssessment | null> {
+  if (DEVICE_TOOLS.has(tool))
+    return embeddedAgent.assess(tool, input, firmwareTask(where.sessionId));
   const task = getTask(where.sessionId);
   const base = {
     tool,

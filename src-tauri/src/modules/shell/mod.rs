@@ -55,6 +55,9 @@ pub async fn shell_run_command(
     if trimmed.is_empty() {
         return Err("empty command".into());
     }
+    if let Some(why) = crate::modules::embedded::agent::refusal(&app, &trimmed) {
+        return Err(why);
+    }
     let workspace = WorkspaceEnv::from_option(workspace);
     let dur = clamp_timeout(timeout_secs);
 
@@ -261,6 +264,9 @@ pub async fn shell_session_run(
         .get(&id)
         .cloned()
         .ok_or_else(|| "no shell session".to_string())?;
+    if let Some(why) = crate::modules::embedded::agent::refusal(&app, &command) {
+        return Err(why);
+    }
     let dur = clamp_timeout(timeout_secs);
     tauri::async_runtime::spawn_blocking(move || {
         let effective_workspace = workspace
@@ -299,6 +305,9 @@ pub async fn shell_session_run_live(
         .get(&id)
         .cloned()
         .ok_or_else(|| "no shell session".to_string())?;
+    if let Some(why) = crate::modules::embedded::agent::refusal(&app, &command) {
+        return Err(why);
+    }
     let dur = clamp_timeout(timeout_secs);
     tauri::async_runtime::spawn_blocking(move || {
         let effective_workspace = workspace
@@ -392,6 +401,9 @@ pub async fn shell_bg_spawn(
             &workspace,
         )?;
         if let Some(why) = session.as_deref().and_then(|chat| agent_confine::refuse_cwd(chat, cwd.as_deref())) {
+            return Err(why);
+        }
+        if let Some(why) = crate::modules::embedded::agent::refusal(&app, &command) {
             return Err(why);
         }
         let proc = background::spawn(command, cwd, workspace, session)?;

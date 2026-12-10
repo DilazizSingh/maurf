@@ -755,6 +755,7 @@ pub async fn ai_context_build(app: tauri::AppHandle, root: String, ask: Ask, wor
         };
         let mut built = select(index.as_deref(), &files, &memory, &ask);
         built.building = index.is_none();
+        built.text = built.text.map(|t| crate::modules::embedded::secrets::for_model(&app, &root_path.to_string_lossy(), t));
         log_ranking(&built);
         Ok(built)
     })
@@ -850,7 +851,7 @@ pub async fn ai_symbol_read(app: tauri::AppHandle, root: String, id: String, wor
         let lines: Vec<&str> = text.lines().collect();
         Ok(SymbolText {
             path: display_path(&path, &root_path, &root, &workspace),
-            text: redact_code(chunk::full(&lines, def.start, def.end_line).trim_end()).into_owned(),
+            text: crate::modules::embedded::secrets::for_model(&app, &path.to_string_lossy(), redact_code(chunk::full(&lines, def.start, def.end_line).trim_end()).into_owned()),
             start: def.start + 1,
             end: def.end_line + 1,
         })
@@ -860,8 +861,10 @@ pub async fn ai_symbol_read(app: tauri::AppHandle, root: String, id: String, wor
 
 /// Masks literal secrets in text the user attaches by hand (a selection, an upload).
 #[tauri::command]
-pub async fn ai_redact(text: String) -> Result<String, String> {
-    blocking(move || Ok(redact_code(&text).into_owned())).await
+pub async fn ai_redact(app: tauri::AppHandle, text: String) -> Result<String, String> {
+    // While a firmware project is open, WiFi passwords in sketches go too.
+    let firmware = app.state::<crate::modules::embedded::EmbeddedState>().is_open();
+    blocking(move || Ok(if firmware { crate::modules::embedded::secrets::redact(&text) } else { redact_code(&text).into_owned() })).await
 }
 
 #[cfg(test)]

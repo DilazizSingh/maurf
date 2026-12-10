@@ -137,7 +137,7 @@ const STORE_PATH = "maurf-ai-agents.json";
 const KEY_CUSTOM = "customAgents";
 const KEY_ACTIVE = "activeAgentId";
 const KEY_MODE = "agentMode";
-const MODES: readonly AgentMode[] = ["ask", "plan", "agent"];
+const MODES: readonly AgentMode[] = ["ask", "plan", "agent", "debug"];
 
 const store = new LazyStore(STORE_PATH, { defaults: {}, autoSave: 200 });
 

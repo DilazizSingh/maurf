@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   ArrowRight01Icon,
+  ChipIcon,
   CodeIcon,
   File01Icon,
   HashtagIcon,
@@ -42,7 +43,7 @@ import { useModelPrefs } from "../hooks/useModelOptions";
 import { describeModel, type ModelStamp } from "../lib/modelOptions";
 import { modelOf, modelSwitches } from "../lib/modelSwitch";
 import { useAgentsStore } from "../store/agentsStore";
-import { useChatStore } from "../store/chatStore";
+import { type SelectionSource, useChatStore } from "../store/chatStore";
 import { roleModel, sendMessage } from "../store/chatRuntime";
 import { useTaskStore } from "../store/taskStore";
 import { usePlanStore } from "../store/planStore";
@@ -97,12 +98,12 @@ function CommandSnippet({ name }: { name: string }) {
 type AnyToolPart = ToolUIPart | DynamicToolUIPart;
 
 type ContextChip =
-  | { kind: "selection"; source: "terminal" | "editor"; lines: number }
+  | { kind: "selection"; source: SelectionSource; lines: number }
   | { kind: "file"; name: string; lines: number }
   | { kind: "snippet"; name: string };
 
 const SELECTION_RE =
-  /<selection\s+source="(terminal|editor)">\n?([\s\S]*?)\n?<\/selection>/g;
+  /<selection\s+source="(terminal|editor|serial)">\n?([\s\S]*?)\n?<\/selection>/g;
 const FILE_RE =
   /<file\s+name="([^"]+)"[^>]*>\n?([\s\S]*?)\n?<\/file>/g;
 const SNIPPET_RE = /<snippet\s+name="([^"]+)">\n?[\s\S]*?\n?<\/snippet>/g;
@@ -123,7 +124,7 @@ function stripUserContextBlocks(text: string): {
   out = out.replace(SELECTION_RE, (_m, source: string, body: string) => {
     chips.push({
       kind: "selection",
-      source: source === "editor" ? "editor" : "terminal",
+      source: source === "editor" || source === "serial" ? source : "terminal",
       lines: countLines(body),
     });
     return "";
@@ -166,7 +167,7 @@ function chipIcon(c: ContextChip) {
   if (c.kind === "selection") {
     return (
       <HugeiconsIcon
-        icon={c.source === "editor" ? CodeIcon : TerminalIcon}
+        icon={c.source === "editor" ? CodeIcon : c.source === "serial" ? ChipIcon : TerminalIcon}
         size={10}
         strokeWidth={1.75}
       />
@@ -180,7 +181,11 @@ function chipIcon(c: ContextChip) {
 
 function chipLabel(c: ContextChip): string {
   if (c.kind === "selection") {
-    return c.source === "editor" ? "Editor selection" : "Terminal selection";
+    return c.source === "editor"
+      ? "Editor selection"
+      : c.source === "serial"
+        ? "Serial Monitor"
+        : "Terminal selection";
   }
   if (c.kind === "file") return c.name;
   return `#${c.name}`;

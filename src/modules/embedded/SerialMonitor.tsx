@@ -1,8 +1,16 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { LocationRow } from "@/components/ai-elements/problems";
 import { cn } from "@/lib/utils";
-import type { SerialCrash, SerialLine } from "./native";
+import { useChatStore } from "@/modules/ai/store/chatStore";
+import { embeddedAgent, type SerialCrash, type SerialLine } from "./native";
 import {
   ConnectButton,
   LinkStatus,
@@ -19,6 +27,30 @@ const CUSTOM = "custom";
 type Item =
   | { kind: "line"; line: SerialLine; key: string }
   | { kind: "crash"; crash: SerialCrash; key: string };
+
+/** Monitor text to the chat, secrets masked and the board named (agent.rs). */
+function askAi(text: string) {
+  if (!text.trim()) return;
+  void embeddedAgent
+    .serialForAi(text)
+    .then((t) => useChatStore.getState().attachSelection(t, "serial"))
+    .catch(() => {});
+}
+
+/** A crash as text: the lines up to it, then the decoded frames. */
+export function crashText(crash: SerialCrash, lines: SerialLine[]): string {
+  const before = lines.filter((l) => l.seq <= crash.after).slice(-25);
+  const frames = crash.frames.map((f) => {
+    const at = f.file ? ` at ${f.file}${f.line ? `:${f.line}` : ""}` : "";
+    return `${f.inlined ? "  (inlined by) " : ""}${f.address}: ${f.function ?? "??"}${at}`;
+  });
+  return [
+    ...before.map((l) => l.text),
+    "--- Decoded crash ---",
+    ...(crash.note ? [crash.note] : []),
+    ...frames,
+  ].join("\n");
+}
 
 /** `14:03:07.215`, local time, as Arduino IDE prints it. */
 export function clock(t: number): string {
@@ -223,6 +255,24 @@ function MonitorLines() {
     if (atEnd !== follow) setFollow(atEnd);
   };
 
+  // Text selected in the lines offers "Ask AI about this".
+  const [picked, setPicked] = useState(false);
+  useEffect(() => {
+    const onChange = () => {
+      const sel = window.getSelection();
+      const el = scroll.current;
+      setPicked(
+        !!sel &&
+          !!el &&
+          !sel.isCollapsed &&
+          el.contains(sel.anchorNode) &&
+          sel.toString().trim().length > 0,
+      );
+    };
+    document.addEventListener("selectionchange", onChange);
+    return () => document.removeEventListener("selectionchange", onChange);
+  }, []);
+
   return (
     <div className="relative min-h-0 flex-1">
       <div
@@ -256,6 +306,17 @@ function MonitorLines() {
         <p className="pointer-events-none absolute inset-x-0 top-6 text-center text-[12px] text-muted-foreground">
           What the board prints shows here.
         </p>
+      ) : null}
+      {picked ? (
+        <button
+          type="button"
+          // Keeps the selection while the button is pressed.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => askAi(window.getSelection()?.toString() ?? "")}
+          className="absolute top-2 right-3 cursor-pointer rounded-md border border-border/70 bg-popover px-2 py-1 text-[11px] text-foreground shadow-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Ask AI about this
+        </button>
       ) : null}
       {!follow ? (
         <button
@@ -295,8 +356,18 @@ const LineRow = memo(function LineRow({
 function CrashBlock({ crash }: { crash: SerialCrash }) {
   return (
     <div className="mx-3 my-1 max-w-[min(100%,56rem)] rounded-md border border-destructive/30 bg-destructive/5 px-2 py-1.5 font-sans">
-      <div className="text-[11.5px] font-medium text-destructive">
-        {crash.frames.length ? "Decoded crash" : "Crash"}
+      <div className="flex items-center gap-2">
+        <span className="text-[11.5px] font-medium text-destructive">
+          {crash.frames.length ? "Decoded crash" : "Crash"}
+        </span>
+        <span className="flex-1" />
+        <button
+          type="button"
+          onClick={() => askAi(crashText(crash, useSerial.getState().lines))}
+          className={smallButton}
+        >
+          Ask AI about this
+        </button>
       </div>
       {crash.note ? (
         <p className="text-[11.5px] whitespace-normal text-muted-foreground">

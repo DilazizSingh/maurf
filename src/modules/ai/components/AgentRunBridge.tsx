@@ -3,6 +3,7 @@ import type { ToolUIPart, UIMessagePart } from "ai";
 import { useEffect, useMemo, useRef } from "react";
 import { native } from "../lib/native";
 import { checkReadable } from "../lib/security";
+import { modelView, secretsBack } from "../tools/embedded";
 import { resolvePath } from "../tools/tools";
 import {
   flushPersist,
@@ -265,17 +266,27 @@ function Bridge({
         const original = await readOriginal(abs);
         if (cancelled) return;
         let proposed = "";
-        if (p.derive.kind === "literal") {
-          proposed = p.derive.content;
-        } else {
-          const r = applyEditsLocally(original.content, p.derive.edits);
-          if (!r.ok) {
-            // Edit precondition failed (string not found / not unique).
-            // Skip opening the tab; the approval modal will surface the error.
-            continue;
+        // The model saw a firmware file's secrets as <REDACTED#n>; the diff shows the real file.
+        try {
+          if (p.derive.kind === "literal") {
+            proposed = await secretsBack(abs, p.derive.content, original.content);
+          } else {
+            const r = applyEditsLocally(
+              await modelView(abs, original.content),
+              p.derive.edits,
+            );
+            if (!r.ok) {
+              // Edit precondition failed (string not found / not unique).
+              // Skip opening the tab; the approval modal will surface the error.
+              continue;
+            }
+            proposed = await secretsBack(abs, r.content, original.content);
           }
-          proposed = r.content;
+        } catch {
+          // A hidden secret it cannot place: the tool refuses it too.
+          continue;
         }
+        if (cancelled) return;
         openAiDiffTab({
           path: abs,
           originalContent: original.content,

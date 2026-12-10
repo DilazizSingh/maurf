@@ -3,6 +3,7 @@
 //! it. Toolchains belong to the user's projects; Maurf runs them as processes
 //! in the background and downloads arduino-cli only when asked.
 
+pub mod agent;
 pub mod arduino;
 pub mod build;
 pub mod choice;
@@ -14,6 +15,7 @@ pub mod library;
 pub mod monitor;
 pub mod platformio;
 pub mod ports;
+pub mod secrets;
 pub mod serial;
 
 use std::path::{Path, PathBuf};
@@ -59,6 +61,15 @@ pub struct EmbeddedState {
     port_watch: Mutex<Option<Arc<AtomicBool>>>,
     /// The sketch root and source fingerprint of the last good Arduino build.
     last_build: Mutex<Option<(String, u64)>>,
+    /// The AI agent's approvals and attempts.
+    agent: agent::AgentState,
+}
+
+impl EmbeddedState {
+    /// A firmware project is open.
+    pub fn is_open(&self) -> bool {
+        lock(&self.open).project.is_some()
+    }
 }
 
 #[derive(Default)]
@@ -811,6 +822,7 @@ pub async fn embedded_library(app: AppHandle, op: LibraryOp) -> Result<Vec<Strin
                 library::pio_op(&pio_path()?, &root, &env, &op.action, &spec, |k| job.set_kill(k)).map(|()| Vec::new())
             }
         };
+        agent::forget_facts(&app);
         result.map_err(|e| if job.was_cancelled() { "Cancelled".into() } else { e })
     })
     .await

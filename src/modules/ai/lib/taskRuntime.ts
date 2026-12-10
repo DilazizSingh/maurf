@@ -9,6 +9,8 @@ import {
 } from "../store/taskStore";
 import { boardOfChild } from "../store/boardStore";
 import { useTodosStore } from "../store/todoStore";
+import { embeddedAgent } from "@/modules/embedded/native";
+import { useEmbeddedStore } from "@/modules/embedded/store";
 import { toolLabel } from "./agent";
 import { native } from "./native";
 
@@ -417,6 +419,14 @@ export function noteFileChanged(sessionId: string | null, path: string): void {
  * Wraps every tool's `execute` so the task shows which tool runs and records
  * the files written. Approval checks stay with the tool definitions.
  */
+/** While a firmware project is open, WiFi passwords and tokens in a tool's result never reach the model. */
+async function withoutSecrets(result: unknown): Promise<unknown> {
+  if (!useEmbeddedStore.getState().project || result == null) return result;
+  return embeddedAgent
+    .redactModel(result)
+    .catch(() => ({ error: "Withheld: the result could not be checked for secrets." }));
+}
+
 export function trackTools(tools: ToolSet, getSessionId: () => string | null): ToolSet {
   const out: ToolSet = {};
   for (const [name, t] of Object.entries(tools)) {
@@ -455,7 +465,7 @@ export function trackTools(tools: ToolSet, getSessionId: () => string | null): T
             noteFileChanged(sid, path);
           ok = !(result as { error?: unknown } | null)?.error;
           exit = (result as { exit_code?: number | null } | null)?.exit_code;
-          return await withTeamNews(sid, result);
+          return await withTeamNews(sid, await withoutSecrets(result));
         } finally {
           const t = sid ? getTask(sid) : undefined;
           if (t && isTaskActive(t))

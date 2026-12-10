@@ -42,7 +42,7 @@ vi.mock("./native", async (original) => ({
   },
 }));
 
-import { monitorItems } from "./SerialMonitor";
+import { crashText, monitorItems } from "./SerialMonitor";
 import { MAX_LINES, plot, useSerial } from "./serialStore";
 
 const project = {
@@ -102,4 +102,26 @@ it("shows a decoded crash under its line and the line still arriving last", () =
     1: { after: 1, frames: [], note: "stale" },
   });
   expect(items.map((i) => i.key)).toEqual(["l1", "c1", "l2", "partial"]);
+});
+
+it("a crash for the chat is the lines up to it, then its frames", () => {
+  const line = (seq: number) => ({ seq, t: 0, text: `l${seq}` });
+  const text = crashText(
+    {
+      after: 2,
+      note: null,
+      frames: [
+        { address: "0x400d1234", function: "loop()", file: "a.ino", line: 9, inlined: false },
+        { address: "0x400d2000", function: null, file: null, line: null, inlined: false },
+      ],
+    },
+    [line(1), line(2), line(3)],
+  );
+  expect(text.split("\n")).toEqual([
+    "l1",
+    "l2",
+    "--- Decoded crash ---",
+    "0x400d1234: loop() at a.ino:9",
+    "0x400d2000: ??",
+  ]);
 });

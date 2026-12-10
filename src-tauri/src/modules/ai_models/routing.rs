@@ -251,7 +251,7 @@ fn decide(setup: &Setup, request: &Request, classifier: bool) -> Result<(Route, 
         None => tasks::classify(&request.prompt, request.mode, request.previous),
     };
     let stage = match &request.done {
-        Some(done) if request.mode == Mode::Agent => tasks::stage(task, done),
+        Some(done) if matches!(request.mode, Mode::Agent | Mode::Debug) => tasks::stage(task, done),
         _ => task,
     };
     // The user may pick any model for a prompt, also one that isn't local.

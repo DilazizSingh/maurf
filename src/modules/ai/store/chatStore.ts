@@ -104,10 +104,13 @@ type MiniState = {
   open: boolean;
 };
 
+/** Where an attached selection came from. */
+export type SelectionSource = "terminal" | "editor" | "serial";
+
 type PendingSelection = {
   id: string;
   text: string;
-  source: "terminal" | "editor";
+  source: SelectionSource;
 };
 
 type ApprovalResponder = (
@@ -173,7 +176,7 @@ type StoreState = {
   consumePrefill: () => string | null;
 
   pendingSelections: PendingSelection[];
-  attachSelection: (text: string, source: "terminal" | "editor") => void;
+  attachSelection: (text: string, source: SelectionSource) => void;
   consumeSelections: () => PendingSelection[];
 
   agentMeta: AgentMeta;

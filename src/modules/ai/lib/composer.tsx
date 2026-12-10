@@ -10,7 +10,13 @@ import {
 import { useWhisperRecording } from "../hooks/useWhisperRecording";
 import { expandSnippetTokens, type Snippet } from "../lib/snippets";
 import { tryRunSlashCommand, type SlashCommandMeta } from "./slashCommands";
-import { useChatStore } from "../store/chatStore";
+import { type SelectionSource, useChatStore } from "../store/chatStore";
+
+const SELECTION_NAME: Record<SelectionSource, string> = {
+  editor: "Editor selection",
+  terminal: "Terminal selection",
+  serial: "Serial Monitor",
+};
 import { useSnippetsStore } from "../store/snippetsStore";
 import { codeIntel, type SymbolHit } from "@/modules/codeintel/lib/native";
 import { currentWorkspaceEnv } from "@/modules/workspace";
@@ -27,7 +33,7 @@ export type FileAttachment = {
   text?: string;
   size: number;
   /** For kind === "selection": which surface it came from. */
-  source?: "terminal" | "editor";
+  source?: SelectionSource;
   /** Attached by path: where the text came from, and its content hash then. */
   path?: string;
   hash?: string;
@@ -169,10 +175,7 @@ export function AiComposerProvider({ children }: ProviderProps) {
         if (existing.has(sel.id)) continue;
         next.push({
           id: sel.id,
-          name:
-            sel.source === "editor"
-              ? "Editor selection"
-              : "Terminal selection",
+          name: SELECTION_NAME[sel.source],
           kind: "selection",
           mediaType: "text/plain",
           text: sel.text,

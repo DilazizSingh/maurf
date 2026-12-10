@@ -100,7 +100,7 @@ impl Lane {
 /// The lane for a model; `None` for requests that are not an agent's.
 pub fn lane(mode: &str, source: &str, model: &str) -> Option<Arc<Lane>> {
     static LANES: LazyLock<Mutex<HashMap<String, Arc<Lane>>>> = LazyLock::new(Mutex::default);
-    if !matches!(mode, "agent" | "ask" | "plan" | "subtask" | "subagent") {
+    if !matches!(mode, "agent" | "ask" | "plan" | "debug" | "subtask" | "subagent") {
         return None;
     }
     let mut lanes = LANES.lock().unwrap_or_else(|e| e.into_inner());

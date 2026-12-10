@@ -33,6 +33,10 @@ pub enum RiskKind {
     Elevated,
     GitHistory,
     RunsAgentScript,
+    /// Uploads a program to a connected board.
+    FlashesBoard,
+    /// Sends text to a connected board.
+    SerialWrite,
 }
 
 impl RiskKind {
@@ -49,6 +53,8 @@ impl RiskKind {
             Self::Elevated => "Elevated privileges",
             Self::GitHistory => "Rewrites git history",
             Self::RunsAgentScript => "Runs a file the agent wrote",
+            Self::FlashesBoard => "Uploads to the board",
+            Self::SerialWrite => "Sends to the board",
         }
     }
 
@@ -62,6 +68,8 @@ impl RiskKind {
                 | Self::GlobalDependencies
                 | Self::PipeToShell
                 | Self::Elevated
+                | Self::FlashesBoard
+                | Self::SerialWrite
         )
     }
 
@@ -79,6 +87,10 @@ pub struct Risk {
     pub label: &'static str,
     pub reason: String,
     pub system: bool,
+}
+
+pub fn risk(kind: RiskKind, reason: impl Into<String>) -> Risk {
+    Risk { kind, label: kind.label(), reason: reason.into(), system: kind.system() }
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -781,6 +793,8 @@ pub async fn agent_assess_action(
         let copy = input.root.as_deref().and_then(agent_confine::around);
         // What the agent's own definition forbids comes first.
         let forbidden = input.agent.as_deref().and_then(|a| agent_defs::refusal(a, &input.tool, input.command.as_deref()));
+        // Bootloader, fuses, chip erase and shell uploads: never, so nobody is asked.
+        let forbidden = forbidden.or_else(|| input.command.as_deref().and_then(crate::modules::embedded::agent::refuse_command).map(str::to_string));
         found.refused = forbidden.or_else(|| copy.zip(input.command).and_then(|(copy, command)| copy.refuse_command(&command, &input.cwd.unwrap_or(copy.dir()))));
         found.ask &= found.refused.is_none();
         Ok(found)

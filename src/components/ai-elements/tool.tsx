@@ -12,6 +12,8 @@ import {
   BubbleChatIcon,
   Cancel01Icon,
   CheckListIcon,
+  ChipIcon,
+  ComputerTerminal01Icon,
   Edit02Icon,
   EyeIcon,
   File01Icon,
@@ -22,14 +24,18 @@ import {
   FolderAddIcon,
   FolderOpenIcon,
   GlobalSearchIcon,
+  LibraryIcon,
   PlayIcon,
   RefreshIcon,
   RobotIcon,
+  SentIcon,
   SparklesIcon,
   StopIcon,
   TerminalIcon,
   TestTube01Icon,
   ToolsIcon,
+  Upload01Icon,
+  UsbIcon,
 } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import { useChatStore } from "@/modules/ai/store/chatStore";
@@ -53,6 +59,8 @@ import {
 } from "@/modules/ai/components/PlanDiffReview";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { LocationRow, ProblemsList } from "@/components/ai-elements/problems";
+import { formatMem } from "@/modules/embedded/EmbeddedToolbar";
+import type { BuildReport, SerialReport } from "@/modules/embedded/native";
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
 import type { ComponentProps, ReactNode } from "react";
 import {
@@ -102,6 +110,13 @@ const TOOL_META: Record<string, { label: string; icon: typeof File01Icon }> = {
   post_finding: { label: "Share finding", icon: BubbleChatIcon },
   share_context: { label: "Share", icon: BubbleChatIcon },
   read_context: { label: "Shared context", icon: BrainIcon },
+  list_boards_and_ports: { label: "Boards", icon: UsbIcon },
+  compile: { label: "Compile", icon: ChipIcon },
+  upload: { label: "Upload", icon: Upload01Icon },
+  read_serial: { label: "Serial", icon: ComputerTerminal01Icon },
+  write_serial: { label: "Send", icon: SentIcon },
+  search_library: { label: "Libraries", icon: LibraryIcon },
+  install_library: { label: "Install", icon: LibraryIcon },
 };
 
 const STATUS_DOT: Record<ToolPart["state"], string> = {
@@ -181,6 +196,16 @@ function deriveSummary(toolName: string, input: unknown): string | null {
       return str("path") ?? str("url");
     case "run_subagent":
       return str("agent") ?? str("task");
+    case "read_serial": {
+      const wait = str("wait_for");
+      return wait ? `wait for ${wait}` : `last ${typeof i.lines === "number" ? i.lines : 40} lines`;
+    }
+    case "write_serial":
+      return str("text");
+    case "search_library":
+      return str("query");
+    case "install_library":
+      return [str("owner"), str("name")].filter(Boolean).join("/") + (str("version") ? ` ${str("version")}` : "");
     case "todo_write": {
       const items = Array.isArray(i.todos) ? i.todos : null;
       return items
@@ -590,6 +615,32 @@ function renderToolOutput(
     return <BashRunOutput data={o} runId={toolCallId ?? "run"} />;
   }
 
+  if ((toolName === "compile" || toolName === "upload") && typeof o.ok === "boolean") {
+    return <FirmwareBuildOutput report={o as BuildReport} upload={toolName === "upload"} />;
+  }
+
+  if (toolName === "read_serial" && Array.isArray(o.lines)) {
+    return <SerialReadOutput report={o as SerialReport} />;
+  }
+
+  if (toolName === "search_library" && Array.isArray(o.libraries)) {
+    const libs = o.libraries as Array<{ name: string; owner: string | null; latest: string | null; installed: string | null }>;
+    if (libs.length === 0)
+      return <div className="text-[11px] italic text-muted-foreground">nothing found</div>;
+    return (
+      <div className="space-y-0.5 font-mono text-[11px]">
+        {libs.map((l) => (
+          <div key={`${l.owner}/${l.name}`} className="flex min-w-0 gap-1.5">
+            <span className="truncate text-foreground">{l.owner ? `${l.owner}/` : ""}{l.name}</span>
+            <span className="shrink-0 text-muted-foreground">
+              {l.installed ? `installed ${l.installed}` : (l.latest ?? "")}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   if (toolName === "suggest_command") {
     const cmd = typeof o.command === "string" ? o.command : null;
     const explanation =
@@ -724,6 +775,94 @@ function renderToolOutput(
   }
 
   return null;
+}
+
+/** An agent's compile or upload: how it went, flash and RAM, the errors, and what it does next. */
+function FirmwareBuildOutput({ report, upload }: { report: BuildReport; upload: boolean }) {
+  const usage = [
+    formatMem("Flash", report.usage?.flash ?? null),
+    formatMem("RAM", report.usage?.ram ?? null),
+  ].filter(Boolean);
+  const verdict = report.cancelled
+    ? "stopped"
+    : report.ok
+      ? upload
+        ? "uploaded"
+        : "compiled"
+      : upload
+        ? "upload failed"
+        : "build failed";
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center gap-x-1.5 font-mono text-[11px]">
+        <span className={report.ok ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>
+          {report.ok ? "✓" : "✗"}
+        </span>
+        <span className="text-foreground">{verdict}</span>
+        <span className="text-muted-foreground">
+          · {report.board}
+          {report.port ? ` · ${report.port}` : ""}
+        </span>
+      </div>
+      {usage.length ? (
+        <div className={cn("font-mono text-[11px]", report.usage?.ramWarning ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
+          {usage.join(" · ")}
+        </div>
+      ) : null}
+      {!report.ok && report.problems.length === 0 && report.message ? (
+        <div className="rounded bg-destructive/10 px-2 py-1.5 text-[11px] whitespace-pre-wrap text-destructive">
+          {report.message}
+        </div>
+      ) : null}
+      <ProblemsList problems={report.problems} />
+      {report.moreProblems > 0 ? (
+        <div className="text-[10.5px] text-muted-foreground">+{report.moreProblems} more</div>
+      ) : null}
+      {report.missingHeaders.length ? (
+        <div className="text-[11px] text-muted-foreground">
+          Missing: <span className="font-mono text-foreground">{report.missingHeaders.join(", ")}</span>
+        </div>
+      ) : null}
+      <div className="text-[11px] text-muted-foreground">{report.nextStep}</div>
+    </div>
+  );
+}
+
+/** What the board printed, as the agent read it (secrets masked). */
+function SerialReadOutput({ report }: { report: SerialReport }) {
+  const text = [...report.lines, ...(report.partial ? [report.partial] : [])].join("\n");
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center gap-x-1.5 font-mono text-[11px] text-muted-foreground">
+        {report.matched !== null ? (
+          <span className={report.matched ? "text-emerald-600 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}>
+            {report.matched ? "✓ seen" : "not seen"}
+          </span>
+        ) : null}
+        <span>
+          {report.port ?? "no port"}
+          {report.baud ? ` · ${report.baud} baud` : ""} · {report.link}
+          {report.skipped ? ` · ${report.skipped} older lines left out` : ""}
+        </span>
+      </div>
+      {text ? (
+        <pre className="max-h-56 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px] leading-relaxed">
+          {text}
+        </pre>
+      ) : null}
+      {report.crashes.map((c) => (
+        <pre
+          key={c}
+          className="max-h-48 overflow-auto rounded border border-destructive/30 bg-destructive/5 p-2 font-mono text-[11px] leading-relaxed text-foreground"
+        >
+          {c}
+        </pre>
+      ))}
+      {report.note || report.nextStep ? (
+        <div className="text-[11px] text-muted-foreground">{report.nextStep ?? report.note}</div>
+      ) : null}
+    </div>
+  );
 }
 
 const STATUS_STYLE: Record<BgStatus, { dot: string; text: string }> = {

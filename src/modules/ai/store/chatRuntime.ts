@@ -32,11 +32,13 @@ import { contextForRequest } from "../lib/promptContext";
 import { routeChat, routeNextStep, routeOf, targetOf } from "../lib/routing";
 import { delegates, useAgentsStore } from "./agentsStore";
 import { useContextStore } from "./contextStore";
-import { type AgentMode, usePlanStore } from "./planStore";
+import { type AgentMode, canAct, usePlanStore } from "./planStore";
 import { createContextAwareTransport, type LiveSnapshot } from "../lib/transport";
 import { native } from "../lib/native";
 import { setBudgetHold } from "../lib/nativeModel";
 import { buildTeamTools, TEAM_TOOLS } from "../tools/team";
+import { embeddedAgent } from "@/modules/embedded/native";
+import { useEmbeddedStore } from "@/modules/embedded/store";
 import { projectInstructions } from "../lib/teamSetup";
 import type { ToolContext } from "../tools/tools";
 import {
@@ -242,10 +244,15 @@ function makeChat(sessionId: string): Chat<UIMessage> {
       return reason ? { ...stamp, task, reason } : stamp;
     },
     onNextStep: async (messages) =>
-      modeOf(sessionId) === "agent" && routeNextStep(sessionId, messages),
+      canAct(modeOf(sessionId)) && routeNextStep(sessionId, messages),
     getCustomInstructions: () =>
       usePreferencesStore.getState().customInstructions,
     getProjectInstructions: projectInstructions,
+    // An agent in a copy of the project gets no firmware tools, so no board either.
+    getBoardContext: async () =>
+      childRoot() || !useEmbeddedStore.getState().project
+        ? null
+        : embeddedAgent.context().catch(() => null),
     // A subtask whose agent was deleted since still gets no more than agents do.
     getAllowedTools: () => {
       const own =

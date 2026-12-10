@@ -66,6 +66,8 @@ pub enum Mode {
     Plan,
     #[default]
     Agent,
+    /// Agent's tools, aimed at finding a root cause.
+    Debug,
 }
 
 #[derive(Debug, PartialEq)]
@@ -154,6 +156,9 @@ pub fn classify(prompt: &str, mode: Mode, previous: Option<Task>) -> Verdict {
     if mode == Mode::Plan {
         return Verdict { task: Task::Plan, sure: true, clues: vec!["plan mode"] };
     }
+    if mode == Mode::Debug {
+        return Verdict { task: Task::Debug, sure: true, clues: vec!["debug mode"] };
+    }
     let text = typed(prompt);
     if let Some(task) = previous.filter(|_| CARRY_ON.is_match(&text)) {
         return Verdict { task, sure: true, clues: vec!["carries on"] };
@@ -186,7 +191,7 @@ pub fn classify(prompt: &str, mode: Mode, previous: Option<Task>) -> Verdict {
         };
     }
     match mode {
-        Mode::Agent => points[Task::Code as usize] += 1,
+        Mode::Agent | Mode::Debug => points[Task::Code as usize] += 1,
         _ => points[Task::Question as usize] += 1,
     }
 
@@ -314,6 +319,7 @@ mod tests {
         assert_eq!(task("why does the build fail?", Mode::Ask), Task::Debug);
         assert_eq!(task("what's the best way to cache this?", Mode::Ask), Task::Plan);
         assert_eq!(task("what does this do?", Mode::Plan), Task::Plan);
+        assert_eq!(task("add a settings page", Mode::Debug), Task::Debug);
     }
 
     #[test]

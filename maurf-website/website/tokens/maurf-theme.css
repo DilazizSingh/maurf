@@ -1,0 +1,133 @@
+/* Maurf design tokens: the one place the UI's colour, type, space, radius,
+ * elevation and motion are defined. globals.css maps the shadcn variables
+ * onto these, and design/sheet.html renders the design sheet from this file,
+ * so the sheet cannot drift from the product.
+ *
+ * Colour values were picked in OKLCH around the mark's lime (hue 128) and
+ * checked for WCAG 2.2 AA: text >= 4.5:1 on every surface it sits on, control
+ * boundaries and the focus ring >= 3:1. Run `node design/contrast.mjs` after
+ * changing any of them.
+ *
+ * Built-in and user themes still win: applyTheme writes the shadcn variables
+ * inline on <html>, which beats these. Only the status colours below are
+ * Maurf-wide, like the terminal's ANSI palette. */
+
+:root {
+  /* Brand, sampled from logos/dark_icon.WEBP */
+  --mf-lime: #c1ff71;
+  --mf-coral: #f28583;
+  --mf-ink: #151e09;
+
+  /* Type */
+  --mf-font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --mf-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  /* Inter: l with a tail (tells l / I / 1 apart in paths) and the
+   * single-storey a, which echoes the round letters of the wordmark. */
+  --mf-font-features: "cv05", "cv11";
+
+  /* Type scale: 8 steps replace the 12 ad-hoc sizes the audit found. */
+  --mf-text-2xs: 10px; /* kbd, badge counts */
+  --mf-text-xs: 11px; /* status bar, captions, meta */
+  --mf-text-sm: 12px; /* tabs, tree rows, menus, buttons */
+  --mf-text-base: 13px; /* body, chat, inputs */
+  --mf-text-md: 14px; /* panel titles */
+  --mf-text-lg: 16px; /* settings section titles */
+  --mf-text-xl: 20px; /* dialog titles, empty-state headline */
+  --mf-text-2xl: 28px; /* page headline */
+
+  /* Shell metrics (4 px grid) */
+  --mf-titlebar-h: 40px;
+  --mf-activitybar-w: 48px;
+  --mf-statusbar-h: 26px;
+  --mf-tab-h: 34px;
+  --mf-row-h: 24px;
+  --mf-panel-header-h: 34px;
+
+  /* Radii */
+  --mf-radius-xs: 4px; /* kbd, badge, checkbox */
+  --mf-radius-sm: 6px; /* buttons, inputs, rows, tabs */
+  --mf-radius-md: 8px; /* menus, tooltips, cards */
+  --mf-radius-lg: 10px; /* panes */
+  --mf-radius-xl: 14px; /* dialogs, command palette */
+
+  /* Motion: 150 to 250 ms, exponential ease-out for entrances. */
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --dur-slow: 250ms;
+  --ease-premium: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Light: pale lime paper (OKLCH hue 128, like the mark), green-ink text, and a
+ * dark green primary with a lime label.
+ * `.light` lets a subtree opt back into light inside a dark page (ThemeProvider
+ * also sets it on <html>). */
+:root,
+.light {
+  --mf-frame: #eaf5de;
+  --mf-pane: #f5fded;
+  --mf-raised: #fafef6;
+  --mf-hover: #e4f0d7;
+  --mf-active: #d9e7ca;
+  --mf-border-subtle: #e0ead5;
+  --mf-border: #cdd9c1;
+  --mf-control: #7b8471; /* input and checkbox boundaries, >= 3:1 */
+  --mf-fg: #141b0c;
+  --mf-fg-muted: #4b5342;
+  --mf-fg-subtle: #5f6756;
+
+  --mf-primary: #214b0f; /* dark green */
+  --mf-primary-fg: var(--mf-lime);
+  --mf-brand-strong: #356312; /* lime's job on light surfaces: focus, active text, strokes */
+  --mf-selection: color-mix(in oklab, var(--mf-lime) 55%, transparent);
+
+  --mf-attention: #b63947; /* "needs you": the antenna tip */
+  --mf-danger: #bc3e0d;
+  --mf-warning: #8f5800;
+  --mf-info: #006da3;
+  --mf-success: var(--mf-brand-strong);
+
+  --mf-shadow-1: 0 1px 2px rgb(23 25 20 / 0.06);
+  --mf-shadow-2: 0 10px 28px -10px rgb(23 25 20 / 0.18), 0 2px 6px -2px rgb(23 25 20 / 0.06);
+  --mf-shadow-3: 0 28px 72px -20px rgb(23 25 20 / 0.28), 0 6px 16px -6px rgb(23 25 20 / 0.08);
+  --mf-highlight: inset 0 1px 0 rgb(255 255 255 / 0.7);
+}
+
+/* Dark (default): ink tinted toward the lime, lime as the one accent. */
+.dark {
+  --mf-frame: #0d0f0c;
+  --mf-pane: #131411;
+  --mf-raised: #1b1c19;
+  --mf-hover: #242621;
+  --mf-active: #2e302b;
+  --mf-border-subtle: #222420;
+  --mf-border: #2f312c;
+  --mf-control: #676a63;
+  --mf-fg: #eff1ed;
+  --mf-fg-muted: #b4b7b0;
+  --mf-fg-subtle: #92958e;
+
+  --mf-primary: var(--mf-lime);
+  --mf-primary-fg: var(--mf-ink);
+  --mf-brand-strong: var(--mf-lime);
+  --mf-selection: color-mix(in oklab, var(--mf-lime) 24%, transparent);
+
+  --mf-attention: var(--mf-coral);
+  --mf-danger: #f96736;
+  --mf-warning: #fac053;
+  --mf-info: #77c5f2;
+  --mf-success: var(--mf-lime);
+
+  --mf-shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+  --mf-shadow-2: 0 12px 32px -12px rgb(0 0 0 / 0.7), 0 2px 8px -2px rgb(0 0 0 / 0.4);
+  --mf-shadow-3: 0 32px 80px -24px rgb(0 0 0 / 0.8), 0 8px 20px -8px rgb(0 0 0 / 0.5);
+  --mf-highlight: inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0.01ms;
+    --dur-base: 0.01ms;
+    --dur-slow: 0.01ms;
+  }
+}

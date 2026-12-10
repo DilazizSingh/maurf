@@ -1,0 +1,7 @@
+# Copies of what is already committed: the kit (website/) zipped, and the video in site/public/.
+website.zip
+2104-154778744.mp4
+
+# AI agent skills (about 80 MB), downloaded from their sources; skills-lock.json pins the versions.
+.agents/
+.claude/

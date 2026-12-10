@@ -1,5 +1,5 @@
 // How it works: the caterpillar hops from block to block as each one scrolls into view, every block flips to show
-// its role, and a click opens the block's sheet. All motion is Web Animations on transform and opacity, so it runs on
+// its role, and hovering or clicking a block opens its sheet. All motion is Web Animations on transform and opacity, so it runs on
 // the compositor; layout is read once per hop and on resize, never per frame.
 const root = document.querySelector('[data-journey]');
 if (root) journey(root);
@@ -33,10 +33,27 @@ function journey(root) {
     s.classList.toggle('is-open', k === i);
     blocks[k].setAttribute('aria-expanded', String(k === i));
   });
+  // Wide screens with a mouse: the sheet follows the pointer. A short grace period lets it cross the gap to the sheet.
+  const wide = matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)');
+  let hovered = -1;
+  let linger = 0;
+  const leave = () => {
+    clearTimeout(linger);
+    linger = setTimeout(() => { hovered = -1; open(-1); }, 180);
+  };
+  root.addEventListener('pointerover', (e) => {
+    if (!wide.matches) return;
+    const i = stages.indexOf(e.target.closest('.jr-block, .jr-panel')?.parentElement);
+    if (i < 0 || i > shown) return leave();
+    clearTimeout(linger);
+    if (i !== hovered) { hovered = i; open(i); }
+  });
+  root.addEventListener('pointerleave', () => wide.matches && leave());
+
   root.addEventListener('click', (e) => {
     const i = blocks.indexOf(e.target.closest('.jr-block'));
     if (i < 0) return;
-    if (i <= shown) return open(stages[i].classList.contains('is-open') ? -1 : i);
+    if (i <= shown) return open(stages[i].classList.contains('is-open') && i !== hovered ? -1 : i); // a click never shuts a hovered sheet
     wanted = i; // not revealed yet: call the caterpillar over, then open
     reached = Math.max(reached, i);
     run();

@@ -1,6 +1,6 @@
 ---
 // How it works: six 3D blocks in a zigzag. The caterpillar hops from block to block (scripts/journey.js),
-// each block flips to show its role, and a click opens a sheet that slides out of the block's side.
+// each block flips to show its role, and hovering it (or a click / tap) opens a sheet on the block's outer side.
 import { STAGES } from '../scripts/stages.js';
 import { TIERS } from '../scripts/credits.js';
 
@@ -9,7 +9,8 @@ const COLOR: Record<string, string> = { d1: '#181818', d2: '#242424', lime: 'var
 const dark = (c: string) => c.startsWith('d');
 const look = (s: (typeof STAGES)[number]) =>
   `--front:${COLOR[s.front]};--face:${COLOR[s.face]};--side:${COLOR[s.side]};` +
-  `--ink:${dark(s.face) ? 'var(--lime)' : 'var(--black)'};--spine:${dark(s.face) ? 'var(--lime)' : COLOR[s.face]}`;
+  `--ink:${dark(s.face) ? 'var(--lime)' : 'var(--black)'};--spine:${dark(s.face) ? 'var(--lime)' : COLOR[s.face]};` +
+  `--glow:${dark(s.face) ? 'var(--lime)' : s.face === 'lime' ? 'var(--white)' : 'var(--black)'}`;
 
 // Front-face glyphs on a 64-unit grid. g-l: lime stroke, g-f: lime dot.
 const GLYPHS: Record<string, string> = {
@@ -26,7 +27,7 @@ const GLYPHS: Record<string, string> = {
     <header class="sec-head" data-reveal>
       <h2 id="how-title">One task, split into roles.</h2>
       <p>A big job goes to a small team of agents instead of one overloaded chat. Each role runs on the model that suits it, then hands its work to the next.</p>
-      <p class="how-hint mono">Click any block to see what that role does. <a href="/how-it-works/">Read the full walkthrough</a>.</p>
+      <p class="how-hint mono">Hover or tap any block to see what that role does. <a href="/how-it-works/">Read the full walkthrough</a>.</p>
     </header>
 
     <div class="jr" data-journey>
@@ -49,7 +50,7 @@ const GLYPHS: Record<string, string> = {
                           <span class="f-dots">{STAGES.map((_, k) => <i class:list={{ on: k === i }} />)}</span>
                           <span class="sh" />
                         </span>
-                        <span class="f f-back">
+                        <span class={`f f-back p-${s.id}`}>
                           <span class="f-row mono"><span>{num(i)}</span><span>{s.tier ? TIERS.find((t) => t.id === s.tier)?.name : 'You'}</span></span>
                           <span class="f-foot">
                             <span class="f-name">{[...s.name.toUpperCase()].map((c) => <i>{c}</i>)}</span>
@@ -57,6 +58,7 @@ const GLYPHS: Record<string, string> = {
                           </span>
                           <span class="sh" />
                           <span class="glint" />
+                          <span class="f-glow"><span class="f-ring" /></span>
                         </span>
                         <span class="f f-side f-left"><span class="f-spine mono">{num(i)}</span></span>
                         <span class="f f-side f-right"><span class="f-spine mono">{num(i)}</span></span>
@@ -143,13 +145,13 @@ const GLYPHS: Record<string, string> = {
     position: relative; max-width: 1040px; margin: 0 auto; padding-bottom: 96px;
   }
   .jr-list { margin: 0; padding: 0; list-style: none; }
-  .jr-stage { position: relative; display: flex; }
+  .jr-stage { position: relative; display: flex; pointer-events: none; } /* rows overlap; only blocks and sheets take the pointer */
   .jr-stage[data-side='r'] { justify-content: flex-end; --yaw: 20deg; }
   .jr-stage + .jr-stage { margin-top: calc(var(--bw) * -0.56); }
   .jr-stage.is-open { z-index: 2; }
 
   .jr-block {
-    position: relative; display: block; flex: none; width: var(--bw); margin: 0; padding: var(--room) 0 calc(var(--bw) * 0.22);
+    position: relative; display: block; flex: none; width: var(--bw); margin: 0; padding: var(--room) 0 calc(var(--bw) * 0.22); pointer-events: auto;
     border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
   }
   .jr-block:focus-visible { outline: none; }
@@ -181,16 +183,46 @@ const GLYPHS: Record<string, string> = {
   .f-front, .f-back { width: var(--bw); height: var(--bh); padding: calc(var(--bw) * 0.075); }
   .f-front { background: var(--front); color: var(--white); box-shadow: inset 0 0 0 1px var(--fg-08); transform: translateZ(calc(var(--bd) / 2)); }
   .f-back { display: flex; flex-direction: column; justify-content: space-between; background: var(--face); color: var(--ink); transform: rotateY(180deg) translateZ(calc(var(--bd) / 2)); }
-  .f-side { left: calc((var(--bw) - var(--bd)) / 2); width: var(--bd); height: var(--bh); background: linear-gradient(var(--shade), var(--shade)), var(--side); }
+  .f-side {
+    left: calc((var(--bw) - var(--bd)) / 2); width: var(--bd); height: var(--bh);
+    background: repeating-linear-gradient(90deg, rgb(0 0 0 / 0.08) 0 1px, transparent 1px calc(var(--bd) / 14)), linear-gradient(var(--shade), var(--shade)), var(--side);
+  }
   .f-left { transform: rotateY(-90deg) translateZ(calc(var(--bw) / 2)); }
   .f-right { transform: rotateY(90deg) translateZ(calc(var(--bw) / 2)); }
   .jr-stage { --shade: rgb(0 0 0 / 0.3); } /* light comes from the top left: the right-hand side sits in shade */
   .jr-stage[data-side='r'] { --shade: rgb(0 0 0 / 0.1); }
   .f-top {
     top: calc((var(--bh) - var(--bd)) / 2); width: var(--bw); height: var(--bd);
-    background: #2b2b2b; box-shadow: inset 0 0 0 1px var(--fg-08); transform: rotateX(90deg) translateZ(calc(var(--bh) / 2));
+    background: repeating-linear-gradient(45deg, rgb(255 255 255 / 0.05) 0 1px, transparent 1px calc(var(--bw) * 0.035)), #2b2b2b;
+    box-shadow: inset 0 0 0 1px var(--fg-08); transform: rotateX(90deg) translateZ(calc(var(--bh) / 2));
   }
   .sh { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+
+  /* ---------- Journey: face patterns, drawn in the face's own ink so every theme and face colour works ---------- */
+  .f-front::before, .f-back::before { --s: calc(var(--bw) * 0.075); content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+  /* Front: a dot grid that clears around the glyph. */
+  .f-front::before {
+    background: radial-gradient(circle, currentColor 0.9px, transparent 1.5px) 0 0 / calc(var(--s) * 0.8) calc(var(--s) * 0.8); opacity: 0.18;
+    -webkit-mask: radial-gradient(closest-side, transparent 45%, #000 110%); mask: radial-gradient(closest-side, transparent 45%, #000 110%);
+  }
+  /* Role face: one pattern per role, strongest in the top-right corner and gone by the role name. */
+  .f-back::before {
+    opacity: 0.16;
+    -webkit-mask: radial-gradient(circle at 100% 0, #000 15%, transparent 95%); mask: radial-gradient(circle at 100% 0, #000 15%, transparent 95%);
+  }
+  .p-task::before { background: repeating-linear-gradient(currentColor 0 1px, transparent 1px var(--s)); } /* ruled paper */
+  .p-planner::before { background: linear-gradient(currentColor 1px, transparent 1px) 0 0 / var(--s) var(--s), linear-gradient(90deg, currentColor 1px, transparent 1px) 0 0 / var(--s) var(--s); } /* graph paper */
+  .p-coder::before { background: repeating-linear-gradient(-45deg, currentColor 0 1.5px, transparent 1.5px calc(var(--s) * 0.6)); } /* hatching */
+  .p-reviewer::before { background: repeating-radial-gradient(circle at 100% 0, currentColor 0 1.2px, transparent 1.7px calc(var(--s) * 0.8)); } /* lens rings */
+  .p-tester::before { background: conic-gradient(currentColor 25%, transparent 0 50%, currentColor 0 75%, transparent 0) 0 0 / var(--s) var(--s); opacity: 0.1; } /* checks */
+  .p-ship::before { /* zigzag */
+    --z: calc(var(--s) * 1.4); opacity: 0.12;
+    background:
+      linear-gradient(135deg, currentColor 25%, transparent 25%) calc(var(--z) / -2) 0 / var(--z) var(--z),
+      linear-gradient(225deg, currentColor 25%, transparent 25%) calc(var(--z) / -2) 0 / var(--z) var(--z),
+      linear-gradient(315deg, currentColor 25%, transparent 25%) 0 0 / var(--z) var(--z),
+      linear-gradient(45deg, currentColor 25%, transparent 25%) 0 0 / var(--z) var(--z);
+  }
 
   .f-n { position: absolute; left: calc(var(--bw) * 0.075); top: calc(var(--bw) * 0.065); font-size: calc(var(--bw) * 0.054); color: var(--fg-48); }
   .f-glyph {
@@ -216,6 +248,20 @@ const GLYPHS: Record<string, string> = {
   .f-plus::after { transform: rotate(90deg); }
   .jr-stage.is-open .f-plus { transform: rotate(45deg); }
   .glint { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: linear-gradient(105deg, rgb(255 255 255 / 0) 38%, rgb(255 255 255 / 0.32) 50%, rgb(255 255 255 / 0) 62%); }
+  /* Glow strip: a light in the face's contrast colour (--glow) orbits the open block's edge. Only transform animates. */
+  .f-glow { position: absolute; inset: 0; pointer-events: none; filter: drop-shadow(0 0 4px var(--glow)); opacity: 0; transition: opacity 0.25s var(--ease); }
+  .f-ring {
+    position: absolute; inset: 0; display: block; overflow: hidden; padding: 3px;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude;
+  }
+  .f-ring::before {
+    content: ''; position: absolute; left: 50%; top: 50%; width: 160%; aspect-ratio: 1; margin: -80% 0 0 -80%;
+    background: conic-gradient(transparent 0 0.62turn, var(--glow) 0.97turn, transparent 1turn);
+  }
+  .jr-stage.is-open .f-glow { opacity: 1; }
+  .jr-stage.is-open .f-ring::before { animation: jr-orbit 2.6s linear infinite; }
+  @keyframes jr-orbit { to { transform: rotate(1turn); } }
   .f-spine { position: absolute; left: 50%; bottom: calc(var(--bw) * 0.08); font-size: calc(var(--bw) * 0.05); color: rgb(0 0 0 / 0.42); transform: translateX(-50%); }
 
   /* ---------- Journey: the caterpillar (body segments as HTML so the idle wave runs on the compositor) ---------- */
@@ -253,16 +299,23 @@ const GLYPHS: Record<string, string> = {
 
   /* ---------- Journey: the sheet that slides out of an open block ---------- */
   .jr-panel {
-    position: absolute; top: var(--room); left: calc(var(--bw) + var(--gap)); width: min(440px, calc(100% - 2 * var(--bw) - 2 * var(--gap)));
-    visibility: hidden; opacity: 0; transform: translateX(calc(var(--gap) * -1)) scale(0.97); transform-origin: 0 20%;
+    --out: calc((100vw - 100%) / 2 - 24px); /* room between the journey's edge and the window's edge */
+    --w: clamp(320px, calc(var(--out) - var(--gap)), 400px);
+    position: absolute; top: var(--room); width: var(--w);
+    left: max(calc(-1 * (var(--w) + var(--gap))), calc(-1 * var(--out))); /* beside the block if it fits, else slide in to stay on screen */
+    container-type: inline-size; pointer-events: auto;
+    visibility: hidden; opacity: 0; transform: translateX(var(--gap)) scale(0.97); transform-origin: 100% 20%;
     transition: opacity 0.2s var(--ease), transform 0.35s var(--ease), visibility 0s 0.35s;
   }
-  .jr-stage[data-side='r'] .jr-panel { left: auto; right: calc(var(--bw) + var(--gap)); transform: translateX(var(--gap)) scale(0.97); transform-origin: 100% 20%; }
+  .jr-stage[data-side='r'] .jr-panel { left: min(calc(100% + var(--gap)), calc(100% + var(--out) - var(--w))); transform: translateX(calc(var(--gap) * -1)) scale(0.97); transform-origin: 0 20%; }
+  /* The last two sheets grow upward so they stay inside the section. */
+  .jr-stage:nth-last-child(-n + 2) .jr-panel { top: auto; bottom: calc(var(--bw) * 0.22); transform-origin: 100% 80%; }
+  .jr-stage[data-side='r']:nth-last-child(-n + 2) .jr-panel { transform-origin: 0 80%; }
   .jr-stage.is-open .jr-panel { visibility: visible; opacity: 1; transform: none; transition: opacity 0.3s var(--ease), transform 0.45s var(--ease), visibility 0s; }
   .jr-panel-in { min-height: 0; }
   .jr-sheet { position: relative; padding: 22px 24px 20px; border: 1px solid var(--fg-08); border-radius: 6px; background: #181818; }
-  .jr-sheet::before { content: ''; position: absolute; top: 20px; bottom: 20px; left: -1px; width: 3px; border-radius: 2px; background: var(--spine); }
-  .jr-stage[data-side='r'] .jr-sheet::before { left: auto; right: -1px; }
+  .jr-sheet::before { content: ''; position: absolute; top: 20px; bottom: 20px; right: -1px; width: 3px; border-radius: 2px; background: var(--spine); }
+  .jr-stage[data-side='r'] .jr-sheet::before { right: auto; left: -1px; }
   .jr-sheet > * { opacity: 0; transform: translateY(6px); transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); }
   .jr-stage.is-open .jr-sheet > * { opacity: 1; transform: none; transition-duration: 0.4s; }
   .jr-stage.is-open .jr-sheet > :nth-child(2) { transition-delay: 0.05s; }
@@ -288,6 +341,11 @@ const GLYPHS: Record<string, string> = {
   .jr-dots i.done { border-color: var(--lime); background: var(--lime); }
   .jr-dots i.here { width: 12px; height: 12px; border-color: var(--lime); background: var(--lime); }
 
+  @container (max-width: 380px) {
+    .jr-io { grid-template-columns: 1fr; gap: 10px; }
+    .jr-arrow { display: none; }
+  }
+
   /* ---------- Journey: one column below 900px; the sheet opens under its block and pushes the rest down ---------- */
   @media (max-width: 899px) {
     .jr { --bw: min(50vw, 230px); --tilt: -14deg; --yaw: -18deg; --room: calc(var(--bw) * 0.38); padding-bottom: 24px; }
@@ -302,13 +360,11 @@ const GLYPHS: Record<string, string> = {
     .jr-stage.is-open .jr-panel { grid-template-rows: 1fr; transform: none; transition: grid-template-rows 0.4s var(--ease), opacity 0.3s var(--ease), transform 0.4s var(--ease), visibility 0s; }
     .jr-panel-in { overflow: hidden; }
     .jr-sheet { margin: 4px 0 28px; }
-    .jr-stage[data-side='r'] .jr-sheet::before { left: -1px; right: auto; }
+    .jr-sheet::before, .jr-stage[data-side='r'] .jr-sheet::before { left: -1px; right: auto; }
   }
   @media (max-width: 420px) {
     .jr-sheet { padding: 18px 18px 16px; }
     .jr-does { font-size: 16px; }
-    .jr-io { grid-template-columns: 1fr; gap: 10px; }
-    .jr-arrow { display: none; }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -317,5 +373,6 @@ const GLYPHS: Record<string, string> = {
     .jr .jr-stage.is-open .jr-panel { transition: opacity 0.2s, visibility 0s; }
     .jr-sheet > *, .jr-stage.is-open .jr-sheet > * { transform: none; transition: none; }
     .jr.is-live .cs, .jr.is-live .cat-head, .jr.is-live .ca, .cat.is-calling .ca-ping { animation: none; }
+    .jr-stage.is-open .f-ring::before { animation: none; background: var(--glow); }
   }
 </style>

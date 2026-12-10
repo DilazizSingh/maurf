@@ -27,6 +27,12 @@ export type ThemeColors = Partial<{
   sidebarAccentForeground: string;
   sidebarBorder: string;
   sidebarRing: string;
+  /** Firmware toolbar: the Upload button's fill and label, and the Verify, Serial Monitor and Stop colours. */
+  upload: string;
+  uploadForeground: string;
+  verify: string;
+  serial: string;
+  stop: string;
   radius: string;
 }>;
 

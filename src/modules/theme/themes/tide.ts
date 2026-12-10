@@ -35,6 +35,12 @@ export const tide: Theme = {
         sidebarBorder: "rgba(205,217,218,0.09)",
         sidebarRing: "#6cb6b0",
         radius: "0.5rem",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#6cb6b0",
+        uploadForeground: "#14191c",
+        verify: "#a0d6aa",
+        serial: "#82bbd9",
+        stop: "#e07a6a",
       },
       terminal: {
         cursor: "#6cb6b0",
@@ -77,6 +83,12 @@ export const tide: Theme = {
         sidebarBorder: "rgba(43,58,57,0.12)",
         sidebarRing: "#2f7d76",
         radius: "0.5rem",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#2f7d76",
+        uploadForeground: "#ffffff",
+        verify: "#347c47",
+        serial: "#3a6ea5",
+        stop: "#c0392b",
       },
       terminal: {
         cursor: "#2f7d76",

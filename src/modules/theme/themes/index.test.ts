@@ -37,3 +37,36 @@ describe("builtin theme registry", () => {
     expect(getDefaultTheme()).toBe(listBuiltinThemes()[0]);
   });
 });
+
+/** WCAG 2.x contrast of two #rrggbb colours. */
+function contrast(a: string, b: string): number {
+  const lum = (hex: string) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => {
+      const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [x, y] = [lum(a), lum(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+describe("firmware toolbar colours", () => {
+  it("every built-in theme variant defines them, readable (WCAG AA) on its surfaces", () => {
+    for (const theme of listBuiltinThemes()) {
+      // The default theme's colours live in globals.css (Maurf tokens checked by design/contrast.mjs).
+      if (theme.id === DEFAULT_THEME_ID) continue;
+      for (const [mode, variant] of Object.entries(theme.variants)) {
+        const c = variant?.colors ?? {};
+        const where = `${theme.id} ${mode}`;
+        const { upload, uploadForeground, verify, serial, stop } = c;
+        expect([upload, uploadForeground, verify, serial, stop].every(Boolean), where).toBe(true);
+        expect(contrast(uploadForeground!, upload!), `${where} upload label`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(upload!, c.background!), `${where} upload fill`).toBeGreaterThanOrEqual(3);
+        for (const surface of [c.background!, c.card!])
+          for (const [name, color] of Object.entries({ verify, serial, stop }))
+            expect(contrast(color!, surface), `${where} ${name} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});

@@ -1,17 +1,28 @@
 import { create } from "zustand";
-import { type EmbeddedProject, embedded } from "./native";
+import { type EmbeddedProject, embedded, type Target } from "./native";
 
 type State = {
   /** The open folder's firmware project (Rust holds the shared copy). */
   project: EmbeddedProject | null;
+  /** What Verify and Upload act on: the project, the active file's sketch, or the file itself. */
+  target: Target | null;
   /** Main window: report the open folder; detection runs in Rust. */
   setRoot: (root: string | null) => void;
+  /** Main window: report the active editor file and whether the toolbar is shown. */
+  setActive: (file: string | null, toolbar: boolean) => Promise<Target | null>;
+  /** Re-reads the active file (its hint can change once it is saved). */
+  refreshTarget: () => void;
   /** Other windows: follow whatever the main window has open. */
   follow: () => void;
 };
 
 let listening = false;
 let seq = 0;
+let targetSeq = 0;
+let active: { file: string | null; toolbar: boolean } = {
+  file: null,
+  toolbar: false,
+};
 const RETRY_MS = 2500;
 
 /** One listener per window; re-detection after file changes arrives here too. */
@@ -26,10 +37,15 @@ function listenProject(set: (s: Partial<State>) => void) {
     .catch(() => {
       listening = false;
     });
+  void embedded.onTarget((target) => {
+    targetSeq++;
+    set({ target });
+  });
 }
 
-export const useEmbeddedStore = create<State>((set) => ({
+export const useEmbeddedStore = create<State>((set, get) => ({
   project: null,
+  target: null,
   setRoot: (root) => {
     listenProject(set);
     const mine = ++seq;
@@ -47,6 +63,19 @@ export const useEmbeddedStore = create<State>((set) => ({
         });
     open(root !== null);
   },
+  setActive: async (file, toolbar) => {
+    listenProject(set);
+    active = { file, toolbar };
+    const mine = ++targetSeq;
+    try {
+      const target = await embedded.focus(file, toolbar);
+      if (mine === targetSeq) set({ target });
+      return target;
+    } catch {
+      return get().target;
+    }
+  },
+  refreshTarget: () => void get().setActive(active.file, active.toolbar),
   follow: () => {
     listenProject(set);
     const mine = ++seq;

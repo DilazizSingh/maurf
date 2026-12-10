@@ -68,6 +68,7 @@ import type { GitStatusCode } from "./lib/gitStatusUtils";
 import { useGlobalShortcuts } from "@/modules/shortcuts";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { useEmbeddedStore } from "@/modules/embedded/store";
+import { isFirmwareFile, useEmbeddedRun } from "@/modules/embedded/runStore";
 import { runHiddenFor, runnableName, useRunStore } from "@/modules/run";
 import { useShortcutHint } from "@/modules/shortcuts/lib/useShortcutLabel";
 import type { GitStatusSnapshot } from "@/modules/git";
@@ -258,7 +259,11 @@ export const FileExplorer = memo(
     const gitDecorations = usePreferencesStore((s) => s.explorerGitDecorations);
     const runExts = useRunStore((s) => s.exts);
     const firmwareProject = useEmbeddedStore((s) => s.project);
+    const embeddedToolbar = usePreferencesStore((s) => s.embeddedToolbar);
+    const building = useEmbeddedRun((s) => s.job !== null);
     const runHint = useShortcutHint("run.file");
+    const verifyHint = useShortcutHint("embedded.verify");
+    const uploadHint = useShortcutHint("embedded.upload");
     const { lookup: lookupGitStatus } = useGitStatus(
       rootPath,
       gitDecorations ? gitStatus : null,
@@ -985,6 +990,36 @@ export const FileExplorer = memo(
                         Run File
                         <ContextMenuShortcut>{runHint}</ContextMenuShortcut>
                       </ContextMenuItem>
+                    )}
+                  {!menuTarget.isDir &&
+                    isFirmwareFile(menuTarget.path) &&
+                    (embeddedToolbar || firmwareProject) && (
+                      <>
+                        <ContextMenuItem
+                          className={COMPACT_ITEM}
+                          disabled={building}
+                          onSelect={() =>
+                            useEmbeddedRun
+                              .getState()
+                              .host?.runFor(menuTarget.path, "verify")
+                          }
+                        >
+                          Verify
+                          <ContextMenuShortcut>{verifyHint}</ContextMenuShortcut>
+                        </ContextMenuItem>
+                        <ContextMenuItem
+                          className={COMPACT_ITEM}
+                          disabled={building}
+                          onSelect={() =>
+                            useEmbeddedRun
+                              .getState()
+                              .host?.runFor(menuTarget.path, "upload")
+                          }
+                        >
+                          Upload to Board
+                          <ContextMenuShortcut>{uploadHint}</ContextMenuShortcut>
+                        </ContextMenuItem>
+                      </>
                     )}
                   {menuTarget.isDir && onRevealInTerminal && (
                     <ContextMenuItem

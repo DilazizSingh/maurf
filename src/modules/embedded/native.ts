@@ -19,6 +19,21 @@ export type EmbeddedProject =
       runner: string | null;
     };
 
+/** Mirrors `modules/embedded/target.rs`: what Verify and Upload act on. */
+export type Target = {
+  /** The project it builds; null when one file is built as a hidden sketch. */
+  project: EmbeddedProject | null;
+  /** The C, C++ or loose .ino file built as a hidden sketch. */
+  file: string | null;
+  name: string;
+  /** Where its board, port and serial settings are kept. */
+  key: string;
+  /** main() without setup()/loop(), or ESP-IDF's app_main(). */
+  hint: "desktop" | "espidf" | null;
+};
+/** What to install before building: Arduino CLI, a board platform or PlatformIO. */
+export type SetupNeed = "cli" | "core" | "platformio";
+
 export type CliInfo = { path: string; version: string; managed: boolean };
 export type PioInfo = { path: string; version: string | null };
 export type BoardPlatform = {
@@ -84,6 +99,8 @@ export type Outcome = {
   usage: Usage | null;
   /** Headers a failed build could not find. */
   missingHeaders?: string[];
+  /** Set instead of building when a toolchain is missing. */
+  setup?: SetupNeed | null;
 };
 /** `serial.rs`: closed, connected, waiting for the board to come back, or let go for an upload. */
 export type SerialLink = "closed" | "connected" | "waiting" | "paused";
@@ -223,6 +240,14 @@ export const embedded = {
       workspace: currentWorkspaceEnv(),
     }),
   project: () => invoke<EmbeddedProject | null>("embedded_project"),
+  focus: (file: string | null, toolbar: boolean) =>
+    invoke<Target | null>("embedded_focus", {
+      file,
+      toolbar,
+      workspace: currentWorkspaceEnv(),
+    }),
+  onTarget: (cb: (t: Target | null) => void): Promise<UnlistenFn> =>
+    listen<Target | null>("embedded:target", (e) => cb(e.payload)),
   onProject: (cb: (p: EmbeddedProject | null) => void): Promise<UnlistenFn> =>
     listen<EmbeddedProject | null>("embedded:project", (e) => cb(e.payload)),
   onProgress: (cb: (p: EmbeddedProgress) => void): Promise<UnlistenFn> =>
@@ -393,6 +418,25 @@ export const PROJECT_LABEL: Record<EmbeddedProject["kind"], string> = {
   platformio: "PlatformIO",
   rust: "Embedded Rust",
 };
+
+/** What the toolbar says Verify and Upload act on, e.g. "Sketch: Blink" or "File: main.cpp". */
+export function targetLabel(t: Target, board: string | null): string {
+  switch (t.project?.kind) {
+    case "arduino":
+      return `Sketch: ${t.name}`;
+    case "platformio":
+      return `PlatformIO: ${board ?? t.name}`;
+    case "rust":
+      return `Rust: ${t.name}`;
+    default:
+      return `File: ${t.name}`;
+  }
+}
+
+/** Sketches and single files build with arduino-cli, so they pick an FQBN. */
+export function usesFqbn(t: Target | null): boolean {
+  return !t?.project || t.project.kind === "arduino";
+}
 
 export function formatBytes(n: number): string {
   if (n < 1024 * 1024) return `${Math.max(0, Math.round(n / 1024))} KB`;

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef } from "react";
 import { ProblemsList } from "@/components/ai-elements/problems";
 import { cn } from "@/lib/utils";
 import { formatMem } from "./EmbeddedToolbar";
@@ -7,6 +7,14 @@ import { smallButton } from "./panelParts";
 import { useEmbeddedRun } from "./runStore";
 import { SerialMonitor } from "./SerialMonitor";
 import { SerialPlotter } from "./SerialPlotter";
+import { useEmbeddedStore } from "./store";
+
+// The setup steps live with Settings > Embedded; loaded only when a build needs them.
+const EmbeddedSetup = lazy(() =>
+  import("@/settings/sections/EmbeddedSection").then((m) => ({
+    default: m.EmbeddedSetup,
+  })),
+);
 const textClass =
   "min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap break-words text-foreground select-text";
 
@@ -43,6 +51,7 @@ function OutputView() {
   const result = useEmbeddedRun((s) => s.result);
   const job = useEmbeddedRun((s) => s.job);
   const clear = useEmbeddedRun((s) => s.clearOutput);
+  const project = useEmbeddedStore((s) => s.target?.project ?? null);
   const follow = useFollow(output);
   const usage = result?.usage;
   const status = job
@@ -64,6 +73,7 @@ function OutputView() {
               result &&
               !result.ok &&
               !result.cancelled &&
+              !result.setup &&
               "text-destructive",
             (job || !result) && "text-muted-foreground",
           )}
@@ -87,6 +97,13 @@ function OutputView() {
           Clear
         </button>
       </div>
+      {result?.setup && !job ? (
+        <div className="min-h-0 flex-1 overflow-auto px-3 py-3">
+          <Suspense fallback={null}>
+            <EmbeddedSetup need={result.setup} project={project} />
+          </Suspense>
+        </div>
+      ) : null}
       {result?.problems.length && !job ? (
         <div className="shrink-0 border-b border-border/50 px-2 py-1.5">
           <ProblemsList problems={result.problems} />
@@ -112,9 +129,11 @@ function OutputView() {
           ))}
         </div>
       ) : null}
-      <pre ref={follow.ref} onScroll={follow.onScroll} className={textClass}>
-        {output}
-      </pre>
+      {result?.setup && !job && !output ? null : (
+        <pre ref={follow.ref} onScroll={follow.onScroll} className={textClass}>
+          {output}
+        </pre>
+      )}
     </div>
   );
 }

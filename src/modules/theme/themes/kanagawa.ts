@@ -34,6 +34,12 @@ export const kanagawa: Theme = {
         sidebarAccentForeground: "#dcd7ba",
         sidebarBorder: "rgba(220,215,186,0.08)",
         sidebarRing: "#7e9cd8",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#7e9cd8",
+        uploadForeground: "#1f1f28",
+        verify: "#98bb6c",
+        serial: "#7fb4ca",
+        stop: "#d27072",
       },
       terminal: {
         cursor: "#c8c093",
@@ -75,6 +81,12 @@ export const kanagawa: Theme = {
         sidebarAccentForeground: "#545464",
         sidebarBorder: "rgba(84,84,100,0.14)",
         sidebarRing: "#4d699b",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#4d699b",
+        uploadForeground: "#f2ecbc",
+        verify: "#53673b",
+        serial: "#455f8c",
+        stop: "#aa3647",
       },
       terminal: {
         cursor: "#43436c",

@@ -34,6 +34,12 @@ export const catppuccin: Theme = {
         sidebarAccentForeground: "#cdd6f4",
         sidebarBorder: "rgba(205,214,244,0.10)",
         sidebarRing: "#cba6f7",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#cba6f7",
+        uploadForeground: "#1e1e2e",
+        verify: "#a6e3a1",
+        serial: "#89b4fa",
+        stop: "#f38ba8",
       },
       terminal: {
         cursor: "#f5e0dc",
@@ -75,6 +81,12 @@ export const catppuccin: Theme = {
         sidebarAccentForeground: "#4c4f69",
         sidebarBorder: "rgba(76,79,105,0.12)",
         sidebarRing: "#8839ef",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#8839ef",
+        uploadForeground: "#eff1f5",
+        verify: "#307820",
+        serial: "#1d61e9",
+        stop: "#d20f39",
       },
       terminal: {
         cursor: "#4c4f69",

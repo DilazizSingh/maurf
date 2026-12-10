@@ -2,10 +2,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { openExternalUrl } from "@/lib/external-link";
 import { cn } from "@/lib/utils";
-import { useEmbeddedStore } from "@/modules/embedded";
+import { useEmbeddedStore } from "@/modules/embedded/store";
+import { usePreferencesStore } from "@/modules/settings/preferences";
+import { setEmbeddedToolbar } from "@/modules/settings/store";
 import {
   type BoardPlatform,
   CLI_TASK,
@@ -18,9 +21,11 @@ import {
   formatBytes,
   PLATFORMIO_INSTALL_GUIDE,
   type PioInfo,
+  type SetupNeed,
 } from "@/modules/embedded/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SectionHeader } from "../components/SectionHeader";
+import { SettingRow } from "../components/SettingRow";
 
 /** Popular cores, one click each. RP2040 is Arduino's own core from the default index. */
 const QUICK: { id: string; label: string; hint: string }[] = [
@@ -55,18 +60,54 @@ function useProgress(): Record<string, EmbeddedProgress> {
   return byTask;
 }
 
-export function EmbeddedSection() {
-  const project = useEmbeddedStore((s) => s.project);
-  const progress = useProgress();
+function useCliStatus() {
   const [cli, setCli] = useState<CliInfo | null | undefined>(undefined);
-  const [boardsKey, setBoardsKey] = useState(0);
-
   useEffect(() => {
     void embedded
       .cliStatus()
       .then(setCli)
       .catch(() => setCli(null));
   }, []);
+  return [cli, setCli] as const;
+}
+
+/**
+ * The setup steps a Verify or Upload ran into, shown in the main window's
+ * Output tab: Arduino CLI, a board platform, or PlatformIO.
+ */
+export function EmbeddedSetup({
+  need,
+  project,
+}: {
+  need: SetupNeed;
+  project: EmbeddedProject | null;
+}) {
+  const progress = useProgress();
+  const [cli, setCli] = useCliStatus();
+  if (need === "platformio")
+    return project?.kind === "platformio" ? (
+      <PlatformioBlock project={project} />
+    ) : null;
+  return (
+    <div className="flex flex-col gap-4">
+      {need === "cli" || !cli ? (
+        <ArduinoCliBlock
+          cli={cli}
+          onInstalled={setCli}
+          progress={progress[CLI_TASK]}
+        />
+      ) : null}
+      <BoardsBlock cli={cli} progress={progress} refreshKey={0} />
+    </div>
+  );
+}
+
+export function EmbeddedSection() {
+  const project = useEmbeddedStore((s) => s.project);
+  const progress = useProgress();
+  const [cli, setCli] = useCliStatus();
+  const [boardsKey, setBoardsKey] = useState(0);
+  const showToolbar = usePreferencesStore((s) => s.embeddedToolbar);
 
   return (
     <div className="flex flex-col gap-6">
@@ -74,6 +115,16 @@ export function EmbeddedSection() {
         title="Embedded"
         description="Toolchains for Arduino, ESP32, ESP8266 and other boards. Maurf runs them as separate programs and downloads them only when you ask."
       />
+      <SettingRow
+        title="Show embedded toolbar"
+        description="Board, port, Verify, Upload and Serial Monitor above the editor, for any .ino, .cpp or .c file. Off: shown only in Arduino, PlatformIO and embedded Rust projects."
+      >
+        <Switch
+          checked={showToolbar}
+          onCheckedChange={(v) => void setEmbeddedToolbar(v)}
+          aria-label="Show embedded toolbar"
+        />
+      </SettingRow>
       {project?.kind === "platformio" ? (
         <PlatformioBlock project={project} />
       ) : null}

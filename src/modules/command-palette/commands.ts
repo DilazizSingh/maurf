@@ -2,7 +2,15 @@ import type { SearchTarget } from "@/modules/header";
 import { MAX_PANES_PER_TAB, type Tab } from "@/modules/tabs";
 import { leafIds } from "@/modules/terminal";
 import {
+  ArrowRight02Icon,
+  BookOpen01Icon,
   Cancel01Icon,
+  ChartLineData01Icon,
+  ChipIcon,
+  CodeFolderIcon,
+  ComputerTerminal01Icon,
+  LibraryIcon,
+  Tick02Icon,
   DashboardSquare01Icon,
   File01Icon,
   FileEditIcon,
@@ -30,6 +38,10 @@ import {
 } from "@hugeicons/core-free-icons";
 import { useChatStore } from "@/modules/ai/store/chatStore";
 import { configureRunCommands, useRunStore } from "@/modules/run/store";
+import { useFirmwareView } from "@/modules/embedded/firmwareStore";
+import type { RunAction } from "@/modules/embedded/native";
+import { useEmbeddedRun } from "@/modules/embedded/runStore";
+import { useEmbeddedStore } from "@/modules/embedded/store";
 import type { PaletteItem } from "./types";
 
 export const COMMAND_GROUPS = [
@@ -37,6 +49,7 @@ export const COMMAND_GROUPS = [
   "Spaces",
   "Tabs",
   "Run",
+  "Embedded",
   "Panes",
   "Git",
   "Search",
@@ -81,6 +94,12 @@ export type CommandPaletteActionContext = {
   switchSpace: (id: string) => void;
   /** The editor file Run File runs; null without one. */
   runPath?: string | null;
+  /** The main window's firmware actions; without them the Embedded group is left out. */
+  embedded?: {
+    run: (action: RunAction) => void;
+    show: (view: "output" | "serial" | "plotter") => void;
+    openSettings: () => void;
+  };
 };
 
 const noop = () => {};
@@ -112,6 +131,7 @@ export function createCommandItems(
       : undefined;
 
   return [
+    ...(ctx.embedded ? embeddedItems(ctx.embedded) : []),
     {
       id: "settings.open",
       title: "Open settings",
@@ -461,5 +481,64 @@ export function createCommandItems(
       shortcutId: "ai.askSelection",
       run: ctx.askAiSelection,
     },
+  ];
+}
+
+const EMBEDDED_NO_TARGET = "Open a .ino, .cpp, or .c file";
+
+function embeddedItems(
+  host: NonNullable<CommandPaletteActionContext["embedded"]>,
+): PaletteItem[] {
+  const target = useEmbeddedStore.getState().target;
+  const busy = useEmbeddedRun.getState().job !== null;
+  const buildDisabled = !target
+    ? EMBEDDED_NO_TARGET
+    : busy
+      ? "A build is running"
+      : undefined;
+  const view = useFirmwareView.getState();
+  const item = (
+    id: string,
+    title: string,
+    icon: PaletteItem["icon"],
+    run: () => void,
+    more: Partial<PaletteItem> = {},
+  ): PaletteItem => ({
+    id: `embedded.${id}`,
+    title: `Embedded: ${title}`,
+    group: "Embedded",
+    keywords: ["embedded", "arduino", "esp32", "board", "firmware"],
+    icon,
+    run,
+    ...more,
+  });
+  return [
+    item("verify", "Verify", Tick02Icon, () => host.run("verify"), {
+      shortcutId: "embedded.verify",
+      keywords: ["compile", "build", "check", "arduino", "embedded"],
+      disabledReason: buildDisabled,
+    }),
+    item("upload", "Upload to Board", ArrowRight02Icon, () => host.run("upload"), {
+      shortcutId: "embedded.upload",
+      keywords: ["flash", "upload", "board", "arduino", "esp32", "embedded"],
+      disabledReason: buildDisabled,
+    }),
+    item("stop", "Stop", StopIcon, () => useEmbeddedRun.getState().stop(), {
+      disabledReason: busy ? undefined : "Nothing is running",
+    }),
+    item("serial", "Open Serial Monitor", ComputerTerminal01Icon, () => host.show("serial"), {
+      shortcutId: "embedded.serialMonitor",
+    }),
+    item("plotter", "Open Serial Plotter", ChartLineData01Icon, () => host.show("plotter")),
+    item("output", "Show Output", ViewIcon, () => host.show("output")),
+    item("newSketch", "New Sketch…", ChipIcon, () =>
+      view.show("new", { kind: "arduino" }),
+    ),
+    item("newPlatformio", "New PlatformIO Project…", CodeFolderIcon, () =>
+      view.show("new", { kind: "platformio" }),
+    ),
+    item("examples", "Open Example…", BookOpen01Icon, () => view.show("examples")),
+    item("libraries", "Libraries…", LibraryIcon, () => view.show("libraries")),
+    item("settings", "Settings / Install Arduino CLI", Settings01Icon, host.openSettings),
   ];
 }

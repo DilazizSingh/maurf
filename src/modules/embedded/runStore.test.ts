@@ -19,6 +19,9 @@ vi.mock("./native", async (original) => ({
       return () => {};
     },
     onJob: async () => () => {},
+    onProject: async () => () => {},
+    onTarget: async () => () => {},
+    focus: async () => null,
     onOutput: async () => () => {},
     choice: async () => ({
       board: "arduino:avr:uno",
@@ -44,10 +47,16 @@ const usb = (address: string) => ({
   boards: [],
 });
 const sketch = {
-  kind: "arduino" as const,
-  root: "C:/Blink",
-  sketch: "C:/Blink/Blink.ino",
-  sketchYaml: true,
+  project: {
+    kind: "arduino" as const,
+    root: "C:/Blink",
+    sketch: "C:/Blink/Blink.ino",
+    sketchYaml: true,
+  },
+  file: null,
+  name: "Blink",
+  key: "C:/Blink",
+  hint: null,
 };
 
 beforeEach(async () => {
@@ -89,4 +98,19 @@ it("runs one job at a time and keeps how it ended", async () => {
   await first;
   expect(useEmbeddedRun.getState().job).toBeNull();
   expect(useEmbeddedRun.getState().result?.message).toBe("The port is busy");
+});
+
+it("shares one board load when the toolbar and a menu start the same file", async () => {
+  const file = {
+    project: null,
+    file: "C:/fw/main.cpp",
+    name: "main.cpp",
+    key: "C:/fw/main.cpp",
+    hint: null,
+  };
+  const menu = useEmbeddedRun.getState().start(file);
+  const toolbar = useEmbeddedRun.getState().start(file);
+  expect(toolbar).toBe(menu);
+  await menu;
+  expect(useEmbeddedRun.getState().board).toBe("arduino:avr:uno");
 });

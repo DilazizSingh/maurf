@@ -394,6 +394,7 @@ pub fn run() {
             fs::grep::fs_glob,
             modules::embedded::embedded_open,
             modules::embedded::embedded_project,
+            modules::embedded::embedded_focus,
             modules::embedded::embedded_settings_get,
             modules::embedded::embedded_settings_set,
             modules::embedded::embedded_cancel,

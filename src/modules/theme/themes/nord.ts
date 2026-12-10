@@ -41,6 +41,12 @@ export const nord: Theme = {
         sidebarAccentForeground: "#eceff4",
         sidebarBorder: "rgba(255,255,255,0.08)",
         sidebarRing: "#88c0d0",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#88c0d0",
+        uploadForeground: "#2e3440",
+        verify: "#a3be8c",
+        serial: "#8fbcbb",
+        stop: "#d9a0a6",
       },
       terminal: {
         cursor: "#d8dee9",
@@ -77,6 +83,12 @@ export const nord: Theme = {
         sidebarAccentForeground: "#2e3440",
         sidebarBorder: "rgba(46,52,64,0.12)",
         sidebarRing: "#5e81ac",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#4f6c90",
+        uploadForeground: "#eceff4",
+        verify: "#5a694d",
+        serial: "#54697d",
+        stop: "#a2525a",
       },
       terminal: {
         cursor: "#2e3440",

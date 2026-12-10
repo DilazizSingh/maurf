@@ -100,6 +100,20 @@ describe("createCommandItems", () => {
     );
   });
 
+  it("lists the embedded actions, Verify and Upload only with something to build", () => {
+    const embedded = { run: () => {}, show: () => {}, openSettings: () => {} };
+    const items = createCommandItems(baseContext({ embedded }));
+    const titles = items.filter((i) => i.group === "Embedded").map((i) => i.title);
+    expect(titles).toContain("Embedded: Verify");
+    expect(titles).toContain("Embedded: Open Example…");
+    expect(titles.every((t) => t.startsWith("Embedded: "))).toBe(true);
+    expect(reasonById({ embedded }, "embedded.upload")).toBe(
+      "Open a .ino, .cpp, or .c file",
+    );
+    expect(reasonById({ embedded }, "embedded.serial")).toBeUndefined();
+    expect(reasonById({}, "run.file")).toBe("No file open in the editor");
+  });
+
   it("marks the active space as the current one", () => {
     const reason = reasonById(
       { spaces: [{ id: "sp1", name: "One" }], activeSpaceId: "sp1" },

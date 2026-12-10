@@ -53,7 +53,7 @@ const project = {
 };
 
 beforeEach(async () => {
-  useSerial.getState().start(project);
+  useSerial.getState().start(project.root);
   await vi.waitFor(() =>
     expect(useSerial.getState().status.link).toBe("connected"),
   );

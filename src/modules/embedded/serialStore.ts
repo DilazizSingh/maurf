@@ -1,7 +1,6 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import {
-  type EmbeddedProject,
   embedded,
   errorText,
   type SerialBatch,
@@ -69,7 +68,8 @@ type State = {
   /** Bumped when the lines are replaced rather than added to (Clear, Hex, another project). */
   epoch: number;
 
-  start: (project: EmbeddedProject | null) => void;
+  /** Follows the toolbar target's settings key ("" with no target: the monitor still works). */
+  start: (key: string) => void;
   connect: () => Promise<void>;
   disconnect: () => void;
   send: (text: string) => Promise<void>;
@@ -174,13 +174,12 @@ export const useSerial = create<State>((set, get) => {
     notice: null,
     epoch: 0,
 
-    start: (project) => {
+    start: (key) => {
       listen();
-      const root = project?.root ?? null;
+      const root = key;
       if (root === get().root) return;
       const mine = ++seq;
       set({ root, notice: null });
-      if (!project) return;
       void (async () => {
         try {
           const settings = await embedded.serialSettings();

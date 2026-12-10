@@ -1,14 +1,16 @@
 import { create } from "zustand";
+import { useEmbeddedStore } from "./store";
 import {
   type Board,
   BUILD_TASK,
-  type EmbeddedProject,
   embedded,
   errorText,
   type JobUpdate,
   type Outcome,
   type Ports,
   type RunAction,
+  type Target,
+  usesFqbn,
 } from "./native";
 
 /** Output text kept in the UI; older text scrolls away. */
@@ -25,10 +27,23 @@ export function samePort(a: string | null, b: string | null): boolean {
   return !!a && !!b && a.toLowerCase() === b.toLowerCase();
 }
 
+/** The main window's way to Verify or Upload one file (menus): it opens the file first. */
+export type EmbeddedHost = {
+  runFor: (path: string, action: RunAction) => void;
+};
+
+/** Files the toolbar can build for a board. */
+export function isFirmwareFile(path: string): boolean {
+  return /\.(ino|pde|c|cpp|cc|cxx)$/i.test(path);
+}
+
 type State = {
-  project: EmbeddedProject | null;
+  host: EmbeddedHost | null;
+  setHost: (host: EmbeddedHost | null) => void;
+  /** What Verify and Upload act on; null leaves the pickers working but nothing to build. */
+  target: Target | null;
   ports: Ports;
-  /** Boards of the installed cores (sketches only). */
+  /** Boards of the installed cores (sketches and single files). */
   boards: Board[];
   boardsError: string | null;
   /** FQBN for a sketch, environment for PlatformIO, unused for Rust. */
@@ -37,12 +52,14 @@ type State = {
   recentBoards: string[];
   /** The running Verify or Upload. */
   job: JobUpdate | null;
-  /** How the last one ended. */
+  /** How the last one ended, and which it was. */
   result: Outcome | null;
+  lastAction: RunAction | null;
   output: string;
 
-  /** Follows the open project: loads its choice, ports and boards. */
-  start: (project: EmbeddedProject | null) => void;
+  /** Follows the target: loads its choice, ports and boards. */
+  /** Resolves once the target's board and port are loaded. */
+  start: (target: Target | null) => Promise<void>;
   loadBoards: () => void;
   selectBoard: (board: string) => void;
   selectPort: (port: string) => void;
@@ -53,9 +70,12 @@ type State = {
 
 let listening = false;
 let seq = 0;
+/** The choice being loaded: the toolbar and a menu's Verify may start the same target. */
+let loading: { key: string; done: Promise<void> } | null = null;
 
 /** The environment PlatformIO builds when none was picked: its default_envs, else the first. */
-function defaultBoard(project: EmbeddedProject | null): string | null {
+function defaultBoard(target: Target | null): string | null {
+  const project = target?.project;
   if (project?.kind !== "platformio") return null;
   return project.defaultEnvs[0] ?? project.environments[0] ?? null;
 }
@@ -72,8 +92,8 @@ export const useEmbeddedRun = create<State>((set, get) => {
   /** Picks the only connected board's port when the chosen one is not there. */
   const applyPorts = (ports: Ports) => {
     set({ ports });
-    const { port, project } = get();
-    if (!project || ports.ports.some((p) => samePort(p.address, port))) return;
+    const { port } = get();
+    if (ports.ports.some((p) => samePort(p.address, port))) return;
     const usb = ports.ports.filter((p) => p.usb);
     if (usb.length === 1) {
       set({ port: usb[0].address });
@@ -94,7 +114,9 @@ export const useEmbeddedRun = create<State>((set, get) => {
   };
 
   return {
-    project: null,
+    host: null,
+    setHost: (host) => set({ host }),
+    target: null,
     ports: { ports: [], hint: null },
     boards: [],
     boardsError: null,
@@ -103,33 +125,42 @@ export const useEmbeddedRun = create<State>((set, get) => {
     recentBoards: [],
     job: null,
     result: null,
+    lastAction: null,
     output: "",
 
-    start: (project) => {
+    start: (target) => {
       listen();
-      const mine = ++seq;
-      const same = get().project?.root === project?.root;
+      const before = get().target;
+      const same = !!before && before.key === target?.key;
       set({
-        project,
-        ...(same
-          ? {}
-          : { board: defaultBoard(project), port: null, result: null }),
+        target,
+        ...(same ? {} : { board: defaultBoard(target), result: null }),
       });
-      if (!project) return;
-      void embedded
+      const key = target?.key ?? "";
+      if (same && loading?.key === key) return loading.done;
+      const mine = ++seq;
+      // Without a target the pickers keep working on the last board and port used.
+      const done: Promise<void> = embedded
         .choice()
         .then((c) => {
           if (mine !== seq) return;
           set({
-            board: c.board ?? defaultBoard(project),
-            port: c.port,
+            board: c.board ?? defaultBoard(target),
+            port: c.port ?? get().port,
             recentBoards: c.recentBoards,
           });
-          return embedded.ports().then((p) => mine === seq && applyPorts(p));
+          return embedded.ports().then((p) => {
+            if (mine === seq) applyPorts(p);
+          });
         })
-        .catch(() => {});
-      if (project.kind === "arduino" && (!same || get().boards.length === 0))
+        .catch(() => {})
+        .finally(() => {
+          if (loading?.done === done) loading = null;
+        });
+      loading = { key, done };
+      if (usesFqbn(target) && (!same || get().boards.length === 0))
         get().loadBoards();
+      return done;
     },
 
     loadBoards: () => {
@@ -150,21 +181,20 @@ export const useEmbeddedRun = create<State>((set, get) => {
     },
 
     run: async (action) => {
-      const { project, board, port, job } = get();
-      if (!project || job) return;
+      const { target, board, port, job } = get();
+      if (!target || job) return;
       const phase =
-        action === "upload" && project.kind !== "arduino"
-          ? "upload"
-          : "compile";
+        action === "upload" && !usesFqbn(target) ? "upload" : "compile";
       set({
         job: { action, phase, percent: null, detail: null },
         result: null,
+        lastAction: action,
         output: "",
       });
       try {
         const result = await embedded.run(
           action,
-          project.kind === "rust" ? null : board,
+          target.project?.kind === "rust" ? null : board,
           port,
         );
         set({ result });
@@ -180,6 +210,8 @@ export const useEmbeddedRun = create<State>((set, get) => {
         });
       } finally {
         set({ job: null });
+        // Saved before the run, so a hint (desktop program, ESP-IDF) may have changed.
+        useEmbeddedStore.getState().refreshTarget();
       }
     },
 

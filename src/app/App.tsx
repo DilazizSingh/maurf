@@ -1083,26 +1083,55 @@ export default function App() {
     [openEmbeddedTab, setActiveId],
   );
 
-  /** Verify and Upload build what is on disk: the project's open files are saved first, as in Arduino IDE. */
+  /**
+   * Verify and Upload build what is on disk: the target project's open files
+   * are saved first, as in Arduino IDE; for one file, every open C or C++
+   * source and header (it may include any of them).
+   */
   const runEmbedded = useCallback(
     async (action: RunAction) => {
-      const root = useEmbeddedStore.getState().project?.root;
-      if (!root || useEmbeddedRun.getState().job) return;
+      const target = useEmbeddedStore.getState().target;
+      if (!target || useEmbeddedRun.getState().job) return;
       showEmbeddedTab("output", false);
       const norm = (p: string) => p.split("\\").join("/").toLowerCase();
-      const inside = `${norm(root).replace(/\/$/, "")}/`;
+      const root = target.project?.root;
+      const inside = root ? `${norm(root).replace(/\/$/, "")}/` : null;
+      const wanted = (path: string) =>
+        inside
+          ? norm(path).startsWith(inside)
+          : /\.(ino|pde|c|cpp|cc|cxx|h|hpp|hh|hxx)$/i.test(path);
       await Promise.all(
         tabsRef.current
-          .filter(
-            (t) =>
-              t.kind === "editor" && t.dirty && norm(t.path).startsWith(inside),
-          )
+          .filter((t) => t.kind === "editor" && t.dirty && wanted(t.path))
           .map((t) => editorRefs.current.get(t.id)?.save()),
       );
       await useEmbeddedRun.getState().run(action);
     },
     [showEmbeddedTab],
   );
+
+  // Menus Verify or Upload one file: it becomes the active file, so the toolbar
+  // shows it as the target, then builds.
+  useEffect(() => {
+    useEmbeddedRun.getState().setHost({
+      runFor: (path, action) => {
+        handleOpenFile(path, true);
+        const shown =
+          usePreferencesStore.getState().embeddedToolbar ||
+          !!useEmbeddedStore.getState().project;
+        void useEmbeddedStore
+          .getState()
+          .setActive(path, shown)
+          .then(async (target) => {
+            if (!target) return;
+            // Its own board and port, before the toolbar's effect catches up.
+            await useEmbeddedRun.getState().start(target);
+            await runEmbedded(action);
+          });
+      },
+    });
+    return () => useEmbeddedRun.getState().setHost(null);
+  }, [handleOpenFile, runEmbedded]);
 
   const runFileFromExplorer = useCallback(
     (path: string) => void useRunStore.getState().runFile(path),
@@ -1288,13 +1317,16 @@ export default function App() {
         const target =
           (e.target as HTMLElement | null) ?? document.activeElement;
         return (
-          !useEmbeddedStore.getState().project ||
+          !useEmbeddedStore.getState().target ||
           activeTab?.kind === "terminal" ||
           isTerminalSurfaceTarget(target)
         );
       }
       if (id === "embedded.serialMonitor")
-        return !useEmbeddedStore.getState().project;
+        return (
+          !useEmbeddedStore.getState().project &&
+          !usePreferencesStore.getState().embeddedToolbar
+        );
       if (id === "run.file") {
         // Ctrl+F5 stays the terminal program's while a terminal has focus.
         const target =
@@ -1658,6 +1690,11 @@ export default function App() {
             newSpace: () => void handleNewSpace(),
             switchSpace: (id) => useSpaces.getState().setActive(id),
             runPath: docTab?.kind === "editor" ? docTab.path : null,
+            embedded: {
+              run: (action) => void runEmbedded(action),
+              show: (view) => showEmbeddedTab(view, view !== "output"),
+              openSettings: () => void openSettingsWindow("embedded"),
+            },
           })
         : [],
     [
@@ -1685,6 +1722,8 @@ export default function App() {
       activeSpaceId,
       handleNewSpace,
       docTab,
+      runEmbedded,
+      showEmbeddedTab,
     ],
   );
 
@@ -2063,6 +2102,9 @@ export default function App() {
                             .getState()
                             .show("new", { kind: "platformio" })
                         }
+                        onOpenExample={() =>
+                          useFirmwareView.getState().show("examples")
+                        }
                         recent={[
                           ...new Set([
                             ...recentFolders,
@@ -2078,6 +2120,10 @@ export default function App() {
                     }
                     docToolbar={
                       <EmbeddedToolbar
+                        file={docTab?.kind === "editor" ? docTab.path : null}
+                        onRunFile={(path) =>
+                          void useRunStore.getState().runFile(path)
+                        }
                         onRun={(action) => void runEmbedded(action)}
                         onOpenOutput={() => showEmbeddedTab("output", true)}
                         onOpenSerial={() => showEmbeddedTab("serial", true)}

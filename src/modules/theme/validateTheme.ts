@@ -18,6 +18,7 @@ const COLOR_KEYS: readonly (keyof ThemeColors)[] = [
   "sidebarPrimary", "sidebarPrimaryForeground",
   "sidebarAccent", "sidebarAccentForeground",
   "sidebarBorder", "sidebarRing",
+  "upload", "uploadForeground", "verify", "serial", "stop",
   "radius",
 ];
 

@@ -34,6 +34,12 @@ export const everforest: Theme = {
         sidebarAccentForeground: "#d3c6aa",
         sidebarBorder: "rgba(211,198,170,0.08)",
         sidebarRing: "#a7c080",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#a7c080",
+        uploadForeground: "#2d353b",
+        verify: "#a7c080",
+        serial: "#7fbbb3",
+        stop: "#e67e80",
       },
       terminal: {
         cursor: "#d3c6aa",
@@ -75,6 +81,12 @@ export const everforest: Theme = {
         sidebarAccentForeground: "#5c6a72",
         sidebarBorder: "rgba(92,106,114,0.12)",
         sidebarRing: "#8da101",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#687701",
+        uploadForeground: "#fdf6e3",
+        verify: "#637101",
+        serial: "#2c6f94",
+        stop: "#ba403e",
       },
       terminal: {
         cursor: "#5c6a72",

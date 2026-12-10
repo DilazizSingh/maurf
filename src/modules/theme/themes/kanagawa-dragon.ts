@@ -34,6 +34,12 @@ export const kanagawaDragon: Theme = {
         sidebarAccentForeground: "#c5c9c5",
         sidebarBorder: "rgba(197,201,197,0.08)",
         sidebarRing: "#8ba4b0",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#8ba4b0",
+        uploadForeground: "#181616",
+        verify: "#87a987",
+        serial: "#7fb4ca",
+        stop: "#c4746e",
       },
       terminal: {
         cursor: "#c5c9c5",

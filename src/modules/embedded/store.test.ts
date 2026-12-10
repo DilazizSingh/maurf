@@ -4,6 +4,7 @@ const native = vi.hoisted(() => ({
   open: vi.fn(),
   project: vi.fn(),
   onProject: vi.fn(async () => () => {}),
+  onTarget: vi.fn(async () => () => {}),
 }));
 vi.mock("./native", () => ({ embedded: native }));
 

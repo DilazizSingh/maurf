@@ -34,6 +34,12 @@ export const gruvbox: Theme = {
         sidebarAccentForeground: "#ebdbb2",
         sidebarBorder: "rgba(235,219,178,0.10)",
         sidebarRing: "#fabd2f",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#fabd2f",
+        uploadForeground: "#282828",
+        verify: "#b8bb26",
+        serial: "#74a4a6",
+        stop: "#fc6d5d",
       },
       terminal: {
         cursor: "#ebdbb2",
@@ -75,6 +81,12 @@ export const gruvbox: Theme = {
         sidebarAccentForeground: "#3c3836",
         sidebarBorder: "rgba(60,56,54,0.12)",
         sidebarRing: "#b57614",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#946110",
+        uploadForeground: "#fbf1c7",
+        verify: "#736e0d",
+        serial: "#076678",
+        stop: "#9d0006",
       },
       terminal: {
         cursor: "#3c3836",

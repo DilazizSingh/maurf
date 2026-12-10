@@ -2,6 +2,7 @@ import { MaurfLogo } from "@/components/MaurfLogo";
 import { homeRelativePath } from "@/lib/homeRelativePath";
 import { type ShortcutId, useShortcutLabel } from "@/modules/shortcuts";
 import {
+  BookOpen01Icon,
   ChipIcon,
   CodeFolderIcon,
   File01Icon,
@@ -19,6 +20,7 @@ type Props = {
   onClone: () => void;
   onNewSketch: () => void;
   onNewPlatformio: () => void;
+  onOpenExample: () => void;
   /** Most recent first; folders opened from Maurf, then Space roots. */
   recent: string[];
   onOpenRecent: (path: string) => void;
@@ -32,6 +34,7 @@ export function WelcomeScreen({
   onClone,
   onNewSketch,
   onNewPlatformio,
+  onOpenExample,
   recent,
   onOpenRecent,
   home,
@@ -60,6 +63,7 @@ export function WelcomeScreen({
               <Action icon={GitBranchIcon} label="Clone Repository…" onClick={onClone} />
               <Action icon={ChipIcon} label="New Sketch…" onClick={onNewSketch} />
               <Action icon={CodeFolderIcon} label="New PlatformIO Project…" onClick={onNewPlatformio} />
+              <Action icon={BookOpen01Icon} label="Open Example…" onClick={onOpenExample} />
             </ul>
           </section>
 

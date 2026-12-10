@@ -113,7 +113,8 @@ export function RunButton({ path }: { path: string | null }) {
                 </button>
               </TooltipTrigger>
               <TooltipContent side="bottom">
-                {label}
+                {/* Says where it runs, apart from the firmware toolbar's Upload to board. */}
+                {check?.browser ? label : "Run on this computer"}
                 {runHint ? (
                   <span className="ml-1.5 text-muted-foreground">
                     {runHint}

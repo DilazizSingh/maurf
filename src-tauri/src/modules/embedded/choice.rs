@@ -170,15 +170,16 @@ pub fn set(
                 crate::modules::fs::file::write_atomic(yaml, text.as_bytes())
                     .map_err(|e| format!("Could not save sketch.yaml: {e}"))?;
             }
-            if let Some(board) = &choice.board {
-                r.recent_boards.retain(|b| b != board);
-                r.recent_boards.insert(0, board.clone());
-                r.recent_boards.truncate(RECENT);
-            }
         }
         None => {
             r.projects.insert(root.to_string(), choice.clone());
         }
+    }
+    // FQBNs (vendor:arch:board) are the recent boards; PlatformIO environments are not.
+    if let Some(board) = choice.board.as_ref().filter(|b| sketch.is_some() || b.split(':').count() >= 3) {
+        r.recent_boards.retain(|b| b != board);
+        r.recent_boards.insert(0, board.clone());
+        r.recent_boards.truncate(RECENT);
     }
     save(config_dir, &r)?;
     Ok(ChoiceInfo {
@@ -329,6 +330,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(get(&cfg, "C:/fw", None).board.as_deref(), Some("esp32dev"));
+        // An environment is not a recent board; a one-file build's FQBN is.
+        assert_eq!(get(&cfg, "", None).recent_boards, ["arduino:avr:nano", "arduino:avr:uno"]);
+        set(&cfg, "C:/code/main.cpp", None, Choice { board: Some("esp32:esp32:esp32".into()), port: None }).unwrap();
+        assert_eq!(get(&cfg, "", None).recent_boards[0], "esp32:esp32:esp32");
         assert!(set(
             &cfg,
             "C:/fw",

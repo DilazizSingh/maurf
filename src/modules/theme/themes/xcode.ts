@@ -35,6 +35,12 @@ export const xcode: Theme = {
         sidebarBorder: "rgba(255,255,255,0.09)",
         sidebarRing: "#0a84ff",
         radius: "0.625rem",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#0974e0",
+        uploadForeground: "#ffffff",
+        verify: "#30db5b",
+        serial: "#409cff",
+        stop: "#ff6961",
       },
       terminal: {
         cursor: "#f5f5f7",
@@ -77,6 +83,12 @@ export const xcode: Theme = {
         sidebarBorder: "rgba(0,0,0,0.09)",
         sidebarRing: "#007aff",
         radius: "0.625rem",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#0070eb",
+        uploadForeground: "#ffffff",
+        verify: "#1a7f37",
+        serial: "#0040dd",
+        stop: "#d70015",
       },
       terminal: {
         cursor: "#1d1d1f",

@@ -34,6 +34,12 @@ export const dracula: Theme = {
         sidebarAccentForeground: "#f8f8f2",
         sidebarBorder: "rgba(248,248,242,0.08)",
         sidebarRing: "#bd93f9",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#bd93f9",
+        uploadForeground: "#282a36",
+        verify: "#69ff94",
+        serial: "#a4ffff",
+        stop: "#ff5555",
       },
       terminal: {
         cursor: "#f8f8f0",

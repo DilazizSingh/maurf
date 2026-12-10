@@ -36,6 +36,11 @@
     --color-success: var(--mf-success);
     --color-warning: var(--mf-warning);
     --color-info: var(--mf-info);
+    --color-upload: var(--upload);
+    --color-upload-foreground: var(--upload-foreground);
+    --color-verify: var(--verify);
+    --color-serial: var(--serial);
+    --color-stop: var(--stop);
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -112,6 +117,12 @@
     --sidebar-accent-foreground: var(--mf-fg);
     --sidebar-border: var(--mf-border);
     --sidebar-ring: var(--mf-brand-strong);
+    /* Firmware toolbar; themes set their own (applyTheme), custom themes fall back to these. */
+    --upload: var(--primary);
+    --upload-foreground: var(--primary-foreground);
+    --verify: var(--mf-success);
+    --serial: var(--mf-info);
+    --stop: var(--destructive);
 }
 
 .dark {
@@ -146,6 +157,12 @@
     --sidebar-accent-foreground: var(--mf-fg);
     --sidebar-border: var(--mf-border);
     --sidebar-ring: var(--mf-brand-strong);
+    /* Firmware toolbar; themes set their own (applyTheme), custom themes fall back to these. */
+    --upload: var(--primary);
+    --upload-foreground: var(--primary-foreground);
+    --verify: var(--mf-success);
+    --serial: var(--mf-info);
+    --stop: var(--destructive);
 }
 
 @layer base {

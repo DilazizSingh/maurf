@@ -35,6 +35,12 @@ export const caffeine: Theme = {
         sidebarBorder: "#27272a",
         sidebarRing: "#d4d4d8",
         radius: "0.5rem",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#ffe0c2",
+        uploadForeground: "#081a1b",
+        verify: "#c9dba8",
+        serial: "#a9c3e0",
+        stop: "#e54d2e",
       },
       terminal: {
         cursor: "#ffe0c2",
@@ -77,6 +83,12 @@ export const caffeine: Theme = {
         sidebarBorder: "#ebebeb",
         sidebarRing: "#b5b5b5",
         radius: "0.5rem",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#644a40",
+        uploadForeground: "#ffffff",
+        verify: "#567739",
+        serial: "#3a6ea5",
+        stop: "#c0392b",
       },
       terminal: {
         cursor: "#644a40",

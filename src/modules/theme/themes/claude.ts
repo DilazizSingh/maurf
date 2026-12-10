@@ -35,6 +35,12 @@ export const claude: Theme = {
         sidebarBorder: "rgba(245,244,238,0.10)",
         sidebarRing: "#d97757",
         radius: "0.5rem",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#d97757",
+        uploadForeground: "#1f1e1d",
+        verify: "#c4d89e",
+        serial: "#a9c3e0",
+        stop: "#f07a63",
       },
       terminal: {
         cursor: "#d97757",
@@ -77,6 +83,12 @@ export const claude: Theme = {
         sidebarBorder: "rgba(61,58,47,0.12)",
         sidebarRing: "#c15f3c",
         radius: "0.5rem",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#b95b3a",
+        uploadForeground: "#ffffff",
+        verify: "#567739",
+        serial: "#3a6ea5",
+        stop: "#c0392b",
       },
       terminal: {
         cursor: "#c15f3c",

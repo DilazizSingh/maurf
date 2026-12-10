@@ -609,11 +609,30 @@ pub struct Request {
     pub port: Option<String>,
 }
 
+/// Verify or Upload of the open firmware project (the AI agent's tools).
 pub fn run(app: &AppHandle, req: Request) -> Result<Outcome, String> {
-    let project = super::open_project(app)?;
+    run_project(app, &super::open_project(app)?, req)
+}
+
+/// One C, C++ or loose .ino file built as a hidden sketch; problems point at the user's files.
+pub fn run_file(app: &AppHandle, file: &Path, bound: &Path, req: Request) -> Result<Outcome, String> {
+    let job = JobGuard::begin(app, BUILD_TASK)?;
+    log::info!("embedded: {:?} of one file started", req.action);
+    let registry = app.state::<crate::modules::workspace::WorkspaceRegistry>();
+    // The registry holds verbatim canonical paths; the sketch builder passes plain ones.
+    let allowed = |p: &Path| std::fs::canonicalize(p).is_ok_and(|c| registry.is_authorized(&c));
+    let sketch = super::target::generate(&super::files_dir(app)?, file, bound, &allowed)?;
+    let mut outcome = arduino_run(app, &job, &sketch.root, &req)?;
+    sketch.map_problems(&mut outcome.problems);
+    let outcome = finish(&job, outcome);
+    log::info!("embedded: {:?} finished, ok={} cancelled={}", req.action, outcome.ok, outcome.cancelled);
+    Ok(outcome)
+}
+
+pub fn run_project(app: &AppHandle, project: &EmbeddedProject, req: Request) -> Result<Outcome, String> {
     let job = JobGuard::begin(app, BUILD_TASK)?;
     log::info!("embedded: {:?} started", req.action);
-    let outcome = match &project {
+    let outcome = match project {
         EmbeddedProject::Arduino { root, .. } => arduino_run(app, &job, Path::new(root), &req),
         EmbeddedProject::Platformio { root, .. } => pio_run(app, &job, Path::new(root), &req),
         EmbeddedProject::Rust {
@@ -649,15 +668,12 @@ fn with_port_released<T>(app: &AppHandle, port: Option<&str>, upload: impl FnOnc
     result
 }
 
-/// The open project's last build, for decoding a crash the monitor saw.
+/// The toolbar target's last build, for decoding a crash the monitor saw.
+// shortcut: a one-file build is only seen as stale once its hidden sketch is rebuilt; compare the originals if that misleads.
 pub fn crash_build(app: &AppHandle) -> crash::Build {
-    let project = super::open_project(app).ok();
-    let rust = matches!(project, Some(EmbeddedProject::Rust { .. }));
-    let root = project.map(|p| match p {
-        EmbeddedProject::Arduino { root, .. }
-        | EmbeddedProject::Platformio { root, .. }
-        | EmbeddedProject::Rust { root, .. } => PathBuf::from(root),
-    });
+    let target = super::current_target(app);
+    let rust = matches!(target.as_ref().and_then(|t| t.project.as_ref()), Some(EmbeddedProject::Rust { .. }));
+    let root = target.and_then(|t| super::build_root(app, &t));
     let meta = root
         .as_deref()
         .and_then(|r| build_dir(app, r).ok())
@@ -1336,6 +1352,57 @@ mod tests {
         assert!(problems[0].file.ends_with("Bad.ino"));
         let compiler = v["compiler_err"].as_str().unwrap();
         assert!(compiler.contains("letmein12") && !redact(compiler).contains("letmein12"));
+    }
+
+    /// `MAURF_TEST_ARDUINO_CLI=<exe> [MAURF_TEST_FQBNS=…] cargo test compiles_one_real_file -- --ignored`
+    #[test]
+    #[ignore = "needs arduino-cli and the cores of MAURF_TEST_FQBNS"]
+    fn compiles_one_real_file_and_points_errors_at_it() {
+        let cli = PathBuf::from(std::env::var("MAURF_TEST_ARDUINO_CLI").expect("MAURF_TEST_ARDUINO_CLI"));
+        let fqbn = std::env::var("MAURF_TEST_FQBNS").unwrap_or_else(|_| "arduino:avr:uno".into());
+        let fqbn = fqbn.split(',').next().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().join("My Project");
+        let write = |rel: &str, text: &str| {
+            let p = proj.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            p
+        };
+        let main = write("app/main.cpp", "#include \"led.h\"\n#include \"../shared/pins.h\"\nvoid setup() { pinMode(LED, OUTPUT); }\nvoid loop() { blink(); }\n");
+        write("app/led.h", "#pragma once\nvoid blink();\n");
+        let led = write("app/led.cpp", "#include <Arduino.h>\n#include \"led.h\"\n#include \"../shared/pins.h\"\nvoid blink() { digitalWrite(LED, !digitalRead(LED)); delay(500); }\n");
+        write("shared/pins.h", "#pragma once\n#define LED 2\n");
+        let out = tmp.path().join("files");
+        let build = |sketch: &super::super::target::Sketch| {
+            let dir = tmp.path().join("build");
+            let out = capture::run(&mut compile_command(&cli, fqbn, &dir, &sketch.root), TIMEOUT, LIMITS).unwrap();
+            let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+            let mut problems = arduino_problems(&v);
+            if problems.is_empty() {
+                problems = diagnose::problems(v["compiler_err"].as_str().unwrap_or_default(), &sketch.root);
+            }
+            sketch.map_problems(&mut problems);
+            (out.exit_code == Some(0), problems, v)
+        };
+        let sketch = super::super::target::generate(&out, &main, &proj, &|_| true).unwrap();
+        let (ok, problems, v) = build(&sketch);
+        assert!(ok, "{v}");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(arduino_usage(&v).is_some());
+
+        // Errors in the file and in a file it pulls in name the originals and their lines.
+        std::fs::write(&main, "#include \"led.h\"\n#include \"../shared/pins.h\"\nvoid setup() { pinMode(LED, OUTPUT) }\nvoid loop() { blink(); }\n").unwrap();
+        std::fs::write(&led, "#include <Arduino.h>\n#include \"led.h\"\n#include \"../shared/pins.h\"\nvoid blink() { undefined_call(); }\n").unwrap();
+        let sketch = super::super::target::generate(&out, &main, &proj, &|_| true).unwrap();
+        let (ok, problems, v) = build(&sketch);
+        assert!(!ok);
+        let canon = |p: &Path| crate::modules::fs::to_canon(std::fs::canonicalize(p).unwrap()).to_lowercase();
+        let at = |p: &Path| problems.iter().filter(|x| x.severity == "error" && x.file.replace('\\', "/").to_lowercase() == canon(p)).map(|x| x.line).collect::<Vec<_>>();
+        assert_eq!(at(&main), [3], "{problems:#?}\n{v}");
+        assert_eq!(at(&led), [4], "{problems:#?}");
+        let root = crate::modules::fs::to_canon(&sketch.root).to_lowercase();
+        assert!(problems.iter().all(|p| !p.file.replace('\\', "/").to_lowercase().starts_with(&root)), "{problems:#?}");
     }
 
     #[test]

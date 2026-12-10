@@ -17,6 +17,7 @@ pub mod platformio;
 pub mod ports;
 pub mod secrets;
 pub mod serial;
+pub mod target;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,7 +39,9 @@ const PROJECT_EVENT: &str = "embedded:project";
 const PROGRESS_EVENT: &str = "embedded:progress";
 /// Payload: `ports::Ports`.
 const PORTS_EVENT: &str = "embedded:ports";
-/// How often the port list is re-read while a firmware project is open.
+/// Payload: the toolbar's `target::Target`, or null.
+const TARGET_EVENT: &str = "embedded:target";
+/// How often the port list is re-read while the toolbar or a firmware project is open.
 const PORT_POLL: Duration = Duration::from_secs(1);
 const SETTINGS_FILE: &str = "embedded.json";
 const CLI_TASK: &str = "arduino-cli";
@@ -82,6 +85,12 @@ struct Open {
     root: Option<PathBuf>,
     watched: Vec<PathBuf>,
     project: Option<EmbeddedProject>,
+    /// The editor's active file, reported by the main window.
+    file: Option<PathBuf>,
+    /// What Verify and Upload act on.
+    target: Option<target::Target>,
+    /// The toolbar is on screen, so ports are watched without a project too.
+    toolbar: bool,
 }
 
 struct Job {
@@ -112,7 +121,9 @@ fn apply(app: &AppHandle, root: Option<PathBuf>, force_emit: bool) -> Option<Emb
         let gone: Vec<PathBuf> = open.watched.iter().filter(|d| !want.contains(d)).cloned().collect();
         let added: Vec<PathBuf> = want.iter().filter(|d| !open.watched.contains(d)).cloned().collect();
         let changed = open.project != project;
-        *open = Open { root, watched: want, project: project.clone() };
+        open.root = root;
+        open.watched = want;
+        open.project = project.clone();
         (gone, added, changed)
     };
     let fs = app.state::<FsWatchState>();
@@ -123,13 +134,95 @@ fn apply(app: &AppHandle, root: Option<PathBuf>, force_emit: bool) -> Option<Emb
     if changed || force_emit {
         let _ = app.emit(PROJECT_EVENT, &project);
     }
-    set_port_watch(app, project.is_some());
+    retarget(app);
     project
+}
+
+/// Re-decides the toolbar target from the open project and active file, tells
+/// every window when it changed, and keeps the port watch in step.
+fn retarget(app: &AppHandle) -> Option<target::Target> {
+    let state = app.state::<EmbeddedState>();
+    let (project, file) = {
+        let open = lock(&state.open);
+        (open.project.clone(), open.file.clone())
+    };
+    // Reads the file (for the hints) without holding the lock.
+    let target = target::resolve(project.as_ref(), file.as_deref());
+    let (changed, watch) = {
+        let mut open = lock(&state.open);
+        if open.project != project || open.file != file {
+            // A newer report is deciding; it emits its own target.
+            return open.target.clone();
+        }
+        let changed = open.target != target;
+        open.target = target.clone();
+        (changed, open.toolbar || open.project.is_some())
+    };
+    if changed {
+        let _ = app.emit(TARGET_EVENT, &target);
+    }
+    set_port_watch(app, watch);
+    target
+}
+
+/// What Verify and Upload act on right now.
+pub fn current_target(app: &AppHandle) -> Option<target::Target> {
+    lock(&app.state::<EmbeddedState>().open).target.clone()
+}
+
+/// The main window reports its active editor file and whether the toolbar is
+/// shown; returns the target. A few stat calls and one small read.
+#[tauri::command]
+pub async fn embedded_focus(app: AppHandle, file: Option<String>, toolbar: bool, workspace: Option<WorkspaceEnv>) -> Result<Option<target::Target>, String> {
+    blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        let file = file
+            .filter(|f| !f.is_empty() && !workspace.is_wsl())
+            .and_then(|f| crate::modules::fs::ai::authorized(&app.state::<WorkspaceRegistry>(), &resolve_path(&f, &workspace)).ok())
+            .filter(|p| p.is_file());
+        {
+            let state = app.state::<EmbeddedState>();
+            let mut open = lock(&state.open);
+            open.file = file;
+            open.toolbar = toolbar;
+        }
+        Ok(retarget(&app))
+    })
+    .await
+}
+
+/// Where one-file builds keep their hidden sketches.
+fn files_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("embedded").join("files"))
+}
+
+/// The folder a target builds from: its project, or a file's hidden sketch.
+fn build_root(app: &AppHandle, t: &target::Target) -> Option<PathBuf> {
+    match (&t.project, &t.file) {
+        (Some(p), _) => Some(PathBuf::from(project_root(p))),
+        (None, Some(file)) => Some(target::sketch_root(&files_dir(app).ok()?, file)),
+        _ => None,
+    }
+}
+
+fn project_root(p: &EmbeddedProject) -> &str {
+    match p {
+        EmbeddedProject::Arduino { root, .. } | EmbeddedProject::Platformio { root, .. } | EmbeddedProject::Rust { root, .. } => root,
+    }
+}
+
+/// A file's local includes are followed inside the open folder when the file is in it, else its own folder.
+fn include_bound(app: &AppHandle, file: &Path) -> PathBuf {
+    let root = lock(&app.state::<EmbeddedState>().open).root.clone();
+    match root {
+        Some(root) if std::fs::canonicalize(file).is_ok_and(|f| f.starts_with(&root)) => root,
+        _ => file.parent().map(Path::to_path_buf).unwrap_or_default(),
+    }
 }
 
 // ---------------------------------------------------------------- ports
 
-/// Watches serial ports only while a firmware project is open.
+/// Watches serial ports only while the toolbar or a firmware project is open.
 fn set_port_watch(app: &AppHandle, on: bool) {
     let state = app.state::<EmbeddedState>();
     let mut watch = lock(&state.port_watch);
@@ -510,23 +603,33 @@ fn open_project(app: &AppHandle) -> Result<EmbeddedProject, String> {
     project.ok_or_else(|| "Open a firmware project first.".into())
 }
 
+/// Where the toolbar target keeps its board, port and serial settings: a
+/// sketch in its sketch.yaml, anything else in Maurf's config by project root
+/// or file. With no target, under "" (the last board and port used).
 fn choice_place(app: &AppHandle) -> Result<(PathBuf, String, Option<PathBuf>), String> {
     let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    Ok(match open_project(app)? {
-        EmbeddedProject::Arduino { root, .. } => {
+    Ok(match current_target(app) {
+        Some(target::Target { project: Some(EmbeddedProject::Arduino { root, .. }), .. }) => {
             let yaml = choice::sketch_yaml(&root);
             (config, root, Some(yaml))
         }
-        EmbeddedProject::Platformio { root, .. } | EmbeddedProject::Rust { root, .. } => (config, root, None),
+        Some(t) => (config, t.key, None),
+        None => (config, String::new(), None),
     })
 }
 
-/// The open project's board (or environment) and port.
+/// The target's board (or environment) and port. A sketch or file without a
+/// board yet gets the last board used.
 #[tauri::command]
 pub async fn embedded_choice_get(app: AppHandle) -> Result<choice::ChoiceInfo, String> {
     blocking(move || {
         let (config, root, yaml) = choice_place(&app)?;
-        Ok(choice::get(&config, &root, yaml.as_deref()))
+        let mut info = choice::get(&config, &root, yaml.as_deref());
+        let fqbn_kind = !matches!(current_target(&app).and_then(|t| t.project), Some(EmbeddedProject::Platformio { .. } | EmbeddedProject::Rust { .. }));
+        if info.board.is_none() && fqbn_kind {
+            info.board = info.recent_boards.first().cloned();
+        }
+        Ok(info)
     })
     .await
 }
@@ -547,15 +650,63 @@ pub struct RunResult {
     outcome: build::Outcome,
     /// Headers the build could not find, so the UI can offer the library that provides them.
     missing_headers: Vec<String>,
+    /// A toolchain to install first: "cli" (Arduino CLI), "core" (a board platform) or "platformio".
+    setup: Option<&'static str>,
 }
 
-/// Verify or Upload in the background; Stop is `embedded_cancel("build")`.
+fn needs_setup(setup: &'static str, message: &str) -> RunResult {
+    let outcome = build::Outcome { ok: false, message: message.into(), ..Default::default() };
+    RunResult { outcome, missing_headers: Vec::new(), setup: Some(setup) }
+}
+
+/// What has to be installed before the target can build, checked before the job starts.
+fn missing_setup(app: &AppHandle, t: &target::Target, board: Option<&str>) -> Option<RunResult> {
+    match &t.project {
+        Some(EmbeddedProject::Rust { .. }) => None,
+        Some(EmbeddedProject::Platformio { .. }) => platformio::locate().is_none().then(|| needs_setup("platformio", "Install PlatformIO Core to build this project.")),
+        _ => {
+            let Ok(cli) = cli_path(app) else {
+                return Some(needs_setup("cli", "Install Arduino CLI to build for boards."));
+            };
+            if board.is_some_and(|b| !b.is_empty()) {
+                return None;
+            }
+            // No board yet: an empty board list means no platform is installed.
+            let none = arduino::boards(&cli).map(|b| b.is_empty()).unwrap_or(false);
+            none.then(|| needs_setup("core", "Install a board platform to build for it."))
+        }
+    }
+}
+
+/// arduino-cli's words for a board whose platform is not installed.
+fn platform_missing(message: &str) -> bool {
+    let m = message.to_ascii_lowercase();
+    m.contains("platform not installed") || (m.contains("platform") && m.contains("not found"))
+}
+
+/// Verify or Upload of the toolbar target in the background; Stop is `embedded_cancel("build")`.
 #[tauri::command]
 pub async fn embedded_run(app: AppHandle, action: build::Action, board: Option<String>, port: Option<String>) -> Result<RunResult, String> {
     blocking(move || {
-        let outcome = build::run(&app, build::Request { action, board, port })?;
+        let t = current_target(&app).ok_or("Open a .ino, .cpp, or .c file to build for a board.")?;
+        if let Some(setup) = missing_setup(&app, &t, board.as_deref()) {
+            return Ok(setup);
+        }
+        let req = build::Request { action, board, port };
+        let outcome = match (&t.project, &t.file) {
+            (Some(project), _) => build::run_project(&app, project, req)?,
+            (None, Some(file)) => {
+                let file = PathBuf::from(file);
+                build::run_file(&app, &file, &include_bound(&app, &file), req)?
+            }
+            (None, None) => return Err("Open a .ino, .cpp, or .c file to build for a board.".into()),
+        };
+        let arduino = !matches!(t.project, Some(EmbeddedProject::Platformio { .. } | EmbeddedProject::Rust { .. }));
+        if arduino && !outcome.ok && !outcome.cancelled && platform_missing(&outcome.message) {
+            return Ok(needs_setup("core", "This board's platform is not installed yet."));
+        }
         let missing_headers = if outcome.ok { Vec::new() } else { library::missing_headers(&outcome.problems) };
-        Ok(RunResult { outcome, missing_headers })
+        Ok(RunResult { outcome, missing_headers, setup: None })
     })
     .await
 }
@@ -604,7 +755,7 @@ pub async fn serial_settings_get(app: AppHandle) -> Result<choice::SerialSetting
     blocking(move || {
         let (config, root, yaml) = choice_place(&app)?;
         let chosen = choice::get(&config, &root, yaml.as_deref()).board;
-        let baud = monitor_speed(&open_project(&app)?, chosen.as_deref());
+        let baud = current_target(&app).and_then(|t| t.project).and_then(|p| monitor_speed(&p, chosen.as_deref()));
         Ok(choice::serial_get(&config, &root, baud))
     })
     .await

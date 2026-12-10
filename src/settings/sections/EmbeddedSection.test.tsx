@@ -28,6 +28,7 @@ it("shows the toolchain blocks, and PlatformIO only for a PlatformIO project", (
   expect(html).toContain("esp32dev · default");
   expect(html).toContain("Arduino CLI");
   expect(html).toContain("Additional board manager URLs");
+  expect(html).toContain("Show embedded toolbar");
 
   store.project = {
     kind: "arduino",

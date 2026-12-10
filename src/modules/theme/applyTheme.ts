@@ -27,6 +27,11 @@ const COLOR_VAR: Record<keyof ThemeColors, string> = {
   sidebarAccentForeground: "--sidebar-accent-foreground",
   sidebarBorder: "--sidebar-border",
   sidebarRing: "--sidebar-ring",
+  upload: "--upload",
+  uploadForeground: "--upload-foreground",
+  verify: "--verify",
+  serial: "--serial",
+  stop: "--stop",
   radius: "--radius",
 };
 

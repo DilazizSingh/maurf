@@ -64,6 +64,12 @@ export function NewProjectTab({
   >({});
   const [chosen, setChosen] = useState<Partial<Record<NewKind, string>>>({});
   const [framework, setFramework] = useState("arduino");
+  const askedFramework = useFirmwareView((s) => s.framework);
+  const request = useFirmwareView((s) => s.request);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each request may ask for its framework again.
+  useEffect(() => {
+    if (askedFramework) setFramework(askedFramework);
+  }, [askedFramework, request]);
   const [template, setTemplate] = useState<TemplateId>("blink");
   const [filter, setFilter] = useState("");
   const [creating, setCreating] = useState(false);

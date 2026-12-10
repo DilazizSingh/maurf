@@ -34,6 +34,12 @@ export const tokyoNight: Theme = {
         sidebarAccentForeground: "#c0caf5",
         sidebarBorder: "rgba(255,255,255,0.08)",
         sidebarRing: "#7aa2f7",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#c0caf5",
+        uploadForeground: "#1a1b26",
+        verify: "#b9f27c",
+        serial: "#7da6ff",
+        stop: "#f7768e",
       },
       terminal: {
         cursor: "#c0caf5",

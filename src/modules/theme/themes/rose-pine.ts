@@ -34,6 +34,12 @@ export const rosePine: Theme = {
         sidebarAccentForeground: "#e0def4",
         sidebarBorder: "rgba(224,222,244,0.10)",
         sidebarRing: "#c4a7e7",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#c4a7e7",
+        uploadForeground: "#191724",
+        verify: "#c1ff71",
+        serial: "#9ccfd8",
+        stop: "#eb6f92",
       },
       terminal: {
         cursor: "#e0def4",
@@ -75,6 +81,12 @@ export const rosePine: Theme = {
         sidebarAccentForeground: "#575279",
         sidebarBorder: "rgba(87,82,121,0.12)",
         sidebarRing: "#907aa9",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#79668e",
+        uploadForeground: "#faf4ed",
+        verify: "#356312",
+        serial: "#45767f",
+        stop: "#a2596e",
       },
       terminal: {
         cursor: "#575279",

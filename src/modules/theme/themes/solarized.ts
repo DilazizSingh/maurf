@@ -34,6 +34,12 @@ export const solarized: Theme = {
         sidebarAccentForeground: "#93a1a1",
         sidebarBorder: "rgba(131,148,150,0.12)",
         sidebarRing: "#268bd2",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#3794d6",
+        uploadForeground: "#002b36",
+        verify: "#91a31a",
+        serial: "#51a2db",
+        stop: "#e87a78",
       },
       terminal: {
         cursor: "#839496",
@@ -75,6 +81,12 @@ export const solarized: Theme = {
         sidebarAccentForeground: "#586e75",
         sidebarBorder: "rgba(101,123,131,0.14)",
         sidebarRing: "#268bd2",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#2075b0",
+        uploadForeground: "#fdf6e3",
+        verify: "#5d6b00",
+        serial: "#1d689e",
+        stop: "#bb2b28",
       },
       terminal: {
         cursor: "#657b83",

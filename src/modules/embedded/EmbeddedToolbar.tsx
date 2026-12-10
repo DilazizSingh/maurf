@@ -11,6 +11,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Tooltip,
   TooltipContent,
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/tooltip";
 import { openExternalUrl } from "@/lib/external-link";
 import { cn } from "@/lib/utils";
+import { usePreferencesStore } from "@/modules/settings/preferences";
 import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
 import { useShortcutHint } from "@/modules/shortcuts/lib/useShortcutLabel";
 import {
@@ -25,10 +27,13 @@ import {
   Alert02Icon,
   ArrowDown01Icon,
   ArrowRight02Icon,
+  Cancel01Icon,
   ChartLineData01Icon,
   CheckmarkCircle02Icon,
   ChipIcon,
   ComputerTerminal01Icon,
+  File01Icon,
+  InformationCircleIcon,
   Search01Icon,
   StopIcon,
   Tick02Icon,
@@ -36,115 +41,289 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Command as CommandPrimitive } from "cmdk";
-import type {
-  Board,
-  EmbeddedProject,
-  Mem,
-  RunAction,
-  SerialPortInfo,
+import { useFirmwareView } from "./firmwareStore";
+import {
+  type Board,
+  type EmbeddedProject,
+  type Mem,
+  type RunAction,
+  type SerialPortInfo,
+  type Target,
+  targetLabel,
 } from "./native";
 import { samePort, useEmbeddedRun } from "./runStore";
 import { useSerial } from "./serialStore";
 import { useEmbeddedStore } from "./store";
 
 type Props = {
+  /** The active editor file: with no firmware project open, it decides what Verify and Upload build. */
+  file: string | null;
   /** Verify or Upload: the host saves open files and shows the Output tab first. */
   onRun: (action: RunAction) => void;
   onOpenOutput: () => void;
   onOpenSerial: () => void;
   onOpenPlotter: () => void;
+  /** Run File, for a desktop program. */
+  onRunFile: (path: string) => void;
 };
+
+type Icon = Parameters<typeof HugeiconsIcon>[0]["icon"];
+
+export const NO_TARGET = "Open a .ino, .cpp, or .c file to build for a board";
+/** How long a finished Verify or Upload shows its green check. */
+const SUCCESS_MS = 1500;
 
 const groupClass =
   "p-1 **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-[11px]";
 const rowClass = "gap-2 rounded-md px-2 py-1.5 text-[12px] font-normal";
 const triggerClass =
-  "flex h-6.5 min-w-0 max-w-56 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[12px] text-foreground outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60";
+  "flex h-6.5 min-w-0 max-w-40 @[48rem]:max-w-56 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[12px] text-foreground outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60";
+const actionClass =
+  "relative flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[12px] font-medium outline-none transition-[background-color,filter,transform] duration-[var(--dur-fast)] select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background active:scale-[0.97] aria-disabled:cursor-default aria-disabled:opacity-55 aria-disabled:active:scale-100 @[34rem]:px-2";
+/** Labels show at normal widths and fold to the coloured icon in narrow windows. */
+const labelClass = "hidden @[34rem]:inline";
 
 /**
- * Board, port, Verify, Upload and Serial Monitor above the editor, shown only
- * while a firmware project is open. Follows the open project either way.
+ * Board, port, Verify, Upload and Serial Monitor above the editor. Shown at
+ * all times unless turned off in Settings > Embedded; then only while a
+ * firmware project is open, as before.
  */
 export function EmbeddedToolbar(props: Props) {
   const project = useEmbeddedStore((s) => s.project);
+  const target = useEmbeddedStore((s) => s.target);
+  const wanted = usePreferencesStore((s) => s.hydrated && s.embeddedToolbar);
+  const show = wanted || !!project;
+  const { file } = props;
   useEffect(() => {
-    useEmbeddedRun.getState().start(project);
-    useSerial.getState().start(project);
-  }, [project]);
-  if (!project) return null;
-  return <Toolbar project={project} {...props} />;
+    void useEmbeddedStore.getState().setActive(file, show);
+  }, [file, show]);
+  useEffect(() => {
+    useEmbeddedRun.getState().start(target);
+    useSerial.getState().start(target?.key ?? "");
+  }, [target]);
+  if (!show) return null;
+  return <Toolbar target={target} {...props} />;
+}
+
+/** Which state a Verify or Upload button shows. */
+function useActionState(action: RunAction) {
+  const job = useEmbeddedRun((s) => s.job);
+  const result = useEmbeddedRun((s) => s.result);
+  const last = useEmbeddedRun((s) => s.lastAction);
+  const mine = last === action && !job;
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    if (!mine || !result?.ok) return;
+    setFresh(true);
+    const t = setTimeout(() => setFresh(false), SUCCESS_MS);
+    return () => clearTimeout(t);
+  }, [mine, result]);
+  if (job?.action === action) return "running";
+  if (mine && result?.ok && fresh) return "success";
+  if (mine && result && !result.ok && !result.cancelled && !result.setup)
+    return "failure";
+  return "idle";
 }
 
 function Toolbar({
-  project,
+  target,
   onRun,
   onOpenOutput,
   onOpenSerial,
   onOpenPlotter,
-}: Props & { project: EmbeddedProject }) {
+  onRunFile,
+}: Props & { target: Target | null }) {
   const serialHint = useShortcutHint("embedded.serialMonitor");
-  const job = useEmbeddedRun((s) => s.job);
-  const result = useEmbeddedRun((s) => s.result);
-  const stop = useEmbeddedRun((s) => s.stop);
   const verifyHint = useShortcutHint("embedded.verify");
   const uploadHint = useShortcutHint("embedded.upload");
+  const job = useEmbeddedRun((s) => s.job);
+  const result = useEmbeddedRun((s) => s.result);
+  const board = useEmbeddedRun((s) => s.board);
+  const stop = useEmbeddedRun((s) => s.stop);
   const busy = job !== null;
+  const project = target?.project ?? null;
 
   return (
-    <div
-      role="toolbar"
-      aria-label="Firmware"
-      className="@container flex h-8 shrink-0 items-center gap-1 border-b border-border/70 px-1.5"
-    >
-      {project.kind === "arduino" ? <BoardPicker disabled={busy} /> : null}
-      {project.kind === "platformio" ? (
-        <EnvPicker project={project} disabled={busy} />
-      ) : null}
-      {project.kind === "rust" ? (
-        <span className="flex min-w-0 items-center gap-1.5 px-2 text-[12px] text-muted-foreground">
-          <HugeiconsIcon icon={ChipIcon} size={14} strokeWidth={1.75} />
-          <span className="truncate">{project.target ?? "Cargo target"}</span>
-        </span>
-      ) : null}
-      <PortPicker disabled={busy} />
-      <span className="mx-0.5 h-4 w-px shrink-0 bg-border/70" />
-      <ToolButton
-        label="Verify"
-        hint={verifyHint}
-        icon={Tick02Icon}
-        disabled={busy}
-        onClick={() => onRun("verify")}
-      />
-      <ToolButton
-        label="Upload"
-        hint={uploadHint}
-        icon={ArrowRight02Icon}
-        disabled={busy}
-        onClick={() => onRun("upload")}
-      />
-      <ToolButton
-        label="Serial Monitor"
-        hint={serialHint}
-        icon={ComputerTerminal01Icon}
-        onClick={onOpenSerial}
-      />
-      <ToolButton
-        label="Serial Plotter"
-        icon={ChartLineData01Icon}
-        onClick={onOpenPlotter}
-      />
-      {busy ? (
-        <ToolButton label="Stop" icon={StopIcon} danger onClick={stop} />
-      ) : null}
-      <button
-        type="button"
-        onClick={onOpenOutput}
-        className="ml-1 flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-[11.5px] outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
-        title="Show the Output tab"
+    <>
+      <div
+        role="toolbar"
+        aria-label="Firmware"
+        className="@container flex h-8 shrink-0 items-center gap-1 border-b border-border/70 px-1.5"
       >
-        {job ? <JobStatus /> : result ? <ResultStatus /> : null}
-      </button>
-    </div>
+        {target ? (
+          <span
+            className="hidden max-w-44 min-w-0 shrink items-center gap-1.5 px-1.5 text-[11.5px] text-muted-foreground @[30rem]:flex"
+            title={target.file ?? project?.root ?? target.name}
+          >
+            <HugeiconsIcon
+              icon={target.file ? File01Icon : ChipIcon}
+              size={13}
+              strokeWidth={1.75}
+              className="shrink-0"
+            />
+            <span className="truncate">{targetLabel(target, board)}</span>
+          </span>
+        ) : null}
+        {project?.kind === "platformio" ? (
+          <EnvPicker project={project} disabled={busy} />
+        ) : project?.kind === "rust" ? (
+          <span className="flex min-w-0 items-center gap-1.5 px-2 text-[12px] text-muted-foreground">
+            <HugeiconsIcon icon={ChipIcon} size={14} strokeWidth={1.75} />
+            <span className="truncate">{project.target ?? "Cargo target"}</span>
+          </span>
+        ) : (
+          <BoardPicker disabled={busy} />
+        )}
+        <PortPicker disabled={busy} />
+        <span className="mx-0.5 h-4 w-px shrink-0 bg-border/70" />
+        <RunButton
+          action="verify"
+          label="Verify"
+          tip="Verify (compile)"
+          hint={verifyHint}
+          icon={Tick02Icon}
+          target={target}
+          busy={busy}
+          onRun={onRun}
+        />
+        <RunButton
+          action="upload"
+          label="Upload"
+          tip="Upload to board"
+          hint={uploadHint}
+          icon={ArrowRight02Icon}
+          target={target}
+          busy={busy}
+          onRun={onRun}
+        />
+        <ToolButton
+          label="Serial Monitor"
+          hint={serialHint}
+          icon={ComputerTerminal01Icon}
+          iconClass="text-serial"
+          showLabel
+          onClick={onOpenSerial}
+        />
+        <ToolButton
+          label="Serial Plotter"
+          icon={ChartLineData01Icon}
+          iconClass="text-serial"
+          onClick={onOpenPlotter}
+        />
+        {busy ? (
+          <ToolButton
+            label="Stop"
+            icon={StopIcon}
+            iconClass="text-stop"
+            className="text-stop hover:bg-stop/10"
+            showLabel
+            onClick={stop}
+          />
+        ) : null}
+        <button
+          type="button"
+          onClick={onOpenOutput}
+          className="ml-1 flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-[11.5px] outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
+          title="Show the Output tab"
+        >
+          {job ? <JobStatus /> : result ? <ResultStatus /> : null}
+        </button>
+      </div>
+      {target?.hint ? (
+        <TargetHint key={target.key} target={target} onRunFile={onRunFile} />
+      ) : null}
+    </>
+  );
+}
+
+function RunButton({
+  action,
+  label,
+  tip,
+  hint,
+  icon,
+  target,
+  busy,
+  onRun,
+}: {
+  action: RunAction;
+  label: string;
+  tip: string;
+  hint?: string;
+  icon: Icon;
+  target: Target | null;
+  busy: boolean;
+  onRun: (action: RunAction) => void;
+}) {
+  const state = useActionState(action);
+  const percent = useEmbeddedRun((s) =>
+    s.job?.action === action ? s.job.percent : null,
+  );
+  const disabled = !target || busy;
+  const upload = action === "upload";
+  const glyph =
+    state === "running" ? (
+      <Spinner className="size-[15px]" aria-label={`${label} running`} />
+    ) : (
+      <HugeiconsIcon
+        icon={
+          state === "success"
+            ? CheckmarkCircle02Icon
+            : state === "failure"
+              ? Alert02Icon
+              : icon
+        }
+        size={15}
+        strokeWidth={1.9}
+        className={cn(
+          "shrink-0",
+          !upload && "text-verify",
+          state === "failure" && !upload && "text-stop",
+        )}
+      />
+    );
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          aria-disabled={disabled || undefined}
+          data-state-run={state}
+          onClick={() => {
+            if (!disabled) onRun(action);
+          }}
+          className={cn(
+            actionClass,
+            upload
+              ? "bg-upload text-upload-foreground shadow-xs hover:brightness-110 active:brightness-95 aria-disabled:hover:brightness-100"
+              : "text-foreground hover:bg-accent aria-disabled:hover:bg-transparent",
+            // A failed upload keeps its fill and gets a red ring, one click from the Output tab.
+            upload && state === "failure" && "ring-2 ring-stop ring-offset-1 ring-offset-background",
+          )}
+        >
+          {glyph}
+          <span className={labelClass}>
+            {label}
+            {state === "running" && percent !== null ? (
+              <span className="ml-1 tabular-nums">{percent}%</span>
+            ) : null}
+          </span>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">
+        {target ? (
+          <>
+            {tip}
+            {hint ? (
+              <span className="ml-1.5 text-muted-foreground">{hint}</span>
+            ) : null}
+          </>
+        ) : (
+          NO_TARGET
+        )}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -152,15 +331,18 @@ function ToolButton({
   label,
   hint,
   icon,
-  disabled,
-  danger,
+  iconClass,
+  className,
+  showLabel,
   onClick,
 }: {
   label: string;
   hint?: string;
-  icon: Parameters<typeof HugeiconsIcon>[0]["icon"];
-  disabled?: boolean;
-  danger?: boolean;
+  icon: Icon;
+  iconClass?: string;
+  className?: string;
+  /** Show the label next to the icon at normal widths. */
+  showLabel?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -169,14 +351,21 @@ function ToolButton({
         <button
           type="button"
           aria-label={label}
-          disabled={disabled}
           onClick={onClick}
           className={cn(
-            "grid size-6.5 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent",
-            danger && "text-destructive hover:text-destructive",
+            actionClass,
+            "text-foreground hover:bg-accent",
+            !showLabel && "w-6.5 justify-center px-0 @[34rem]:px-0",
+            className,
           )}
         >
-          <HugeiconsIcon icon={icon} size={15} strokeWidth={1.9} />
+          <HugeiconsIcon
+            icon={icon}
+            size={15}
+            strokeWidth={1.9}
+            className={cn("shrink-0", iconClass)}
+          />
+          {showLabel ? <span className={labelClass}>{label}</span> : null}
         </button>
       </TooltipTrigger>
       <TooltipContent side="bottom">
@@ -186,6 +375,70 @@ function ToolButton({
         ) : null}
       </TooltipContent>
     </Tooltip>
+  );
+}
+
+/** Code that looks meant for this computer or for ESP-IDF, said once under the toolbar. */
+function TargetHint({
+  target,
+  onRunFile,
+}: {
+  target: Target;
+  onRunFile: (path: string) => void;
+}) {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  const desktop = target.hint === "desktop";
+  const actionClassName =
+    "shrink-0 cursor-pointer rounded-md px-2 py-0.5 font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring";
+  return (
+    <div
+      role="note"
+      className="flex shrink-0 items-center gap-2 border-b border-border/70 bg-muted/40 px-2.5 py-1 text-[11.5px]"
+    >
+      <HugeiconsIcon
+        icon={InformationCircleIcon}
+        size={14}
+        strokeWidth={1.9}
+        className="shrink-0 text-serial"
+      />
+      <span className="min-w-0 flex-1 text-foreground">
+        {desktop
+          ? "This looks like a desktop program. Use Run File to run it on this computer, or add setup() and loop() to run it on a board."
+          : "This looks like ESP-IDF code (app_main without Arduino). Start a new PlatformIO project with the ESP-IDF framework to build it."}
+      </span>
+      {desktop && target.file ? (
+        <button
+          type="button"
+          className={actionClassName}
+          onClick={() => target.file && onRunFile(target.file)}
+          title="Run on this computer"
+        >
+          Run File
+        </button>
+      ) : null}
+      {!desktop ? (
+        <button
+          type="button"
+          className={actionClassName}
+          onClick={() =>
+            useFirmwareView
+              .getState()
+              .show("new", { kind: "platformio", framework: "espidf" })
+          }
+        >
+          New PlatformIO Project
+        </button>
+      ) : null}
+      <button
+        type="button"
+        aria-label="Dismiss"
+        onClick={() => setDismissed(true)}
+        className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2} />
+      </button>
+    </div>
   );
 }
 
@@ -203,7 +456,7 @@ function JobStatus() {
         value={job.percent ?? 100}
         aria-label={`${label}${job.percent !== null ? ` ${job.percent}%` : ""}`}
         className={cn(
-          "h-1 w-28 shrink-0",
+          "hidden h-1 w-28 shrink-0 @[40rem]:block",
           job.percent === null && "opacity-40 motion-safe:animate-pulse",
         )}
       />
@@ -228,14 +481,20 @@ function ResultStatus() {
   if (!result) return null;
   const usage = result.usage;
   const tone = result.ok
-    ? "text-success"
-    : result.cancelled
+    ? "text-verify"
+    : result.cancelled || result.setup
       ? "text-muted-foreground"
-      : "text-destructive";
+      : "text-stop";
   return (
     <>
       <HugeiconsIcon
-        icon={result.ok ? CheckmarkCircle02Icon : Alert02Icon}
+        icon={
+          result.ok
+            ? CheckmarkCircle02Icon
+            : result.setup
+              ? InformationCircleIcon
+              : Alert02Icon
+        }
         size={13}
         strokeWidth={1.9}
         className={cn("shrink-0", tone)}

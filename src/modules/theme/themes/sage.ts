@@ -35,6 +35,12 @@ export const sage: Theme = {
         sidebarBorder: "rgba(216,224,210,0.09)",
         sidebarRing: "#a7c080",
         radius: "0.5rem",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#a7c080",
+        uploadForeground: "#1c211e",
+        verify: "#b8cf94",
+        serial: "#93c7bf",
+        stop: "#e67e80",
       },
       terminal: {
         cursor: "#a7c080",
@@ -77,6 +83,12 @@ export const sage: Theme = {
         sidebarBorder: "rgba(54,66,47,0.12)",
         sidebarRing: "#5a7a3f",
         radius: "0.5rem",
+        // Firmware toolbar: Upload fill and label, Verify, Serial Monitor and Stop (AA on this theme).
+        upload: "#5a7a3f",
+        uploadForeground: "#ffffff",
+        verify: "#4f7a2f",
+        serial: "#267873",
+        stop: "#c0392b",
       },
       terminal: {
         cursor: "#5a7a3f",

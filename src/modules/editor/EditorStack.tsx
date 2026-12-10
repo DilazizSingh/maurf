@@ -1,5 +1,6 @@
 import { cn, isMarkdownPath } from "@/lib/utils";
 import { MarkdownViewToggle } from "@/modules/markdown";
+import { EditorRunMenu } from "@/modules/run";
 import { useWindowInactive } from "@/modules/theme/WindowActivityBridge";
 import type { EditorTab, Tab } from "@/modules/tabs";
 import { useEffect, useRef } from "react";
@@ -47,13 +48,19 @@ export function EditorStack({
   const refCallbacks = useRef(
     new Map<number, (h: EditorPaneHandle | null) => void>(),
   );
+  // For the right-click menu's edit items.
+  const handles = useRef(new Map<number, EditorPaneHandle>());
   const dirtyCallbacks = useRef(new Map<number, (dirty: boolean) => void>());
   const closeCallbacks = useRef(new Map<number, () => void>());
 
   const getRefCallback = (id: number) => {
     let cb = refCallbacks.current.get(id);
     if (!cb) {
-      cb = (h: EditorPaneHandle | null) => registerRef.current(id, h);
+      cb = (h: EditorPaneHandle | null) => {
+        if (h) handles.current.set(id, h);
+        else handles.current.delete(id);
+        registerRef.current(id, h);
+      };
       refCallbacks.current.set(id, cb);
     }
     return cb;
@@ -105,6 +112,10 @@ export function EditorStack({
             )}
             aria-hidden={!visible}
           >
+            <EditorRunMenu
+              path={t.path}
+              onEdit={(action) => void handles.current.get(t.id)?.edit(action)}
+            >
             <div className="relative h-full overflow-hidden bg-background">
               {isMarkdownPath(t.path) && (
                 <MarkdownViewToggle
@@ -123,6 +134,7 @@ export function EditorStack({
                 mediaActive={visible && !windowInactive}
               />
             </div>
+            </EditorRunMenu>
           </div>
         );
       })}

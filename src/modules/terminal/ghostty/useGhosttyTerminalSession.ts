@@ -1,4 +1,5 @@
 import { loadSessionRenderer } from "@/modules/terminal/ghostty/loadSessionRenderer";
+import { takeRunLaunch } from "@/modules/terminal/lib/runLaunches";
 import { currentWorkspaceEnv, workspaceScopeKey } from "@/modules/workspace";
 import { useSpaces } from "@/modules/spaces/lib/useSpaces";
 import {
@@ -471,7 +472,18 @@ export function disposeGhosttySession(leafId: number): boolean {
   return true;
 }
 
-async function respawnGhosttySession(
+/**
+ * Shows text in the terminal without sending it to the program: only for a
+ * leaf whose program has exited, so nothing redraws over it.
+ */
+export function writeLocalToGhosttySession(leafId: number, text: string): boolean {
+  const session = sessions.get(leafId);
+  if (!session?.model || session.disposed || !session.shellExited) return false;
+  session.model.write(textEncoder.encode(text));
+  return true;
+}
+
+export async function respawnGhosttySession(
   leafId: number,
   cwd?: string,
 ): Promise<boolean> {
@@ -854,6 +866,7 @@ async function initializeSessionGeneration(
     preferences.terminalShell || undefined,
     session.leafId,
     theme,
+    takeRunLaunch(session.leafId),
   );
   if (session.disposed || generation !== session.generation) {
     await pty.close();

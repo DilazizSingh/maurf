@@ -58,7 +58,8 @@ export type ShortcutId =
   | "editor.codeComplete"
   | "embedded.verify"
   | "embedded.upload"
-  | "embedded.serialMonitor";
+  | "embedded.serialMonitor"
+  | "run.file";
 
 export type ShortcutGroup =
   | "General"
@@ -363,6 +364,12 @@ const SHORTCUT_META: Omit<Shortcut, "defaultBindings">[] = [
   {
     id: "embedded.serialMonitor",
     label: "Open the Serial Monitor",
+    group: "Editor",
+  },
+  // VS Code's Run Without Debugging.
+  {
+    id: "run.file",
+    label: "Run file",
     group: "Editor",
   },
 ];

@@ -53,12 +53,15 @@ pub struct Session {
     // Drop the Windows job before pipe handles. The waiter retains the master
     // and closes ConPTY while the reader drains the final output through EOF.
     #[cfg(windows)]
-    _job: Option<crate::modules::proc::job::ProcessJob>,
+    job: Option<crate::modules::proc::job::ProcessJob>,
     /// PID of the shell process. 0 means unknown; callers must skip checks when 0.
     pub shell_pid: u32,
     pub shell_program: String,
     /// Frontend pane (leaf) this terminal belongs to, when it reported one.
     pub pane_id: Option<u32>,
+    /// Runs Run File's helper instead of a shell: closing or stopping it ends
+    /// its whole process tree.
+    pub run: bool,
     /// Agent state shared with the control server's structured hooks.
     pub link: Arc<AgentLink>,
     /// Label of the webview that opened this PTY and receives its output.
@@ -101,6 +104,20 @@ impl Session {
     #[cfg(all(test, unix))]
     pub(super) fn queue_closed(&self) -> bool {
         self.output.is_closed()
+    }
+
+    /// Ends the child and everything it started: the job on Windows, the
+    /// process group (the child leads its own session) elsewhere.
+    pub(super) fn kill_tree(&self) {
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.terminate();
+        }
+        #[cfg(unix)]
+        if self.shell_pid > 0 {
+            unsafe { libc::killpg(self.shell_pid as libc::pid_t, libc::SIGKILL) };
+        }
+        let _ = self.killer.lock().unwrap().kill();
     }
 
     pub(super) fn close_output(&self) {
@@ -231,6 +248,7 @@ pub(super) struct Host {
     pub reap: Box<dyn FnOnce() + Send>,
     /// The theme colour queries are answered from; unknown until pushed.
     pub colors: Option<TerminalColors>,
+    pub run: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -249,6 +267,7 @@ pub fn spawn(
     control: Option<crate::modules::control::ShellControlEnv>,
     colors: Option<TerminalColors>,
     pane_id: Option<u32>,
+    run: Option<crate::modules::run::Launch>,
 ) -> Result<Arc<Session>, String> {
     let emitter = app.clone();
     let notifier = app.clone();
@@ -274,6 +293,7 @@ pub fn spawn(
                 }
             }),
             colors,
+            run: run.is_some(),
         },
         PtySize {
             rows,
@@ -281,7 +301,10 @@ pub fn spawn(
             pixel_width: 0,
             pixel_height: 0,
         },
-        move || shell_init::build_command(cwd, workspace, blocks, shell, control),
+        move || match run {
+            Some(launch) => Ok(shell_init::build_run(&launch)),
+            None => shell_init::build_command(cwd, workspace, blocks, shell, control),
+        },
     )
 }
 
@@ -304,6 +327,7 @@ pub(super) fn spawn_with(
         link,
         reap,
         colors,
+        run,
     } = host;
     let pty_system = native_pty_system();
     let pair = pty_system.openpty(size).map_err(|e| e.to_string())?;
@@ -362,10 +386,11 @@ pub(super) fn spawn_with(
         #[cfg(unix)]
         reader_control: reader_control.clone(),
         #[cfg(windows)]
-        _job: job,
+        job,
         shell_pid,
         shell_program,
         pane_id,
+        run,
         link: link.clone(),
         owner,
         killer: Mutex::new(killer),
@@ -663,6 +688,7 @@ mod tests {
                     let _ = reaped.send(());
                 }),
                 colors: None,
+                run: false,
             },
             reaped_rx,
         )

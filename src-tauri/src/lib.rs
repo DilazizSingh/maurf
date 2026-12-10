@@ -304,6 +304,7 @@ pub fn run() {
             Ok(())
         })
         .manage(pty::PtyState::default())
+        .manage(modules::run::RunState::default())
         .manage(net::AiStreamState::default())
         .manage(modules::ai_sessions::SessionFilesState::default())
         .manage(modules::agent_checkpoints::CheckpointState::default())
@@ -347,6 +348,12 @@ pub fn run() {
             pty::pty_shell_name,
             pty::pty_session_shell,
             pty::pty_list_shells,
+            modules::run::run_check,
+            modules::run::run_prepare,
+            modules::run::run_project_prepare,
+            modules::run::run_stop,
+            modules::run::run_settings_get,
+            modules::run::run_settings_set,
             fs::tree::list_subdirs,
             fs::tree::fs_read_dir,
             fs::file::fs_read_file,
@@ -356,6 +363,9 @@ pub fn run() {
             fs::ai::ai_glob,
             fs::assets::asset_grant,
             fs::assets::asset_revoke,
+            fs::media::media_info,
+            fs::media::media_poster,
+            fs::media::fs_open_default,
             fs::project_memory::fs_read_project_memory,
             fs::file::fs_write_file,
             fs::file::fs_stat,

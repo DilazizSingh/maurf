@@ -96,6 +96,7 @@ export const MAC_DEFAULTS: Readonly<Record<ShortcutId, readonly KeyBinding[]>> =
     "embedded.serialMonitor": [
       { shift: true, alt: true, meta: true, key: "m" },
     ],
+    "run.file": [{ ctrl: true, key: "F5" }],
   };
 
 const CS = { ctrl: true, shift: true } as const;
@@ -163,4 +164,5 @@ export const WIN_LINUX_DEFAULTS: Readonly<
   "embedded.verify": [{ ctrl: true, key: "r" }],
   "embedded.upload": [{ ctrl: true, alt: true, key: "Enter" }],
   "embedded.serialMonitor": [{ ctrl: true, shift: true, alt: true, key: "m" }],
+  "run.file": [{ ctrl: true, key: "F5" }],
 };

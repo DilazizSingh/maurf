@@ -14,10 +14,20 @@ use super::index::FileIndexState;
 use super::mutate::note_changed;
 use crate::modules::workspace::{resolve_path, WorkspaceEnv};
 
+/// Default for the editor's large-file limit setting (`max_bytes`).
 const MAX_READ_BYTES: u64 = 10 * 1024 * 1024; // 10 MB
+const MIN_READ_LIMIT: u64 = 1024 * 1024;
 /// Ceiling for explicit "open anyway"; mirrored as FORCE_READ_LIMIT in useDocument.ts.
 const FORCE_MAX_READ_BYTES: u64 = 50 * 1024 * 1024;
 const BINARY_SNIFF_BYTES: usize = 8 * 1024;
+/// Never text, so not even sniffed; anything else with a NUL in its first
+/// 8 KB is binary too.
+const BINARY_EXTENSIONS: &[&str] = &[
+    "7z", "a", "apk", "bin", "bz2", "class", "db", "deb", "dll", "dmg", "doc", "docx", "dylib",
+    "eot", "exe", "gz", "iso", "jar", "lib", "msi", "o", "otf", "pdb", "ppt", "pptx", "psd",
+    "pyc", "rar", "rpm", "so", "sqlite", "tar", "tgz", "ttf", "wasm", "woff", "woff2", "xls",
+    "xlsx", "xz", "zip", "zst",
+];
 
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -27,8 +37,14 @@ pub enum ReadResult {
         size: u64,
         mtime: u64,
     },
+    /// Not read as text. `media` names the viewer ("image", "video", "audio",
+    /// "pdf"); `mime` is the detected type, for the placeholder.
     Binary {
         size: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        media: Option<&'static str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        mime: Option<String>,
     },
     /// File exceeds MAX_READ_BYTES. UI decides whether to offer "open anyway".
     TooLarge {
@@ -65,15 +81,22 @@ pub async fn fs_read_file(
     path: String,
     workspace: Option<WorkspaceEnv>,
     force: Option<bool>,
+    max_bytes: Option<u64>,
 ) -> Result<ReadResult, String> {
     blocking(move || {
         let workspace = WorkspaceEnv::from_option(workspace);
-        read_file_sync(&resolve_path(&path, &workspace), force.unwrap_or(false))
+        let limit = max_bytes
+            .unwrap_or(MAX_READ_BYTES)
+            .clamp(MIN_READ_LIMIT, FORCE_MAX_READ_BYTES);
+        read_file_sync(&resolve_path(&path, &workspace), force.unwrap_or(false), limit)
     })
     .await
 }
 
-fn read_file_sync(p: &Path, force: bool) -> Result<ReadResult, String> {
+/// Media and binary files are recognised from the extension or the first
+/// 8 KB, so a 1 GB video costs one small read; only text is read in full.
+/// `force` ("open anyway as text") skips that and decodes lossily.
+fn read_file_sync(p: &Path, force: bool, limit: u64) -> Result<ReadResult, String> {
     let before = std::fs::metadata(p).map_err(|e| {
         log::debug!("fs_read_file stat({}) failed: {e}", p.display());
         e.to_string()
@@ -89,46 +112,64 @@ fn read_file_sync(p: &Path, force: bool) -> Result<ReadResult, String> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NONBLOCK);
     }
-    let file = options.open(p).map_err(|e| e.to_string())?;
+    let mut file = options.open(p).map_err(|e| e.to_string())?;
     let meta = file.metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() {
         return Err("only regular files can be opened in the editor".into());
     }
 
     let size = meta.len();
-    let limit = if force {
-        FORCE_MAX_READ_BYTES
-    } else {
-        MAX_READ_BYTES
+    if !force {
+        if let Some(media) = super::assets::media_kind(p, size) {
+            let mime = super::assets::media_type(p).map(str::to_owned);
+            return Ok(ReadResult::Binary { size, media: Some(media), mime });
+        }
+    }
+    let limit = if force { FORCE_MAX_READ_BYTES } else { limit };
+    let read_error = |e: std::io::Error| {
+        log::debug!("fs_read_file read({}) failed: {e}", p.display());
+        e.to_string()
     };
+    let mut bytes = Vec::new();
+    (&mut file)
+        .take(BINARY_SNIFF_BYTES as u64)
+        .read_to_end(&mut bytes)
+        .map_err(read_error)?;
+    // NUL sniff: misses UTF-16 BOM cases but catches PNGs, zips and videos cheaply.
+    if !force && (has_binary_extension(p) || bytes.contains(&0)) {
+        let mime = infer::get(&bytes).map(|kind| kind.mime_type().to_owned());
+        return Ok(ReadResult::Binary { size, media: None, mime });
+    }
     if size > limit {
         return Ok(ReadResult::TooLarge { size, limit });
     }
 
-    let bytes = read_bounded(file, limit).map_err(|e| {
-        log::debug!("fs_read_file read({}) failed: {e}", p.display());
-        e.to_string()
-    })?;
+    let rest = limit.saturating_sub(bytes.len() as u64);
+    bytes.extend(read_bounded(file, rest).map_err(read_error)?);
     let size = bytes.len() as u64;
     if size > limit {
         return Ok(ReadResult::TooLarge { size, limit });
     }
 
-    // Null-byte sniff on the first chunk. Not perfect (misses UTF-16 BOM
-    // cases) but catches the common "this is a PNG" mistake cheaply.
-    let sniff_len = bytes.len().min(BINARY_SNIFF_BYTES);
-    if bytes[..sniff_len].contains(&0) {
-        return Ok(ReadResult::Binary { size });
-    }
+    let content = match String::from_utf8(bytes) {
+        Ok(content) => content,
+        Err(e) if force => String::from_utf8_lossy(e.as_bytes()).into_owned(),
+        Err(e) => {
+            let mime = infer::get(e.as_bytes()).map(|kind| kind.mime_type().to_owned());
+            return Ok(ReadResult::Binary { size, media: None, mime });
+        }
+    };
+    Ok(ReadResult::Text {
+        content,
+        size,
+        mtime: mtime_millis(&meta),
+    })
+}
 
-    match String::from_utf8(bytes) {
-        Ok(content) => Ok(ReadResult::Text {
-            content,
-            size,
-            mtime: mtime_millis(&meta),
-        }),
-        Err(_) => Ok(ReadResult::Binary { size }),
-    }
+fn has_binary_extension(p: &Path) -> bool {
+    p.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| BINARY_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
 fn read_bounded(reader: impl Read, limit: u64) -> std::io::Result<Vec<u8>> {
@@ -349,11 +390,11 @@ mod tests {
             &fifo,
             &linked_device,
         ] {
-            assert!(read_file_sync(path, false)
+            assert!(read_file_sync(path, false, MAX_READ_BYTES)
                 .err()
                 .unwrap()
                 .contains("regular"));
-            assert!(read_file_sync(path, true)
+            assert!(read_file_sync(path, true, MAX_READ_BYTES)
                 .err()
                 .unwrap()
                 .contains("regular"));
@@ -481,7 +522,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("a.txt");
         std::fs::write(&f, b"hello world").unwrap();
-        match read_file_sync(&f, false).unwrap() {
+        match read_file_sync(&f, false, MAX_READ_BYTES).unwrap() {
             ReadResult::Text {
                 content,
                 size,
@@ -498,10 +539,10 @@ mod tests {
     #[test]
     fn read_file_detects_binary_via_null_byte() {
         let dir = tempfile::tempdir().unwrap();
-        let f = dir.path().join("a.bin");
+        let f = dir.path().join("a.txt");
         std::fs::write(&f, b"PNG\0\x89image").unwrap();
         assert!(matches!(
-            read_file_sync(&f, false).unwrap(),
+            read_file_sync(&f, false, MAX_READ_BYTES).unwrap(),
             ReadResult::Binary { .. }
         ));
     }
@@ -509,11 +550,11 @@ mod tests {
     #[test]
     fn read_file_detects_binary_via_invalid_utf8() {
         let dir = tempfile::tempdir().unwrap();
-        let f = dir.path().join("a.bin");
+        let f = dir.path().join("a.txt");
         // Invalid UTF-8 with no null byte: must still classify as binary.
         std::fs::write(&f, [0xff, 0xfe, 0xfd, 0xfc]).unwrap();
         assert!(matches!(
-            read_file_sync(&f, false).unwrap(),
+            read_file_sync(&f, false, MAX_READ_BYTES).unwrap(),
             ReadResult::Binary { .. }
         ));
     }
@@ -524,11 +565,65 @@ mod tests {
         let f = dir.path().join("big.txt");
         std::fs::write(&f, vec![b'a'; (MAX_READ_BYTES + 1) as usize]).unwrap();
         assert!(matches!(
-            read_file_sync(&f, false).unwrap(),
+            read_file_sync(&f, false, MAX_READ_BYTES).unwrap(),
             ReadResult::TooLarge { .. }
         ));
         assert!(matches!(
-            read_file_sync(&f, true).unwrap(),
+            read_file_sync(&f, true, MAX_READ_BYTES).unwrap(),
+            ReadResult::Text { .. }
+        ));
+    }
+
+    #[test]
+    fn media_and_binaries_never_reach_the_text_editor() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, body: &[u8]| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, body).unwrap();
+            path
+        };
+        // Media is classified by extension without reading, whatever the bytes.
+        let video = write("clip.MP4", b"not really a video");
+        assert!(matches!(
+            read_file_sync(&video, false, MAX_READ_BYTES).unwrap(),
+            ReadResult::Binary { media: Some("video"), size: 18, .. }
+        ));
+        // "Open anyway as text" reads it.
+        assert!(matches!(
+            read_file_sync(&video, true, MAX_READ_BYTES).unwrap(),
+            ReadResult::Text { .. }
+        ));
+        let zip = write("bundle.zip", b"PK\x03\x04 plain-looking");
+        assert!(matches!(
+            read_file_sync(&zip, false, MAX_READ_BYTES).unwrap(),
+            ReadResult::Binary { media: None, .. }
+        ));
+        // An mp4 renamed to .txt is still binary, and named from its bytes.
+        let renamed = write("notes.txt", b"\0\0\0\x18ftypisom\0\0\x02\0isomiso2");
+        match read_file_sync(&renamed, false, MAX_READ_BYTES).unwrap() {
+            ReadResult::Binary { media: None, mime, .. } => {
+                assert_eq!(mime.as_deref(), Some("video/mp4"))
+            }
+            _ => panic!("expected binary"),
+        }
+        // Forced binary decodes lossily instead of failing.
+        match read_file_sync(&renamed, true, MAX_READ_BYTES).unwrap() {
+            ReadResult::Text { content, .. } => assert!(content.contains("ftypisom")),
+            _ => panic!("expected text"),
+        }
+    }
+
+    #[test]
+    fn the_text_limit_is_configurable() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("log.txt");
+        std::fs::write(&f, vec![b'a'; 2 * 1024 * 1024]).unwrap();
+        assert!(matches!(
+            read_file_sync(&f, false, MIN_READ_LIMIT).unwrap(),
+            ReadResult::TooLarge { limit: MIN_READ_LIMIT, .. }
+        ));
+        assert!(matches!(
+            read_file_sync(&f, false, MAX_READ_BYTES).unwrap(),
             ReadResult::Text { .. }
         ));
     }

@@ -67,6 +67,9 @@ import { useGitStatus } from "./lib/useGitStatus";
 import type { GitStatusCode } from "./lib/gitStatusUtils";
 import { useGlobalShortcuts } from "@/modules/shortcuts";
 import { usePreferencesStore } from "@/modules/settings/preferences";
+import { useEmbeddedStore } from "@/modules/embedded/store";
+import { runHiddenFor, runnableName, useRunStore } from "@/modules/run";
+import { useShortcutHint } from "@/modules/shortcuts/lib/useShortcutLabel";
 import type { GitStatusSnapshot } from "@/modules/git";
 import type { TerminalPathDropTarget } from "@/modules/terminal";
 
@@ -87,6 +90,8 @@ type Props = {
   onOpenInSourceControl?: (path: string) => void;
   onOpenGitHistory?: (path: string) => void;
   onAttachToAgent?: (path: string) => void;
+  /** Run File, offered for files with a run command. */
+  onRunFile?: (path: string) => void;
   pathDropTarget?: TerminalPathDropTarget;
   gitStatus?: GitStatusSnapshot | null;
   /** Empty state and header menu actions; each is hidden when not given. */
@@ -234,6 +239,7 @@ export const FileExplorer = memo(
       onOpenInSourceControl,
       onOpenGitHistory,
       onAttachToAgent,
+      onRunFile,
       pathDropTarget,
       gitStatus,
       onOpenFolder,
@@ -250,6 +256,9 @@ export const FileExplorer = memo(
       active: visible,
     });
     const gitDecorations = usePreferencesStore((s) => s.explorerGitDecorations);
+    const runExts = useRunStore((s) => s.exts);
+    const firmwareProject = useEmbeddedStore((s) => s.project);
+    const runHint = useShortcutHint("run.file");
     const { lookup: lookupGitStatus } = useGitStatus(
       rootPath,
       gitDecorations ? gitStatus : null,
@@ -965,6 +974,18 @@ export const FileExplorer = memo(
                       Open
                     </ContextMenuItem>
                   )}
+                  {!menuTarget.isDir &&
+                    onRunFile &&
+                    runnableName(menuTarget.path, runExts) &&
+                    !runHiddenFor(menuTarget.path, firmwareProject) && (
+                      <ContextMenuItem
+                        className={COMPACT_ITEM}
+                        onSelect={() => onRunFile(menuTarget.path)}
+                      >
+                        Run File
+                        <ContextMenuShortcut>{runHint}</ContextMenuShortcut>
+                      </ContextMenuItem>
+                    )}
                   {menuTarget.isDir && onRevealInTerminal && (
                     <ContextMenuItem
                       className={COMPACT_ITEM}

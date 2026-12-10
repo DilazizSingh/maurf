@@ -49,6 +49,8 @@ export type TerminalTab = TabBase & {
   private?: boolean;
   /** User-set label that overrides the cwd-derived name. Survives cd. */
   customTitle?: string;
+  /** Run File's terminal: one per space, reused by every run, never saved. */
+  run?: boolean;
 };
 
 export type EditorTab = TabBase & {
@@ -1323,6 +1325,42 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     setActiveId(id);
   }, [setTabs, setActiveId]);
 
+  /**
+   * Run File's terminal: the space's Run tab, focused, or a new one. Its
+   * first leaf hosts the run.
+   */
+  const openRunTab = useCallback(
+    (cwd: string): { tabId: number; leafId: number; fresh: boolean } => {
+      const spaceId = activeSpaceIdRef.current;
+      const open = tabsRef.current.find(
+        (t): t is TerminalTab =>
+          t.kind === "terminal" && !!t.run && t.spaceId === spaceId,
+      );
+      if (open) {
+        setActiveId(open.id);
+        return { tabId: open.id, leafId: leafIds(open.paneTree)[0], fresh: false };
+      }
+      const tabId = nextIdRef.current++;
+      const leafId = nextIdRef.current++;
+      const tab: TerminalTab = {
+        id: tabId,
+        kind: "terminal",
+        spaceId,
+        title: "Run",
+        customTitle: "Run",
+        run: true,
+        cwd,
+        paneTree: { kind: "leaf", id: leafId, cwd },
+        activeLeafId: leafId,
+      };
+      tabsRef.current = [...tabsRef.current, tab];
+      setTabs(tabsRef.current);
+      setActiveId(tabId);
+      return { tabId, leafId, fresh: true };
+    },
+    [setTabs, setActiveId],
+  );
+
   /** Shows the space's Output or Serial Monitor tab, opening it if needed. */
   const openEmbeddedTab = useCallback(
     (view: EmbeddedTab["view"]) => {
@@ -1742,6 +1780,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     openCompareTab,
     openMissionTab,
     openEmbeddedTab,
+    openRunTab,
     openCommitFileDiffTab,
     setAiDiffStatus,
     settleAiDiffTab,

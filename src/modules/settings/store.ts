@@ -248,6 +248,8 @@ export type Preferences = {
   shortcuts: Record<ShortcutId, KeyBinding[]>;
   editorAutoSave: boolean;
   editorAutoSaveDelay: number;
+  /** Files above this many MB open as a placeholder, not in the editor. */
+  editorLargeFileLimitMb: number;
   editorFormatOnSave: boolean;
   editorFormatter: EditorFormatter;
   /** languageResolver id -> formatter, overriding the global default. */
@@ -356,6 +358,7 @@ const KEY_DEFAULT_WORKSPACE_ENV = "defaultWorkspaceEnv";
 const KEY_SHORTCUTS = "shortcuts";
 const KEY_EDITOR_AUTO_SAVE = "editorAutoSave";
 const KEY_EDITOR_AUTO_SAVE_DELAY = "editorAutoSaveDelay";
+const KEY_EDITOR_LARGE_FILE_LIMIT = "editorLargeFileLimitMb";
 const KEY_EDITOR_FORMAT_ON_SAVE = "editorFormatOnSave";
 const KEY_EDITOR_FORMATTER = "editorFormatter";
 const KEY_EDITOR_FORMATTER_BY_LANG = "editorFormatterByLang";
@@ -374,6 +377,9 @@ export const TERMINAL_FONT_SIZES = [
 export const EDITOR_FONT_SIZE_DEFAULT = 13;
 export const EDITOR_FONT_SIZE_MIN = 8;
 export const EDITOR_FONT_SIZE_MAX = 32;
+/** MB; within MIN_READ_LIMIT..FORCE_MAX_READ_BYTES of src-tauri fs/file.rs. */
+export const EDITOR_LARGE_FILE_LIMITS = [2, 5, 10, 20, 50] as const;
+
 export const EDITOR_FONT_SIZES = [
   10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24,
 ] as const;
@@ -473,6 +479,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   shortcuts: {} as Record<ShortcutId, KeyBinding[]>,
   editorAutoSave: false,
   editorAutoSaveDelay: 1000,
+  editorLargeFileLimitMb: 10,
   editorFormatOnSave: false,
   editorFormatter: "lsp",
   editorFormatterByLang: {},
@@ -702,6 +709,10 @@ export async function loadPreferences(): Promise<Preferences> {
     editorAutoSaveDelay: clampAutoSaveDelay(
       get<number>(KEY_EDITOR_AUTO_SAVE_DELAY) ??
         DEFAULT_PREFERENCES.editorAutoSaveDelay,
+    ),
+    editorLargeFileLimitMb: clampLargeFileLimit(
+      get<number>(KEY_EDITOR_LARGE_FILE_LIMIT) ??
+        DEFAULT_PREFERENCES.editorLargeFileLimitMb,
     ),
     editorFormatOnSave:
       get<boolean>(KEY_EDITOR_FORMAT_ON_SAVE) ??
@@ -1097,6 +1108,15 @@ export async function setEditorAutoSaveDelay(value: number): Promise<void> {
   await writePref(KEY_EDITOR_AUTO_SAVE_DELAY, clampAutoSaveDelay(value));
 }
 
+export function clampLargeFileLimit(v: number): number {
+  if (!Number.isFinite(v)) return DEFAULT_PREFERENCES.editorLargeFileLimitMb;
+  return Math.min(50, Math.max(1, Math.round(v)));
+}
+
+export async function setEditorLargeFileLimit(value: number): Promise<void> {
+  await writePref(KEY_EDITOR_LARGE_FILE_LIMIT, clampLargeFileLimit(value));
+}
+
 export async function setEditorFormatOnSave(value: boolean): Promise<void> {
   await writePref(KEY_EDITOR_FORMAT_ON_SAVE, value);
 }
@@ -1254,6 +1274,7 @@ export async function onPreferencesChange(
     [KEY_SHORTCUTS]: "shortcuts",
     [KEY_EDITOR_AUTO_SAVE]: "editorAutoSave",
     [KEY_EDITOR_AUTO_SAVE_DELAY]: "editorAutoSaveDelay",
+    [KEY_EDITOR_LARGE_FILE_LIMIT]: "editorLargeFileLimitMb",
     [KEY_EDITOR_FORMAT_ON_SAVE]: "editorFormatOnSave",
     [KEY_EDITOR_FORMATTER]: "editorFormatter",
     [KEY_EDITOR_FORMATTER_BY_LANG]: "editorFormatterByLang",

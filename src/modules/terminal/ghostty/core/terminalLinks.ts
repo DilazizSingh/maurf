@@ -165,6 +165,54 @@ function pathLinkFromToken(
   };
 }
 
+/**
+ * A quoted path with spaces, which the token matcher splits: Python's
+ * `File "C:\Users\Jo Doe\app.py", line 3` or `"/tmp/my dir/a.c":12`.
+ */
+function quotedPathMatcher(text: string): TerminalTextLink[] {
+  const links: TerminalTextLink[] = [];
+  const pattern = /(["'])([^"'\r\n]* [^"'\r\n]*)\1/g;
+  for (const match of text.matchAll(pattern)) {
+    if (links.length >= MAX_LINKS) break;
+    const start = match.index + 1;
+    const close = start + match[2].length;
+    let path = match[2];
+    let line: number | undefined;
+    let column: number | undefined;
+    let end = close;
+    const inner = /:(\d{1,7})(?::(\d{1,7}))?$/.exec(path);
+    const after = /^["']:(\d{1,7})(?::(\d{1,7}))?/.exec(
+      text.slice(close, close + 20),
+    );
+    const suffix = locationSuffix(text, close);
+    const location = inner ?? after;
+    if (location) {
+      line = Number(location[1]);
+      column = location[2] === undefined ? undefined : Number(location[2]);
+      if (inner) path = path.slice(0, inner.index);
+      else end = close + location[0].length;
+    } else if (suffix) {
+      line = suffix.line;
+      column = suffix.column;
+      end = close + suffix.length;
+    }
+    if (line !== undefined && line > MAX_LINE_NUMBER) continue;
+    // Absolute, home or dot-relative only: prose in quotes stays prose.
+    if (!/^(?:[A-Za-z]:[\\/]|~[\\/]|\.{1,2}[\\/]|\/)/.test(path)) continue;
+    if (!isPathShape(path, line !== undefined)) continue;
+    links.push({
+      start,
+      end,
+      uri: text.slice(start, end),
+      kind: "path",
+      path,
+      line,
+      column,
+    });
+  }
+  return links;
+}
+
 /** `(10,5)` after a path, or Python's `", line 10`. */
 function locationSuffix(
   text: string,
@@ -238,6 +286,7 @@ function isPathDelimiter(code: number): boolean {
 
 const DEFAULT_LINK_MATCHERS: readonly LinkMatcher[] = [
   urlLinkMatcher,
+  quotedPathMatcher,
   pathLinkMatcher,
 ];
 

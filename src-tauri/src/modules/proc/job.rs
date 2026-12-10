@@ -62,6 +62,13 @@ impl ProcessJob {
     }
 }
 
+impl ProcessJob {
+    /// Ends every process in the job now.
+    pub fn terminate(&self) {
+        unsafe { windows_sys::Win32::System::JobObjects::TerminateJobObject(self.handle, 1) };
+    }
+}
+
 impl Drop for ProcessJob {
     fn drop(&mut self) {
         if !self.handle.is_null() && self.handle != INVALID_HANDLE_VALUE {

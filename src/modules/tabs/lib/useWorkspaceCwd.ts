@@ -6,6 +6,10 @@ type Result = {
   inheritedCwdForNewTab: () => string | undefined;
 };
 
+// Run File's tab runs in the file's folder; the explorer stays put.
+const shellCwd = (t: Tab | undefined) =>
+  t?.kind === "terminal" && !t.run ? t.cwd : undefined;
+
 export function useWorkspaceCwd(
   activeTab: Tab | undefined,
   tabs: Tab[],
@@ -14,21 +18,20 @@ export function useWorkspaceCwd(
   const lastTerminalCwd = useRef<string | null>(null);
 
   useEffect(() => {
-    if (activeTab?.kind === "terminal" && activeTab.cwd) {
-      lastTerminalCwd.current = activeTab.cwd;
-    }
+    const cwd = shellCwd(activeTab);
+    if (cwd) lastTerminalCwd.current = cwd;
   }, [activeTab]);
 
   const explorerRoot = useMemo<string | null>(() => {
-    if (activeTab?.kind === "terminal" && activeTab.cwd) return activeTab.cwd;
+    const active = shellCwd(activeTab);
+    if (active) return active;
     if (lastTerminalCwd.current) return lastTerminalCwd.current;
-    const anyTerm = tabs.find((t) => t.kind === "terminal" && t.cwd);
-    if (anyTerm?.kind === "terminal" && anyTerm.cwd) return anyTerm.cwd;
-    return home;
+    return tabs.map(shellCwd).find(Boolean) ?? home;
   }, [activeTab, tabs, home]);
 
   const inheritedCwdForNewTab = useCallback((): string | undefined => {
-    if (activeTab?.kind === "terminal" && activeTab.cwd) return activeTab.cwd;
+    const active = shellCwd(activeTab);
+    if (active) return active;
     // Editor tabs inherit the last terminal's cwd (or workspace home), not
     // the file's folder — opening a new terminal from a file shouldn't
     // hijack the user's working directory context.

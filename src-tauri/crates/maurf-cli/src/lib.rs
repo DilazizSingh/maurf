@@ -15,6 +15,7 @@ use maurf_control_protocol::{
 };
 
 pub mod hook;
+mod run;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const IO_TIMEOUT: Duration = Duration::from_secs(7);
@@ -69,6 +70,10 @@ pub fn main_entry() -> ExitCode {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "hook") {
         return hook::main(&args[1..]);
+    }
+    // An option, so it can never be a file name `maurf <path>` opens.
+    if args.first().is_some_and(|arg| arg == "--maurf-run") {
+        run::main();
     }
     match run(args) {
         Ok(()) => ExitCode::SUCCESS,

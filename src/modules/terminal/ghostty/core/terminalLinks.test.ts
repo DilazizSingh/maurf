@@ -67,6 +67,19 @@ it("understands compiler and traceback location styles", () => {
   ]);
 });
 
+it("keeps quoted paths with spaces whole", () => {
+  expect(
+    found('  File "C:\\Users\\Jo Doe\\run test\\boom.py", line 2, in f'),
+  ).toMatchObject([{ path: "C:\\Users\\Jo Doe\\run test\\boom.py", line: 2 }]);
+  expect(found('"/tmp/my dir/a.c":12:3: error')).toMatchObject([
+    { path: "/tmp/my dir/a.c", line: 12, column: 3 },
+  ]);
+  expect(found("'./sub dir/x.rs:9' failed")).toMatchObject([
+    { path: "./sub dir/x.rs", line: 9 },
+  ]);
+  expect(found('He said "see you later" and "a b/c d"')).toEqual([]);
+});
+
 it("leaves ordinary words, versions and host:port pairs alone", () => {
   expect(
     found("1.2.3 a/b localhost:3000 example.com:443 and/or -x/y.txt"),

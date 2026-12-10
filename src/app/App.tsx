@@ -100,6 +100,7 @@ import {
   useFirmwareView,
 } from "@/modules/embedded";
 import { regionOf } from "@/modules/tabs/lib/tabRegions";
+import { RunButton, runHiddenFor, useRunStore } from "@/modules/run";
 import {
   SpaceSwitcher,
   useSpacePersistence,
@@ -247,6 +248,7 @@ export default function App() {
     openCompareTab,
     openMissionTab,
     openEmbeddedTab,
+    openRunTab,
     openCommitFileDiffTab,
     closeTab,
     closeTabs,
@@ -1102,6 +1104,41 @@ export default function App() {
     [showEmbeddedTab],
   );
 
+  const runFileFromExplorer = useCallback(
+    (path: string) => void useRunStore.getState().runFile(path),
+    [],
+  );
+
+  // Run File: saves through the open editor, runs in the space's Run tab.
+  useEffect(() => {
+    const norm = (p: string) => p.split("\\").join("/").toLowerCase();
+    useRunStore.getState().setHost({
+      save: async (path) => {
+        const tab = tabsRef.current.find(
+          (t) => t.kind === "editor" && norm(t.path) === norm(path),
+        );
+        if (tab?.kind === "editor" && tab.dirty)
+          await editorRefs.current.get(tab.id)?.save();
+      },
+      openTerminal: (cwd) => {
+        const back = tabsRef.current.find((t) => t.id === activeIdRef.current);
+        let opened = { leafId: -1, fresh: false };
+        const refocus = () => {
+          if (back?.kind === "editor") editorRefs.current.get(back.id)?.focus();
+        };
+        replacingDormantShell(() => {
+          const run = openRunTab(cwd);
+          opened = { leafId: run.leafId, fresh: run.fresh };
+          return run.tabId;
+        });
+        if (back && regionOf(back) === "documents")
+          requestAnimationFrame(() => setActiveId(back.id));
+        return { ...opened, refocus };
+      },
+    });
+    return () => useRunStore.getState().setHost(null);
+  }, [replacingDormantShell, openRunTab, setActiveId]);
+
   const shortcutHandlers = useMemo<ShortcutHandlers>(
     () => ({
       "commandPalette.open": () => openCommandPalette("commands"),
@@ -1180,6 +1217,10 @@ export default function App() {
       "embedded.verify": () => void runEmbedded("verify"),
       "embedded.upload": () => void runEmbedded("upload"),
       "embedded.serialMonitor": () => showEmbeddedTab("serial", true),
+      "run.file": () => {
+        const tab = tabsRef.current.find((t) => t.id === regions.docId);
+        if (tab?.kind === "editor") void useRunStore.getState().runFile(tab.path);
+      },
     }),
     [
       activeId,
@@ -1211,6 +1252,7 @@ export default function App() {
       toggleTerminalPanel,
       runEmbedded,
       showEmbeddedTab,
+      regions.docId,
     ],
   );
 
@@ -1253,6 +1295,17 @@ export default function App() {
       }
       if (id === "embedded.serialMonitor")
         return !useEmbeddedStore.getState().project;
+      if (id === "run.file") {
+        // Ctrl+F5 stays the terminal program's while a terminal has focus.
+        const target =
+          (e.target as HTMLElement | null) ?? document.activeElement;
+        const doc = tabsRef.current.find((t) => t.id === regions.docId);
+        return (
+          doc?.kind !== "editor" ||
+          runHiddenFor(doc.path, useEmbeddedStore.getState().project) ||
+          isTerminalSurfaceTarget(target)
+        );
+      }
       if (id === "terminal.clear") {
         // Only intercept ⌘K while a terminal is focused; elsewhere let the key
         // fall through (we never preventDefault when disabled).
@@ -1280,7 +1333,7 @@ export default function App() {
       }
       return false;
     },
-    [activeTab, captureActiveSelection, themeWelcome],
+    [activeTab, captureActiveSelection, themeWelcome, regions.docId],
   );
 
   useGlobalShortcuts(shortcutHandlers, { isDisabled: shortcutsDisabled });
@@ -1424,6 +1477,11 @@ export default function App() {
         (t) => t.kind === "terminal" && hasLeaf(t.paneTree, leafId),
       );
       if (!tab || tab.kind !== "terminal") return;
+      // The Run tab keeps a finished run's output on screen.
+      if (tab.run && leafIds(tab.paneTree)[0] === leafId) {
+        useRunStore.getState().exited(leafId);
+        return;
+      }
       // A shell's last pane closes its tab; the last terminal of a space
       // leaves a cold one behind and the panel hides (the app keeps running).
       if (leafIds(tab.paneTree).length === 1) closeTab(tab.id);
@@ -1599,6 +1657,7 @@ export default function App() {
             openSpacesOverview: () => setSwitcherOpen(true),
             newSpace: () => void handleNewSpace(),
             switchSpace: (id) => useSpaces.getState().setActive(id),
+            runPath: docTab?.kind === "editor" ? docTab.path : null,
           })
         : [],
     [
@@ -1625,6 +1684,7 @@ export default function App() {
       askFromSelection,
       activeSpaceId,
       handleNewSpace,
+      docTab,
     ],
   );
 
@@ -1906,6 +1966,7 @@ export default function App() {
                           }
                           onOpenGitHistory={handleOpenGitHistoryForPath}
                           onAttachToAgent={handleAttachFileToAgent}
+                          onRunFile={runFileFromExplorer}
                           pathDropTarget={terminalPathDropTarget}
                           visible={!sidebarCollapsed}
                         />
@@ -2029,6 +2090,9 @@ export default function App() {
                           <LspStatusPill filePath={docPath} />
                           <IndexStatusPill />
                           <DiagnosticsBadge filePath={docPath} />
+                          <RunButton
+                            path={docTab?.kind === "editor" ? docTab.path : null}
+                          />
                         </>
                       ) : null
                     }

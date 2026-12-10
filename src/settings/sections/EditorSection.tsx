@@ -20,6 +20,7 @@ import {
   clampAutoSaveDelay,
   clampEditorWordWrapColumn,
   EDITOR_FONT_SIZES,
+  EDITOR_LARGE_FILE_LIMITS,
   EDITOR_WORD_WRAP_COLUMN_MAX,
   EDITOR_WORD_WRAP_COLUMN_MIN,
   type EditorFormatter,
@@ -30,6 +31,7 @@ import {
   setEditorFormatOnSave,
   setEditorFormatter,
   setEditorFormatterByLang,
+  setEditorLargeFileLimit,
   setEditorWordWrap,
   setEditorWordWrapColumn,
   setVimMode,
@@ -52,6 +54,9 @@ export function EditorSection() {
     (s) => s.editorWordWrapColumn,
   );
   const editorAutoSave = usePreferencesStore((s) => s.editorAutoSave);
+  const editorLargeFileLimitMb = usePreferencesStore(
+    (s) => s.editorLargeFileLimitMb,
+  );
   const editorAutoSaveDelay = usePreferencesStore((s) => s.editorAutoSaveDelay);
   const editorFormatOnSave = usePreferencesStore((s) => s.editorFormatOnSave);
   const editorFormatter = usePreferencesStore((s) => s.editorFormatter);
@@ -120,6 +125,26 @@ export function EditorSection() {
             onChange={(v) => void setEditorWordWrapColumn(v)}
           />
         )}
+        <SettingRow
+          title="Large file limit"
+          description="Bigger files open as a placeholder you can still open as text, so they never slow the editor."
+        >
+          <Select
+            value={String(editorLargeFileLimitMb)}
+            onValueChange={(v) => void setEditorLargeFileLimit(Number(v))}
+          >
+            <SelectTrigger size="sm" className="h-8 w-28 text-[12px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {EDITOR_LARGE_FILE_LIMITS.map((mb) => (
+                <SelectItem key={mb} value={String(mb)} className="text-[12px]">
+                  {mb} MB
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </SettingRow>
       </div>
 
       <div className="flex flex-col gap-2">

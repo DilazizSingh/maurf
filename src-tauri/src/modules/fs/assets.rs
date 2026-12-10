@@ -214,6 +214,12 @@ fn respond(
             Ok::<_, String>((ranges[0].start, ranges[0].length.min(1024 * 1024)))
         })
         .transpose()?;
+    // The whole body is buffered here and copied again on the UI thread by
+    // WebView2, so a request without Range (images, PDFs) is capped; video and
+    // audio always ask for ranges.
+    if range.is_none() && request.method() != "HEAD" && size > WHOLE_MAX_BYTES {
+        return Err("asset too large to load in one request".into());
+    }
     let (start, length) = range.unwrap_or((0, size));
     let mut body = Vec::new();
     if request.method() != "HEAD" {
@@ -257,7 +263,19 @@ fn within(path: &Path, grant: &Grant) -> bool {
     }
 }
 
-fn media_type(path: &Path) -> Option<&'static str> {
+/// Largest file served in one response: images and PDFs, which load without Range.
+pub(crate) const WHOLE_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// What the editor opens `path` as instead of text: "image", "video", "audio" or
+/// "pdf". Images and PDFs too big to load in one request get none.
+pub(crate) fn media_kind(path: &Path, size: u64) -> Option<&'static str> {
+    let mime = media_type(path)?;
+    let kind = mime.split('/').next()?;
+    let kind = if kind == "application" { "pdf" } else { kind };
+    (matches!(kind, "video" | "audio") || size <= WHOLE_MAX_BYTES).then_some(kind)
+}
+
+pub(crate) fn media_type(path: &Path) -> Option<&'static str> {
     Some(
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "png" => "image/png",
@@ -271,6 +289,9 @@ fn media_type(path: &Path) -> Option<&'static str> {
             "mp4" => "video/mp4",
             "webm" => "video/webm",
             "mov" => "video/quicktime",
+            "m4v" => "video/mp4",
+            "mkv" => "video/x-matroska",
+            "avi" => "video/x-msvideo",
             "ogg" => "video/ogg",
             "mp3" => "audio/mpeg",
             "wav" => "audio/wav",

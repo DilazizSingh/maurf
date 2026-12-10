@@ -14,6 +14,7 @@ import {
   InformationCircleIcon,
   KeyboardIcon,
   PaintBoardIcon,
+  PlayIcon,
   Settings01Icon,
   SourceCodeIcon,
 } from "@hugeicons/core-free-icons";
@@ -24,6 +25,7 @@ import { AboutSection } from "./sections/AboutSection";
 import { EmbeddedSection } from "./sections/EmbeddedSection";
 import { EditorSection } from "./sections/EditorSection";
 import { GeneralSection } from "./sections/GeneralSection";
+import { RunSection } from "./sections/RunSection";
 import { ShortcutsSection } from "./sections/ShortcutsSection";
 import { ThemesSection } from "./sections/ThemesSection";
 
@@ -52,6 +54,12 @@ const TABS: {
     component: ThemesSection,
   },
   {
+    id: "run",
+    label: "Run",
+    icon: PlayIcon,
+    component: RunSection,
+  },
+  {
     id: "shortcuts",
     label: "Shortcuts",
     icon: KeyboardIcon,
@@ -75,6 +83,7 @@ const VALID_TABS: SettingsTab[] = [
   "general",
   "editor",
   "themes",
+  "run",
   "shortcuts",
   "embedded",
   "about",

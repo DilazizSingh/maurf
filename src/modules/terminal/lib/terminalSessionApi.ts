@@ -12,8 +12,10 @@ import {
   hasGhosttySession,
   interruptGhosttySession,
   pasteIntoGhosttySession,
+  respawnGhosttySession,
   submitToGhosttySession,
   whenGhosttySessionReady,
+  writeLocalToGhosttySession,
   writeToGhosttySession,
 } from "@/modules/terminal/ghostty/useGhosttyTerminalSession";
 import {
@@ -155,6 +157,16 @@ export async function leafHasForegroundProcess(
   leafId: number,
 ): Promise<boolean> {
   return ghosttyLeafHasForegroundProcess(leafId);
+}
+
+/** Restarts the leaf's terminal in place (a fresh screen and PTY). False when it has none yet. */
+export function respawnLeaf(leafId: number, cwd?: string): Promise<boolean> {
+  return respawnGhosttySession(leafId, cwd);
+}
+
+/** Text shown in a leaf whose program has exited; never sent to a program. */
+export function writeLocalToLeaf(leafId: number, text: string): boolean {
+  return writeLocalToGhosttySession(leafId, text);
 }
 
 export function disposeSession(leafId: number): void {

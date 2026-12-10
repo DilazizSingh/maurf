@@ -9,7 +9,7 @@ import { lspFormatDocument, useLspExtension } from "@/modules/lsp";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { onKeysChanged } from "@/modules/settings/store";
 import { acceptCompletion, startCompletion } from "@codemirror/autocomplete";
-import { redo, undo } from "@codemirror/commands";
+import { redo, selectAll, undo } from "@codemirror/commands";
 import {
   findNext,
   findPrevious,
@@ -61,10 +61,10 @@ import {
 } from "./lib/externalFormat";
 import { detectIndentUnit } from "./lib/indent";
 import { type LanguageResult, resolveLanguage } from "./lib/languageResolver";
-import { FORCE_READ_LIMIT, useDocument } from "./lib/useDocument";
+import { useDocument } from "./lib/useDocument";
 import { useEditorThemeExt } from "./lib/useEditorThemeExt";
 import { initVimGlobals, vimHandlersExtension } from "./lib/vim";
-import { mediaPreviewKind } from "./lib/mediaPreview";
+import { FilePlaceholder } from "./FilePlaceholder";
 import { MediaPreview } from "./MediaPreview";
 
 initVimGlobals();
@@ -95,6 +95,8 @@ export type EditorPaneHandle = {
   triggerAiComplete: () => void;
   /** Open CodeMirror's completion popup. */
   triggerCodeComplete: () => void;
+  /** The editor's own right-click menu (Run File) replaces the webview's. */
+  edit: (action: "cut" | "copy" | "paste" | "selectAll") => Promise<void>;
 };
 
 type Props = {
@@ -109,12 +111,6 @@ type Props = {
 // Above this, syntax highlighting and LSP are disabled: a multi-MB lezer
 // parse tree and a didOpen of that size cost far more than they give.
 const SYNTAX_MAX_BYTES = 4 * 1024 * 1024;
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
 
 // memo: EditorStack passes identity-stable props, so background editors
 // skip re-rendering entirely when App re-renders (terminal events, tab churn).
@@ -134,7 +130,9 @@ export const EditorPane = memo(
         path,
         onDirtyChange,
       });
-    const assetGrant = useAssetGrant((doc.status === "binary" || doc.status === "toolarge") && mediaPreviewKind(path) ? path : null);
+    // Rust picks the viewer; media is never read as text.
+    const media = doc.status === "binary" ? doc.media : null;
+    const assetGrant = useAssetGrant(media ? path : null);
     const reloadRef = useRef(reload);
     reloadRef.current = reload;
     const adoptDiskTextRef = useRef(adoptDiskText);
@@ -577,6 +575,40 @@ export const EditorPane = memo(
           view.focus();
           startCompletion(view);
         },
+        edit: async (action) => {
+          const view = cmRef.current?.view;
+          if (!view) return;
+          view.focus();
+          if (action === "selectAll") {
+            selectAll(view);
+            return;
+          }
+          const { readText, writeText } = await import(
+            "@tauri-apps/plugin-clipboard-manager"
+          );
+          const { state } = view;
+          if (action === "paste") {
+            const text = await readText().catch(() => "");
+            if (!text || state.readOnly) return;
+            view.dispatch({
+              ...view.state.replaceSelection(text),
+              userEvent: "input.paste",
+              scrollIntoView: true,
+            });
+            return;
+          }
+          const ranges = state.selection.ranges.filter((r) => !r.empty);
+          if (ranges.length === 0) return;
+          await writeText(
+            ranges.map((r) => state.sliceDoc(r.from, r.to)).join(state.lineBreak),
+          );
+          if (action === "cut" && !view.state.readOnly)
+            view.dispatch({
+              changes: ranges.map((r) => ({ from: r.from, to: r.to })),
+              userEvent: "delete.cut",
+              scrollIntoView: true,
+            });
+        },
       }),
       [path, applyPendingFocus, applyPendingGoto],
     );
@@ -596,68 +628,65 @@ export const EditorPane = memo(
       );
     }
     if (doc.status === "binary" || doc.status === "toolarge") {
-      const kind = mediaPreviewKind(path);
-      const isImage = kind === "image";
-      const isVideo = kind === "video";
-      const isAudio = kind === "audio";
-      const isPdf = kind === "pdf";
-
-      if (isImage || isVideo || isAudio || isPdf) {
-        const assetUrl = assetGrant.urlFor(path);
-        if (!assetUrl) return (
-          <div className="p-4 text-xs text-muted-foreground">
-            {assetGrant.error ? <><p role="alert">Media preview unavailable: {assetGrant.error}</p><button type="button" className="mt-2 underline" onClick={assetGrant.retry}>Retry</button></> : "Loading media preview…"}
-          </div>
-        );
+      if (!media)
         return (
-          <div className="flex h-full min-h-0 flex-col items-center justify-center bg-background p-4 overflow-auto">
-            {isImage && (
-              <img
-                src={assetUrl}
-                loading="lazy"
-                decoding="async"
-                className="max-w-full max-h-full object-contain rounded-md border border-border shadow-sm"
-                style={{
-                  backgroundImage:
-                    "conic-gradient(var(--muted) 0.25turn, transparent 0.25turn 0.5turn, var(--muted) 0.5turn 0.75turn, transparent 0.75turn)",
-                  backgroundSize: "20px 20px",
-                }}
-                alt={path.split("/").pop()}
-              />
-            )}
-            {(kind === "video" || kind === "audio") && (
-              <MediaPreview kind={kind} src={assetUrl} active={mediaActive} />
-            )}
-            {isPdf && (
-              <iframe
-                src={assetUrl}
-                className="w-full h-full border-none"
-                title={path.split("/").pop()}
-              />
+          <FilePlaceholder
+            path={path}
+            size={doc.size}
+            mime={doc.status === "binary" ? doc.mime : null}
+            reason={doc.status}
+            onOpenAsText={openAnyway}
+          />
+        );
+      const assetUrl = assetGrant.urlFor(path);
+      if (!assetUrl)
+        return (
+          <div className="p-4 text-xs text-muted-foreground">
+            {assetGrant.error ? (
+              <>
+                <p role="alert">Media preview unavailable: {assetGrant.error}</p>
+                <button type="button" className="mt-2 underline" onClick={assetGrant.retry}>
+                  Retry
+                </button>
+              </>
+            ) : (
+              "Loading media preview…"
             )}
           </div>
         );
-      }
-
-      const canForce =
-        doc.status === "toolarge" && doc.size <= FORCE_READ_LIMIT;
+      if (media === "video" || media === "audio")
+        return (
+          <MediaPreview
+            key={path}
+            kind={media}
+            path={path}
+            src={assetUrl}
+            active={mediaActive}
+            onOpenAsText={openAnyway}
+          />
+        );
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-          <div className="text-sm text-foreground">
-            {doc.status === "binary" ? "Binary file" : "File too large"}
-          </div>
-          <div className="text-xs text-muted-foreground">
-            {formatBytes(doc.size)} ·{" "}
-            {canForce ? "syntax features disabled" : "preview not supported"}
-          </div>
-          {canForce && (
-            <button
-              type="button"
-              onClick={openAnyway}
-              className="mt-2 rounded-md border border-border bg-muted/60 px-3 py-1 text-xs text-foreground hover:bg-accent"
-            >
-              Open anyway
-            </button>
+        <div className="flex h-full min-h-0 flex-col items-center justify-center bg-background p-4 overflow-auto">
+          {media === "image" && (
+            <img
+              src={assetUrl}
+              loading="lazy"
+              decoding="async"
+              className="max-w-full max-h-full object-contain rounded-md border border-border shadow-sm"
+              style={{
+                backgroundImage:
+                  "conic-gradient(var(--muted) 0.25turn, transparent 0.25turn 0.5turn, var(--muted) 0.5turn 0.75turn, transparent 0.75turn)",
+                backgroundSize: "20px 20px",
+              }}
+              alt={path.split("/").pop()}
+            />
+          )}
+          {media === "pdf" && (
+            <iframe
+              src={assetUrl}
+              className="w-full h-full border-none"
+              title={path.split("/").pop()}
+            />
           )}
         </div>
       );

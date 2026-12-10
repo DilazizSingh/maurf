@@ -2595,6 +2595,7 @@ dependencies = [
  "gtk",
  "http-range",
  "ignore",
+ "infer",
  "keyring",
  "libc",
  "log",
@@ -2647,6 +2648,7 @@ dependencies = [
  "wasmparser",
  "which",
  "window-vibrancy",
+ "windows",
  "windows-sys 0.61.2",
  "zip",
 ]

@@ -16,9 +16,12 @@ export {
   leafIdForPty,
   navigateFocusedBlocks,
   ptyIdForLeaf,
+  respawnLeaf,
   whenSessionReady,
+  writeLocalToLeaf,
   writeToSession,
 } from "./lib/terminalSessionApi";
+export { setRunLaunch } from "./lib/runLaunches";
 export { isTerminalSurfaceTarget } from "./lib/terminalSurfaceTarget";
 export {
   type TerminalPathDropTarget,

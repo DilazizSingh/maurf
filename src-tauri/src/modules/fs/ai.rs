@@ -136,7 +136,11 @@ pub fn read_file(
         return Ok(ReadResult::TooLarge { size, limit });
     }
     if bytes.contains(&0) {
-        return Ok(ReadResult::Binary { size });
+        return Ok(ReadResult::Binary {
+            size,
+            media: None,
+            mime: None,
+        });
     }
     Ok(match String::from_utf8(bytes) {
         Ok(content) => ReadResult::Text {
@@ -144,7 +148,11 @@ pub fn read_file(
             size,
             mtime: 0,
         },
-        Err(_) => ReadResult::Binary { size },
+        Err(_) => ReadResult::Binary {
+            size,
+            media: None,
+            mime: None,
+        },
     })
 }
 

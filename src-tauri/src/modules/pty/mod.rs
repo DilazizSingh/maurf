@@ -91,6 +91,23 @@ impl PtyState {
             })
     }
 
+    /// Run File's Stop: ends the run in the pane, child processes included.
+    /// The exit then arrives like any terminal's.
+    pub fn kill_run(&self, pane_id: u32) -> bool {
+        let sessions = self.sessions.read().unwrap();
+        let Some(session) = sessions
+            .iter()
+            .filter(|(_, s)| s.run && s.pane_id == Some(pane_id) && !s.finished.load(Ordering::Acquire))
+            .max_by_key(|(id, _)| **id)
+            .map(|(_, s)| s.clone())
+        else {
+            return false;
+        };
+        drop(sessions);
+        session.kill_tree();
+        true
+    }
+
     /// The window's page navigated away (reload, HMR): its stream token dies
     /// and its terminals stop producing output until the new page's
     /// `pty_close_all` reaps them, exactly as when their channel went away.
@@ -148,6 +165,10 @@ fn check_presentation_batch(ids: &[u32]) -> Result<(), String> {
 /// Closes output, kills the child and drops the session off the caller's
 /// thread (`ClosePseudoConsole` can block until conhost drains).
 fn reap(id: u32, session: Arc<Session>, reason: &str) {
+    // A program a run started may ignore the hangup a closing terminal sends.
+    if session.run {
+        session.kill_tree();
+    }
     session.close_output();
     if let Err(e) = session.killer.lock().unwrap().kill() {
         // Non-fatal: the child may already have exited on its own (e.g. the
@@ -183,12 +204,22 @@ pub async fn pty_open(
     pane_id: Option<u32>,
     presentation: Option<PresentationClass>,
     colors: Option<TerminalColors>,
+    run: Option<u32>,
 ) -> Result<u32, String> {
     let workspace = WorkspaceEnv::from_option(workspace);
     let blocks = blocks.unwrap_or(false);
+    // Run File: the prepared run replaces the shell.
+    let run = match run {
+        Some(id) => Some(
+            app.state::<crate::modules::run::RunState>()
+                .take(id)
+                .ok_or("This run is no longer pending. Run the file again.")?,
+        ),
+        None => None,
+    };
     // A Windows helper cannot execute inside WSL without explicit path and
     // network translation. Do not inject credentials for a broken command.
-    let control_env = if workspace.is_wsl() {
+    let control_env = if workspace.is_wsl() || run.is_some() {
         None
     } else {
         pane_id.and_then(|pane_id| control.shell_env(pane_id))
@@ -223,6 +254,7 @@ pub async fn pty_open(
             control_env,
             colors,
             pane_id,
+            run,
         )
     })
     .await
@@ -576,6 +608,7 @@ mod tests {
                     }
                 }),
                 colors: None,
+                run: false,
             },
             PtySize::default(),
             || {

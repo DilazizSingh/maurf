@@ -70,6 +70,11 @@ impl EmbeddedState {
     pub fn is_open(&self) -> bool {
         lock(&self.open).project.is_some()
     }
+
+    /// The main window's open folder, firmware or not.
+    pub fn open_root(&self) -> Option<PathBuf> {
+        lock(&self.open).root.clone()
+    }
 }
 
 #[derive(Default)]

@@ -7,6 +7,7 @@ pub mod grep;
 pub mod index;
 #[cfg(windows)]
 mod local_file;
+pub mod media;
 pub mod mutate;
 pub mod project_memory;
 pub(crate) mod read_policy;

@@ -18,21 +18,25 @@ import {
   LayoutTwoColumnIcon,
   LayoutTwoRowIcon,
   PaintBoardIcon,
+  PlayIcon,
   Search01Icon,
   Settings01Icon,
   SidebarLeftIcon,
   SourceCodeIcon,
   SparklesIcon,
+  StopIcon,
   TerminalIcon,
   ViewIcon,
 } from "@hugeicons/core-free-icons";
 import { useChatStore } from "@/modules/ai/store/chatStore";
+import { configureRunCommands, useRunStore } from "@/modules/run/store";
 import type { PaletteItem } from "./types";
 
 export const COMMAND_GROUPS = [
   "General",
   "Spaces",
   "Tabs",
+  "Run",
   "Panes",
   "Git",
   "Search",
@@ -75,6 +79,8 @@ export type CommandPaletteActionContext = {
   openSpacesOverview: () => void;
   newSpace: () => void;
   switchSpace: (id: string) => void;
+  /** The editor file Run File runs; null without one. */
+  runPath?: string | null;
 };
 
 const noop = () => {};
@@ -96,6 +102,14 @@ export function createCommandItems(
       : undefined;
   const closeDisabled =
     onlyOneTab && activePaneCount < 2 ? "Last tab" : undefined;
+  const run = useRunStore.getState();
+  const runPath = ctx.runPath ?? null;
+  const runCheck = runPath && run.path === runPath ? run.check : null;
+  const runDisabled = !runPath
+    ? "No file open in the editor"
+    : runCheck && !runCheck.runnable
+      ? "No run command for this file"
+      : undefined;
 
   return [
     {
@@ -229,6 +243,56 @@ export function createCommandItems(
       shortcutId: "tab.close",
       disabledReason: closeDisabled,
       run: ctx.closeActiveTabOrPane,
+    },
+    {
+      id: "run.file",
+      title: "Run File",
+      group: "Run",
+      keywords: ["run", "execute", "start", "launch", "play", "script"],
+      icon: PlayIcon,
+      shortcutId: "run.file",
+      disabledReason: runDisabled,
+      run: () => {
+        if (runPath) void run.runFile(runPath);
+      },
+    },
+    {
+      id: "run.fileWithArgs",
+      title: "Run File with Arguments…",
+      group: "Run",
+      keywords: ["run", "arguments", "args", "parameters", "argv"],
+      icon: PlayIcon,
+      disabledReason: runDisabled ?? (runCheck?.browser ? "Opens in the browser" : undefined),
+      run: () => {
+        if (runPath) setTimeout(() => run.openArgs(runPath), 50);
+      },
+    },
+    {
+      id: "run.project",
+      title: "Run Project",
+      group: "Run",
+      keywords: ["run", "project", "app", "dev", "start", "serve"],
+      icon: PlayIcon,
+      trailing: runCheck?.project ?? undefined,
+      disabledReason: runCheck?.project ? undefined : "No project run command found",
+      run: () => void run.runProject(),
+    },
+    {
+      id: "run.stop",
+      title: "Stop Run",
+      group: "Run",
+      keywords: ["stop", "kill", "terminate", "cancel", "run"],
+      icon: StopIcon,
+      disabledReason: run.running ? undefined : "Nothing is running",
+      run: () => run.stop(),
+    },
+    {
+      id: "run.configure",
+      title: "Configure Run Commands",
+      group: "Run",
+      keywords: ["run", "commands", "interpreter", "compiler", "python", "settings"],
+      icon: Settings01Icon,
+      run: configureRunCommands,
     },
     {
       id: "pane.splitRight",

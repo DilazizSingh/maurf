@@ -247,6 +247,27 @@ fn apply_common(
     }
 }
 
+/// Run File's program: the bundled maurf-cli, which prints the command, runs
+/// it through the platform shell and prints its exit code and duration.
+pub fn build_run(launch: &crate::modules::run::Launch) -> CommandBuilder {
+    let mut cmd = CommandBuilder::new(&launch.cli);
+    cmd.arg("--maurf-run");
+    apply_common(&mut cmd, Some(launch.cwd.to_string_lossy().into_owned()), false, None);
+    // A GUI launch on macOS has a bare PATH; the run needs the user's.
+    if let Some(path) = crate::modules::lsp::env::server_env_overlay().get("PATH") {
+        cmd.env("PATH", path);
+    }
+    // Left behind by a PowerShell started with -ExecutionPolicy: a run must
+    // meet the user's own policy.
+    cmd.env_remove("PSExecutionPolicyPreference");
+    cmd.env("MAURF_RUN_LINE", &launch.line);
+    cmd.env("MAURF_RUN_SHOW", &launch.show);
+    if let Some(hint) = &launch.hint {
+        cmd.env("MAURF_RUN_HINT", hint);
+    }
+    cmd
+}
+
 #[cfg(unix)]
 mod unix {
     use std::ffi::OsString;

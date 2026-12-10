@@ -39,6 +39,7 @@ pub mod memory;
 pub mod net;
 pub mod proc;
 pub mod pty;
+pub mod run;
 pub mod runtime;
 pub mod secrets;
 pub mod shell;

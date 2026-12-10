@@ -115,6 +115,8 @@ export async function openPty(
   shell?: string,
   paneId?: number,
   colors?: PtyColors,
+  /** Run File: a run prepared by `run_prepare` starts instead of a shell. */
+  run?: number,
 ): Promise<PtySession> {
   const stream = outputHub();
   let id: number | null = null;
@@ -173,6 +175,7 @@ export async function openPty(
       paneId: paneId ?? null,
       presentation: presentation ?? null,
       colors: colors ?? null,
+      run: run ?? null,
     });
   } catch (error) {
     releaseHandlers();

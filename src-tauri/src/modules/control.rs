@@ -802,7 +802,7 @@ fn remove_own_descriptor(path: &Path, token: &str) {
     }
 }
 
-fn find_bundled_cli() -> Option<PathBuf> {
+pub(crate) fn find_bundled_cli() -> Option<PathBuf> {
     let filename = if cfg!(windows) {
         "maurf-cli.exe"
     } else {

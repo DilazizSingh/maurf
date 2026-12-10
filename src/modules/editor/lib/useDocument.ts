@@ -7,9 +7,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { detectEol, type Eol, normalizeToLf, restoreEol } from "./eol";
 
+/** The viewer Rust picked for a file that is not opened as text. */
+type MediaKind = "image" | "video" | "audio" | "pdf";
+
 type ReadResult =
   | { kind: "text"; content: string; size: number; mtime: number }
-  | { kind: "binary"; size: number }
+  | { kind: "binary"; size: number; media?: MediaKind; mime?: string }
   | { kind: "toolarge"; size: number; limit: number };
 
 type FileStat = { size: number; mtime: number; kind: string };
@@ -20,7 +23,12 @@ export const FORCE_READ_LIMIT = 50 * 1024 * 1024;
 export type DocumentState =
   | { status: "loading" }
   | { status: "ready"; content: string; size: number }
-  | { status: "binary"; size: number }
+  | {
+      status: "binary";
+      size: number;
+      media: MediaKind | null;
+      mime: string | null;
+    }
   | { status: "toolarge"; size: number; limit: number }
   | { status: "error"; message: string };
 
@@ -135,7 +143,12 @@ export function useDocument({ path, onDirtyChange }: Options) {
       setDirty(false);
       setDoc({ status: "ready", content, size: res.size });
     } else if (res.kind === "binary") {
-      setDoc({ status: "binary", size: res.size });
+      setDoc({
+        status: "binary",
+        size: res.size,
+        media: res.media ?? null,
+        mime: res.mime ?? null,
+      });
     } else if (res.kind === "toolarge") {
       setDoc({ status: "toolarge", size: res.size, limit: res.limit });
     }
@@ -147,6 +160,8 @@ export function useDocument({ path, onDirtyChange }: Options) {
         path,
         workspace: currentWorkspaceEnv(),
         force,
+        maxBytes:
+          usePreferencesStore.getState().editorLargeFileLimitMb * 1024 * 1024,
       }),
     [path],
   );

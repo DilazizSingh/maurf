@@ -367,7 +367,7 @@ pub fn arduino_problems(v: &Value) -> Vec<Problem> {
         .flatten()
         .filter_map(|d| {
             let severity = match d.get("severity")?.as_str()? {
-                "ERROR" | "error" => "error",
+                "ERROR" | "error" | "FATAL" | "fatal" => "error",
                 _ => "warning",
             };
             Some(Problem {

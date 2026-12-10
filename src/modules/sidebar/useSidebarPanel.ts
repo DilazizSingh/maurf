@@ -48,7 +48,8 @@ function readSidebarView(): SidebarViewId {
       stored === "explorer" ||
       stored === "source-control" ||
       stored === "references" ||
-      stored === "project"
+      stored === "project" ||
+      stored === "firmware"
     )
       return stored;
   } catch {

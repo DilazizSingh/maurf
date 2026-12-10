@@ -54,7 +54,13 @@ export type PortHint = {
   links: { label: string; url: string }[];
 };
 export type Ports = { ports: SerialPortInfo[]; hint: PortHint | null };
-export type Board = { name: string; fqbn: string; platform: string };
+/** `wifi`: an ESP board the WiFi starter templates build for. */
+export type Board = {
+  name: string;
+  fqbn: string;
+  platform: string;
+  wifi: boolean;
+};
 export type Choice = {
   /** FQBN for a sketch, environment for PlatformIO. */
   board: string | null;
@@ -76,6 +82,8 @@ export type Outcome = {
   message: string;
   problems: Problem[];
   usage: Usage | null;
+  /** Headers a failed build could not find. */
+  missingHeaders?: string[];
 };
 /** `serial.rs`: closed, connected, waiting for the board to come back, or let go for an upload. */
 export type SerialLink = "closed" | "connected" | "waiting" | "paused";
@@ -124,6 +132,81 @@ export type SerialSettings = SerialOptions & {
   /** Plotter time window, seconds. */
   window: number;
 };
+
+/** Mirrors `library.rs`. */
+export type Library = {
+  name: string;
+  /** PlatformIO registry owner; null for the Arduino index. */
+  owner: string | null;
+  author: string;
+  sentence: string;
+  website: string | null;
+  latest: string | null;
+  installed: string | null;
+  /** "platform" and "builtin" ship with a core and cannot be removed. */
+  location: "user" | "platform" | "builtin" | null;
+  /** The lib_deps entry of a PlatformIO library. */
+  spec: string | null;
+  used: boolean;
+};
+export type LibraryList = {
+  kind: "arduino" | "platformio" | "cargo";
+  env: string | null;
+  libraries: Library[];
+};
+export type LibraryDep = {
+  name: string;
+  version: string;
+  installed: string | null;
+};
+export type LibraryAction = "install" | "update" | "remove";
+export type LibraryOp = {
+  action: LibraryAction;
+  name: string;
+  version: string | null;
+  owner: string | null;
+  spec: string | null;
+  deps: boolean;
+};
+/** Mirrors `create.rs`. */
+export type Example = { name: string; path: string };
+export type ExampleGroup = {
+  library: string;
+  location: "builtin" | "user" | "platform";
+  examples: Example[];
+};
+export type ExampleList = {
+  board: string | null;
+  groups: ExampleGroup[];
+  warning: string | null;
+};
+export type Created = { root: string; main: string };
+export type PioBoard = {
+  id: string;
+  name: string;
+  platform: string;
+  vendor: string;
+  mcu: string;
+  frameworks: string[];
+  wifi: boolean;
+};
+export type TemplateId = "blink" | "serial" | "wifiscan" | "webserver";
+export type NewProject = {
+  kind: "arduino" | "platformio";
+  name: string;
+  parent: string;
+  board: string;
+  framework: string | null;
+  template: TemplateId;
+};
+export type NewDefaults = {
+  sketchbook: string;
+  pioProjects: string;
+  board: string | null;
+};
+
+/** Job slot name of a library install, update or removal. */
+export const LIB_TASK = "library";
 
 /** Job slot name of Verify and Upload, for Stop. */
 export const BUILD_TASK = "build";
@@ -197,6 +280,21 @@ export const embedded = {
     listen<SerialStatus>("embedded:serial-state", (e) => cb(e.payload)),
   onSerialCrash: (cb: (c: SerialCrash) => void): Promise<UnlistenFn> =>
     listen<SerialCrash>("embedded:serial-crash", (e) => cb(e.payload)),
+  libraries: () => invoke<LibraryList>("embedded_libraries"),
+  searchLibraries: (query: string, header: boolean) =>
+    invoke<Library[]>("embedded_library_search", { query, header }),
+  libraryDeps: (name: string, version: string | null) =>
+    invoke<LibraryDep[]>("embedded_library_deps", { name, version }),
+  library: (op: LibraryOp) => invoke<string[]>("embedded_library", { op }),
+  libraryZip: (path: string) =>
+    invoke<string[]>("embedded_library_zip", { path }),
+  examples: () => invoke<ExampleList>("embedded_examples"),
+  openExample: (path: string) =>
+    invoke<Created>("embedded_open_example", { path }),
+  newDefaults: () => invoke<NewDefaults>("embedded_new_defaults"),
+  pioBoards: () => invoke<PioBoard[]>("platformio_boards"),
+  newProject: (project: NewProject) =>
+    invoke<Created>("embedded_new_project", { project }),
 };
 
 export const PROJECT_LABEL: Record<EmbeddedProject["kind"], string> = {

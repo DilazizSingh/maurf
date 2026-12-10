@@ -13,6 +13,7 @@ import {
   GitBranchIcon,
   GitCommitIcon,
   HierarchySquare01Icon,
+  LibraryIcon,
   Search01Icon,
   Settings01Icon,
 } from "@hugeicons/core-free-icons";
@@ -32,6 +33,8 @@ type Props = {
   onToggleAgents: () => void;
   onOpenSettings: () => void;
   changedCount: number;
+  /** Libraries and examples: shown while a sketch or PlatformIO project is open. */
+  showFirmware?: boolean;
 };
 
 /** The workbench's left edge: one button per sidebar view or tool. */
@@ -45,6 +48,7 @@ export function ActivityBar({
   onToggleAgents,
   onOpenSettings,
   changedCount,
+  showFirmware = false,
 }: Props) {
   const showing = (view: SidebarViewId) =>
     !sidebarCollapsed && activeView === view;
@@ -86,6 +90,14 @@ export function ActivityBar({
         active={showing("project")}
         onClick={() => onSelectView("project")}
       />
+      {showFirmware || activeView === "firmware" ? (
+        <ActivityButton
+          label="Libraries and examples"
+          icon={LibraryIcon}
+          active={showing("firmware")}
+          onClick={() => onSelectView("firmware")}
+        />
+      ) : null}
       <ActivityButton
         label="Git graph"
         icon={GitCommitIcon}

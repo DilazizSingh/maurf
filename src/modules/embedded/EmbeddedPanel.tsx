@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import { ProblemsList } from "@/components/ai-elements/problems";
 import { cn } from "@/lib/utils";
 import { formatMem } from "./EmbeddedToolbar";
+import { useFirmwareView } from "./firmwareStore";
 import { smallButton } from "./panelParts";
 import { useEmbeddedRun } from "./runStore";
 import { SerialMonitor } from "./SerialMonitor";
@@ -89,6 +90,26 @@ function OutputView() {
       {result?.problems.length && !job ? (
         <div className="shrink-0 border-b border-border/50 px-2 py-1.5">
           <ProblemsList problems={result.problems} />
+        </div>
+      ) : null}
+      {result?.missingHeaders?.length && !job ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/50 px-3 py-1.5 text-[11.5px]">
+          {result.missingHeaders.map((h) => (
+            <span key={h} className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-muted-foreground">
+                Missing <span className="font-mono text-foreground">{h}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  useFirmwareView.getState().show("libraries", { header: h })
+                }
+                className={cn(smallButton, "text-brand-strong")}
+              >
+                Find a library for it
+              </button>
+            </span>
+          ))}
         </div>
       ) : null}
       <pre ref={follow.ref} onScroll={follow.onScroll} className={textClass}>

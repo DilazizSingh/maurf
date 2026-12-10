@@ -195,6 +195,8 @@ pub struct Board {
     pub fqbn: String,
     /// The core it comes from ("Arduino AVR Boards").
     pub platform: String,
+    /// An ESP board with WiFi, so the WiFi starter templates build for it.
+    pub wifi: bool,
 }
 
 /// `board listall --format json`: every board of the installed cores, by core then name.
@@ -206,7 +208,8 @@ pub fn parse_boards(v: &Value) -> Vec<Board> {
         .flatten()
         .filter_map(|b| {
             let platform = non_empty(b.pointer("/platform/release/name")).or_else(|| non_empty(b.pointer("/platform/metadata/id"))).unwrap_or_default();
-            Some(Board { name: b.get("name")?.as_str()?.to_string(), fqbn: non_empty(b.get("fqbn"))?, platform })
+            let fqbn = non_empty(b.get("fqbn"))?;
+            Some(Board { name: b.get("name")?.as_str()?.to_string(), wifi: super::create::fqbn_has_wifi(&fqbn), fqbn, platform })
         })
         .collect();
     boards.sort_by(|a, b| (&a.platform, a.name.to_lowercase()).cmp(&(&b.platform, b.name.to_lowercase())));

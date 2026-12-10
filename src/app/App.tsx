@@ -90,11 +90,14 @@ import {
   useCodeIntelStore,
 } from "@/modules/codeintel";
 import {
+  type Created,
   EmbeddedPill,
   EmbeddedToolbar,
+  FirmwareView,
   type RunAction,
   useEmbeddedRun,
   useEmbeddedStore,
+  useFirmwareView,
 } from "@/modules/embedded";
 import { regionOf } from "@/modules/tabs/lib/tabRegions";
 import {
@@ -834,6 +837,23 @@ export default function App() {
     });
     if (typeof picked === "string") openFolderPath(picked);
   }, [explorerRoot, home, openFolderPath]);
+  // A sketch or PlatformIO project Maurf just created (or an example it copied).
+  const openCreatedProject = useCallback(
+    (created: Created) => {
+      openFolderPath(created.root);
+      // After the folder's terminal tab settles, so the explorer follows the new folder.
+      setTimeout(() => handleOpenFile(created.main, true), 150);
+    },
+    [openFolderPath, handleOpenFile],
+  );
+  const firmwareRequest = useFirmwareView((s) => s.request);
+  const handledFirmwareRequest = useRef(firmwareRequest);
+  useEffect(() => {
+    if (firmwareRequest === handledFirmwareRequest.current) return;
+    handledFirmwareRequest.current = firmwareRequest;
+    openSidebarView("firmware");
+  }, [firmwareRequest, openSidebarView]);
+  const embeddedKind = useEmbeddedStore((s) => s.project?.kind);
   const pickFile = useCallback(async () => {
     const picked = await openDialog({
       directory: false,
@@ -1280,6 +1300,12 @@ export default function App() {
       switch (id) {
         case "workspace.clone":
           setCloneOpen(true);
+          break;
+        case "embedded.newSketch":
+          useFirmwareView.getState().show("new", { kind: "arduino" });
+          break;
+        case "embedded.newPlatformio":
+          useFirmwareView.getState().show("new", { kind: "platformio" });
           break;
         case "git.graph":
           openGitGraphFromContext();
@@ -1820,6 +1846,9 @@ export default function App() {
               onToggleAgents={togglePanelAndFocus}
               onOpenSettings={() => void openSettingsWindow()}
               changedCount={sourceControl.changedCount}
+              showFirmware={
+                embeddedKind === "arduino" || embeddedKind === "platformio"
+              }
             />
             <ResizablePanelGroup
               orientation="horizontal"
@@ -1887,6 +1916,8 @@ export default function App() {
                           onOpenFile={openContentHit}
                           visible={!sidebarCollapsed}
                         />
+                      ) : sidebarView === "firmware" ? (
+                        <FirmwareView onOpenProject={openCreatedProject} />
                       ) : (
                         <SourceControlPanel
                           open
@@ -1961,6 +1992,16 @@ export default function App() {
                         onOpenFolder={() => void pickFolder()}
                         onOpenFile={() => void pickFile()}
                         onClone={() => setCloneOpen(true)}
+                        onNewSketch={() =>
+                          useFirmwareView
+                            .getState()
+                            .show("new", { kind: "arduino" })
+                        }
+                        onNewPlatformio={() =>
+                          useFirmwareView
+                            .getState()
+                            .show("new", { kind: "platformio" })
+                        }
                         recent={[
                           ...new Set([
                             ...recentFolders,

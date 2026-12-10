@@ -12,6 +12,8 @@ import type { ShortcutId } from "@/modules/shortcuts";
 export type MenuCommandId =
   | ShortcutId
   | "workspace.clone"
+  | "embedded.newSketch"
+  | "embedded.newPlatformio"
   | "git.graph"
   | "ai.settings"
   | "help.shortcuts"
@@ -48,6 +50,9 @@ export const APP_MENUS: Menu[] = [
       { id: "workspace.openFile", label: "Open File…" },
       { id: "workspace.openFolder", label: "Open Folder…" },
       { id: "workspace.clone", label: "Clone Repository…" },
+      "separator",
+      { id: "embedded.newSketch", label: "New Sketch…" },
+      { id: "embedded.newPlatformio", label: "New PlatformIO Project…" },
       "separator",
       { id: "editor.save", label: "Save" },
       { id: "tab.close", label: "Close Tab" },

@@ -7,8 +7,10 @@ pub mod arduino;
 pub mod build;
 pub mod choice;
 pub mod crash;
+pub mod create;
 pub mod detect;
 pub mod install;
+pub mod library;
 pub mod monitor;
 pub mod platformio;
 pub mod ports;
@@ -39,6 +41,8 @@ const PORT_POLL: Duration = Duration::from_secs(1);
 const SETTINGS_FILE: &str = "embedded.json";
 const CLI_TASK: &str = "arduino-cli";
 const INDEX_TASK: &str = "index";
+/// Job slot of a library install, update or removal.
+const LIB_TASK: &str = "library";
 
 /// Official board manager indexes (docs.espressif.com, github.com/esp8266/Arduino).
 pub const ESP32_INDEX: &str = "https://espressif.github.io/arduino-esp32/package_esp32_index.json";
@@ -322,6 +326,8 @@ impl JobGuard {
         if let Some(running) = job.as_ref() {
             return Err(if running.task == build::BUILD_TASK {
                 "A build or upload is still running. Stop it first.".into()
+            } else if running.task == LIB_TASK {
+                "A library is still being installed or removed. Wait for it first.".into()
             } else {
                 "A board download is still running. Wait for it or cancel it first.".into()
             });
@@ -518,10 +524,24 @@ pub async fn embedded_choice_set(app: AppHandle, board: Option<String>, port: Op
     .await
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunResult {
+    #[serde(flatten)]
+    outcome: build::Outcome,
+    /// Headers the build could not find, so the UI can offer the library that provides them.
+    missing_headers: Vec<String>,
+}
+
 /// Verify or Upload in the background; Stop is `embedded_cancel("build")`.
 #[tauri::command]
-pub async fn embedded_run(app: AppHandle, action: build::Action, board: Option<String>, port: Option<String>) -> Result<build::Outcome, String> {
-    blocking(move || build::run(&app, build::Request { action, board, port })).await
+pub async fn embedded_run(app: AppHandle, action: build::Action, board: Option<String>, port: Option<String>) -> Result<RunResult, String> {
+    blocking(move || {
+        let outcome = build::run(&app, build::Request { action, board, port })?;
+        let missing_headers = if outcome.ok { Vec::new() } else { library::missing_headers(&outcome.problems) };
+        Ok(RunResult { outcome, missing_headers })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -607,6 +627,326 @@ pub fn serial_status(app: AppHandle) -> serial::Status {
 #[tauri::command]
 pub async fn platformio_status() -> Result<Option<platformio::PioInfo>, String> {
     blocking(|| Ok(platformio::info())).await
+}
+
+/// `pio boards` takes seconds; the list only changes when PlatformIO updates.
+static PIO_BOARDS: Mutex<Option<Vec<create::PioBoard>>> = Mutex::new(None);
+
+fn pio_board_list() -> Result<Vec<create::PioBoard>, String> {
+    if let Some(boards) = lock(&PIO_BOARDS).clone() {
+        return Ok(boards);
+    }
+    let pio = platformio::locate().ok_or("PlatformIO Core was not found. Install it to start a PlatformIO project.")?;
+    let boards = create::pio_boards(&pio)?;
+    *lock(&PIO_BOARDS) = Some(boards.clone());
+    Ok(boards)
+}
+
+/// The boards a PlatformIO project can start from, with the frameworks Maurf has templates for.
+#[tauri::command]
+pub async fn platformio_boards() -> Result<Vec<create::PioBoard>, String> {
+    blocking(pio_board_list).await
+}
+
+// ---------------------------------------------------------------- libraries
+
+/// Which library manager serves the open project.
+enum LibScope {
+    /// A sketch, or no firmware project: arduino-cli's index and the sketchbook's libraries.
+    Arduino { root: Option<PathBuf>, fqbn: Option<String> },
+    /// platformio.ini `lib_deps` of one environment.
+    Pio { root: PathBuf, env: String },
+    Cargo,
+}
+
+fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_config_dir().map_err(|e| e.to_string())
+}
+
+/// The chosen PlatformIO environment, else the default one, else the first.
+fn pio_env(config: &Path, project: &EmbeddedProject) -> Option<String> {
+    let EmbeddedProject::Platformio { root, environments, default_envs } = project else {
+        return None;
+    };
+    let chosen = choice::get(config, root, None).board.filter(|c| environments.contains(c));
+    chosen.or_else(|| default_envs.first().cloned()).or_else(|| environments.first().cloned())
+}
+
+fn lib_scope(app: &AppHandle) -> Result<LibScope, String> {
+    let project = lock(&app.state::<EmbeddedState>().open).project.clone();
+    Ok(match project {
+        None => LibScope::Arduino { root: None, fqbn: None },
+        Some(EmbeddedProject::Arduino { root, .. }) => {
+            let fqbn = choice::get(&config_dir(app)?, &root, Some(&choice::sketch_yaml(&root))).board;
+            LibScope::Arduino { root: Some(root.into()), fqbn }
+        }
+        Some(p @ EmbeddedProject::Platformio { .. }) => {
+            let env = pio_env(&config_dir(app)?, &p).ok_or("This PlatformIO project has no environment in platformio.ini.")?;
+            let EmbeddedProject::Platformio { root, .. } = p else { unreachable!() };
+            LibScope::Pio { root: root.into(), env }
+        }
+        Some(EmbeddedProject::Rust { .. }) => LibScope::Cargo,
+    })
+}
+
+async fn scope(app: &AppHandle) -> Result<LibScope, String> {
+    let app = app.clone();
+    blocking(move || lib_scope(&app)).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryList {
+    /// "arduino", "platformio" or "cargo".
+    kind: &'static str,
+    /// The PlatformIO environment whose lib_deps are shown.
+    env: Option<String>,
+    libraries: Vec<library::Library>,
+}
+
+/// Installed libraries, the ones the open project uses first.
+#[tauri::command]
+pub async fn embedded_libraries(app: AppHandle) -> Result<LibraryList, String> {
+    match scope(&app).await? {
+        LibScope::Cargo => Ok(LibraryList { kind: "cargo", env: None, libraries: Vec::new() }),
+        LibScope::Pio { root, env } => {
+            let e = env.clone();
+            let mut libraries = blocking(move || Ok(library::pio_installed(&root, &e))).await?;
+            library::pio_latest(&mut libraries).await;
+            Ok(LibraryList { kind: "platformio", env: Some(env), libraries })
+        }
+        LibScope::Arduino { root, fqbn } => {
+            blocking(move || {
+                let cli = cli_path(&app)?;
+                // A board whose core was removed makes `--fqbn` fail; the user's libraries still list.
+                let mut libraries = library::arduino_installed(&cli, fqbn.as_deref()).or_else(|_| library::arduino_installed(&cli, None))?;
+                let includes = root.as_deref().map(library::project_includes).unwrap_or_default();
+                library::mark_used(&mut libraries, &includes);
+                Ok(LibraryList { kind: "arduino", env: None, libraries })
+            })
+            .await
+        }
+    }
+}
+
+/// Searches the Arduino library index, or the PlatformIO registry for a PlatformIO
+/// project; `header` looks for the libraries that provide a header file.
+#[tauri::command]
+pub async fn embedded_library_search(app: AppHandle, query: String, header: bool) -> Result<Vec<library::Library>, String> {
+    let query: String = query.trim().chars().take(200).collect();
+    match scope(&app).await? {
+        LibScope::Cargo => Ok(Vec::new()),
+        LibScope::Pio { root, env } => {
+            if query.is_empty() {
+                return Ok(Vec::new());
+            }
+            let mut found = library::pio_search(&query, header).await?;
+            let installed = blocking(move || Ok(library::pio_installed(&root, &env))).await?;
+            library::merge_installed(&mut found, &installed);
+            Ok(found)
+        }
+        LibScope::Arduino { .. } => {
+            blocking(move || {
+                let cli = cli_path(&app)?;
+                let mut found = library::arduino_search(&cli, &query, header)?;
+                library::merge_installed(&mut found, &library::arduino_installed(&cli, None).unwrap_or_default());
+                Ok(found)
+            })
+            .await
+        }
+    }
+}
+
+/// What installing a library would also install (Arduino index only; pio resolves its own).
+#[tauri::command]
+pub async fn embedded_library_deps(app: AppHandle, name: String, version: Option<String>) -> Result<Vec<library::Dep>, String> {
+    if !library::valid_name(&name) || version.as_deref().is_some_and(|v| !library::valid_version(v)) {
+        return Err("Not a valid library name or version.".into());
+    }
+    match scope(&app).await? {
+        LibScope::Arduino { .. } => blocking(move || library::arduino_deps(&cli_path(&app)?, &name, version.as_deref())).await,
+        _ => Ok(Vec::new()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryOp {
+    /// install, update or remove.
+    action: String,
+    name: String,
+    version: Option<String>,
+    /// PlatformIO registry owner.
+    owner: Option<String>,
+    /// The lib_deps entry to remove (PlatformIO).
+    spec: Option<String>,
+    /// Arduino: install the library's dependencies too.
+    deps: bool,
+}
+
+fn pio_path() -> Result<PathBuf, String> {
+    platformio::locate().ok_or_else(|| "PlatformIO Core was not found. Install it, then try again.".into())
+}
+
+/// Install, update or remove a library in the background; `embedded_cancel("library")` stops it.
+#[tauri::command]
+pub async fn embedded_library(app: AppHandle, op: LibraryOp) -> Result<Vec<String>, String> {
+    let scope = scope(&app).await?;
+    blocking(move || {
+        let job = JobGuard::begin(&app, LIB_TASK)?;
+        let result = match scope {
+            LibScope::Cargo => Err("Cargo manages this project's crates in Cargo.toml.".into()),
+            LibScope::Arduino { .. } => library::arduino_op(&cli_path(&app)?, &op.action, &op.name, op.version.as_deref(), op.deps, |k| job.set_kill(k)),
+            LibScope::Pio { root, env } => {
+                let plain = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || "_.-".contains(c));
+                if op.owner.as_deref().is_some_and(|o| !plain(o)) || op.version.as_deref().is_some_and(|v| !library::valid_version(v)) {
+                    return Err("Not a valid library.".into());
+                }
+                let spec = match (op.action.as_str(), &op.owner, &op.version) {
+                    ("remove", _, _) => op.spec.clone().ok_or("Pick a library from lib_deps.")?,
+                    (_, Some(owner), Some(v)) => format!("{owner}/{}@^{v}", op.name),
+                    (_, Some(owner), None) => format!("{owner}/{}", op.name),
+                    _ => op.spec.clone().unwrap_or_else(|| op.name.clone()),
+                };
+                library::pio_op(&pio_path()?, &root, &env, &op.action, &spec, |k| job.set_kill(k)).map(|()| Vec::new())
+            }
+        };
+        result.map_err(|e| if job.was_cancelled() { "Cancelled".into() } else { e })
+    })
+    .await
+}
+
+/// Installs a library from a .zip file: into the sketchbook, or the PlatformIO project's lib_deps.
+#[tauri::command]
+pub async fn embedded_library_zip(app: AppHandle, path: String) -> Result<Vec<String>, String> {
+    let scope = scope(&app).await?;
+    blocking(move || {
+        let zip = PathBuf::from(&path);
+        let job = JobGuard::begin(&app, LIB_TASK)?;
+        let result = match scope {
+            LibScope::Cargo => Err("Cargo manages this project's crates in Cargo.toml.".into()),
+            LibScope::Arduino { .. } => library::arduino_zip(&cli_path(&app)?, &zip, |k| job.set_kill(k)),
+            LibScope::Pio { root, env } => {
+                if !zip.is_file() || !zip.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+                    return Err("Pick a library .zip file.".into());
+                }
+                let spec = format!("file://{}", zip.to_string_lossy().replace('\\', "/"));
+                library::pio_op(&pio_path()?, &root, &env, "install", &spec, |k| job.set_kill(k)).map(|()| Vec::new())
+            }
+        };
+        result.map_err(|e| if job.was_cancelled() { "Cancelled".into() } else { e })
+    })
+    .await
+}
+
+// ---------------------------------------------------------------- examples and new projects
+
+/// The board examples and new sketches are for: the open sketch's, else the last one used.
+fn current_board(app: &AppHandle) -> Option<String> {
+    let config = config_dir(app).ok()?;
+    let project = lock(&app.state::<EmbeddedState>().open).project.clone();
+    let sketch_board = match project {
+        Some(EmbeddedProject::Arduino { root, .. }) => choice::get(&config, &root, Some(&choice::sketch_yaml(&root))).board,
+        _ => None,
+    };
+    sketch_board.or_else(|| choice::get(&config, "", None).recent_boards.into_iter().next())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExampleList {
+    /// The board the list is filtered for.
+    board: Option<String>,
+    groups: Vec<create::ExampleGroup>,
+    /// Why only the built-in examples are listed (no arduino-cli yet).
+    warning: Option<String>,
+}
+
+/// Built-in starters, then the examples of installed libraries, grouped by library.
+#[tauri::command]
+pub async fn embedded_examples(app: AppHandle) -> Result<ExampleList, String> {
+    blocking(move || {
+        let board = current_board(&app);
+        let mut groups = vec![create::builtin_examples(board.as_deref().is_some_and(create::fqbn_has_wifi))];
+        let listed = cli_path(&app).and_then(|cli| create::list_examples(&cli, board.as_deref()).or_else(|_| create::list_examples(&cli, None)));
+        let warning = match listed {
+            Ok(more) => {
+                groups.extend(more);
+                None
+            }
+            Err(e) => Some(e),
+        };
+        Ok(ExampleList { board, groups, warning })
+    })
+    .await
+}
+
+/// Copies an example (or a built-in starter) into a new sketch folder in the sketchbook.
+#[tauri::command]
+pub async fn embedded_open_example(app: AppHandle, path: String) -> Result<create::Created, String> {
+    blocking(move || {
+        let board = current_board(&app);
+        let cli = cli_path(&app).ok();
+        let book = create::sketchbook(cli.as_deref());
+        if let Some(id) = path.strip_prefix(create::TEMPLATE_PREFIX) {
+            return create::template_example(id, &book, board.as_deref());
+        }
+        // Only folders arduino-cli itself lists as examples are copied.
+        let cli = cli.ok_or("Arduino CLI is not installed. Install it in Settings > Embedded.")?;
+        let listed = |fqbn: Option<&str>| create::list_examples(&cli, fqbn).unwrap_or_default().into_iter().flat_map(|g| g.examples).any(|e| e.path == path);
+        if !listed(None) && !listed(board.as_deref()) {
+            return Err("That example is no longer installed. Refresh the list.".into());
+        }
+        create::copy_example(Path::new(&path), &book, board.as_deref())
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewDefaults {
+    sketchbook: String,
+    pio_projects: String,
+    board: Option<String>,
+}
+
+#[tauri::command]
+pub async fn embedded_new_defaults(app: AppHandle) -> Result<NewDefaults, String> {
+    blocking(move || {
+        let cli = cli_path(&app).ok();
+        Ok(NewDefaults {
+            sketchbook: create::sketchbook(cli.as_deref()).to_string_lossy().into_owned(),
+            pio_projects: create::pio_projects().to_string_lossy().into_owned(),
+            board: current_board(&app),
+        })
+    })
+    .await
+}
+
+/// Creates a sketch or PlatformIO project from a starter template, with its board chosen.
+#[tauri::command]
+pub async fn embedded_new_project(app: AppHandle, project: create::NewProject) -> Result<create::Created, String> {
+    blocking(move || {
+        let config = config_dir(&app)?;
+        match project.kind.as_str() {
+            "arduino" => {
+                let made = create::create_sketch(&project.parent, &project.name, &project.board, project.template)?;
+                let yaml = choice::sketch_yaml(&made.root);
+                // Also puts the board first in the recent list.
+                choice::set(&config, &made.root, Some(&yaml), choice::Choice { board: Some(project.board), port: None })?;
+                Ok(made)
+            }
+            "platformio" => {
+                let boards = pio_board_list()?;
+                let board = boards.iter().find(|b| b.id == project.board).ok_or("Pick a board.")?;
+                let made = create::create_pio(&project.parent, &project.name, board, project.framework.as_deref().unwrap_or("arduino"), project.template)?;
+                choice::set(&config, &made.root, None, choice::Choice { board: Some(board.id.clone()), port: None })?;
+                Ok(made)
+            }
+            _ => Err("Unknown project kind.".into()),
+        }
+    })
+    .await
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "test": "node --test src/lib src/scripts",
+    "test": "node --test \"src/**/*.test.mjs\"",
     "audit": "node scripts/seo-audit.mjs dist",
     "check": "npm test && npm run build && npm run audit"
   },

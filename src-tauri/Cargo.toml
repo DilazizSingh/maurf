@@ -14,7 +14,7 @@ default-members = [".", "crates/maurf-cli", "crates/maurf-control-protocol"]
 resolver = "2"
 
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2021"
 license = "Apache-2.0"
 

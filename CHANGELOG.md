@@ -2,6 +2,31 @@
 
 Each version's section becomes its GitHub release notes and the in-app "What's new". `scripts/release/bump-version.sh` adds a new section on top.
 
+## [0.10.0] - 2026-12-10
+
+Maurf now builds, uploads and debugs firmware. Arduino, ESP32, ESP8266 and PlatformIO projects get a board toolbar, a Serial Monitor and an agent that knows your board. Also new: Debug mode, Run File, and images in the prompt sized for each provider.
+
+### Firmware and boards
+
+- Arduino sketches, PlatformIO projects and embedded Rust projects open as firmware projects, with a toolbar for board, port, **Verify**, **Upload** and the Serial Monitor.
+- Boards and ports are found by USB id, clones with CH340, CP210x and FTDI chips included; when nothing is found, Maurf says why and links the right driver.
+- Verify and Upload use the project's own toolchain (arduino-cli, PlatformIO or cargo) in the background; errors land in Problems.
+- A Serial Monitor at any baud rate that reconnects after uploads and resets, a live Serial Plotter, and Save log.
+- ESP32 and ESP8266 crash dumps are decoded into function, file and line.
+- A library manager, an examples browser, and New Sketch and New PlatformIO Project templates.
+- The agent knows your board, chip, memory and libraries, and can compile, upload, read serial output and install libraries. Uploads, serial writes and installs wait for your approval, enforced in Rust.
+- **Ask AI** from the Serial Monitor about a line or a crash, with the board context attached.
+- WiFi passwords and tokens in sketches reach the model as redacted markers and are put back when the agent writes the file.
+
+### Agents
+
+- **Debug** mode: reproduces a problem, finds the root cause in logs and output, makes the smallest fix and checks it.
+- Images in the prompt are shrunk once, off the UI thread, to the size each provider takes, and Maurf warns before sending images to a model that can't read them. Click an image to preview it.
+
+### Editor and terminal
+
+- **Run File**: run the open file (Python with the project's venv, JavaScript, TypeScript, Rust, C, C++, Go, Java, C#, PHP, Ruby, Lua, shell and more) in its own terminal tab, with the exit code and time. Set your own command per file type.
+
 ## [0.9.0] - 2026-12-09
 
 The first public release of Maurf: a desktop AI coding agent IDE for macOS, Windows and Linux, with a Rust core on Tauri 2. Several agents plan, code, review and test one task, each on the model you choose, with your own API key or a local model.

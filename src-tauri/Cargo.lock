@@ -2610,7 +2610,7 @@ dependencies = [
 
 [[package]]
 name = "maurf"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "base64 0.22.1",
  "block2",
@@ -2688,7 +2688,7 @@ dependencies = [
 
 [[package]]
 name = "maurf-cli"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "dirs 7.0.0",
  "libc",
@@ -2700,7 +2700,7 @@ dependencies = [
 
 [[package]]
 name = "maurf-control-protocol"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",

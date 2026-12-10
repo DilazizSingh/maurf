@@ -41,8 +41,9 @@ jobs:
             bundles: appimage,deb,rpm
     runs-on: ${{ matrix.os }}
     env:
-      # Built into the app: where it looks for update manifests.
-      MAURF_UPDATE_REPO: ${{ github.repository }}
+      # Built into the app: where it looks for update manifests. RELEASES_REPO (a repository variable)
+      # names a public repository for releases, so this one can be private (RELEASING.md, 1.1).
+      MAURF_UPDATE_REPO: ${{ vars.RELEASES_REPO || github.repository }}
       MAURF_CLI_TARGET: ${{ matrix.target }}
     defaults:
       run:
@@ -135,7 +136,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # gh publishes to GH_REPO. Another repository needs RELEASES_TOKEN; this one's token can't write there.
+      GH_REPO: ${{ vars.RELEASES_REPO || github.repository }}
+      GH_TOKEN: ${{ vars.RELEASES_REPO && secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -148,14 +151,16 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           awk -v head="## [$version]" 'index($0, head) == 1 { on = 1; next } /^## \[/ { on = 0 } on' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md || echo "Maurf $version" > notes.md
-          scripts/release/make-manifests.sh "$version" assets "$GITHUB_REPOSITORY" notes.md
+          scripts/release/make-manifests.sh "$version" assets "$GH_REPO" notes.md
 
       - name: Publish on GitHub Releases
         run: |
           version="${GITHUB_REF_NAME#v}"
-          pre=()
-          [[ "$version" == *-* ]] && pre=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" assets/* --verify-tag --title "Maurf $version" --notes-file notes.md "${pre[@]}"
+          flags=()
+          [[ "$version" == *-* ]] && flags+=(--prerelease)
+          # The tag only exists here; in a releases repository gh creates it on that repository's default branch.
+          [ "$GH_REPO" = "$GITHUB_REPOSITORY" ] && flags+=(--verify-tag)
+          gh release create "$GITHUB_REF_NAME" assets/* --title "Maurf $version" --notes-file notes.md "${flags[@]}"
 
       # GitHub's "latest" skips prereleases, so Beta reads its manifest from a fixed tag.
       - name: Point the Beta channel at this release

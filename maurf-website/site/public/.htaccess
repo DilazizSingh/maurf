@@ -1,0 +1,37 @@
+# Apache and LiteSpeed hosts (MilesWeb) read this file; Cloudflare Pages and Netlify read _headers.
+# Same headers as _headers, plus the 404 page and one canonical address.
+
+ErrorDocument 404 /404.html
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # One address for search engines: https://maurf.com. Other hostnames (the host's temporary URL) are left alone.
+  RewriteCond %{HTTP_HOST} ^www\.maurf\.com$ [NC]
+  RewriteRule ^ https://maurf.com%{REQUEST_URI} [R=301,L]
+  RewriteCond %{HTTP_HOST} ^maurf\.com$ [NC]
+  RewriteCond %{HTTPS} !=on
+  RewriteRule ^ https://maurf.com%{REQUEST_URI} [R=301,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+  Header always set X-Frame-Options "SAMEORIGIN"
+
+  # Scripts, styles and fonts only come from /_astro/ with a content hash in the name: they never change.
+  <FilesMatch "\.(js|css|woff2?)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "\.(webp|avif|png|jpe?g|svg|ico)$">
+    Header set Cache-Control "public, max-age=604800"
+  </FilesMatch>
+  <FilesMatch "\.mp4$">
+    Header set Cache-Control "public, max-age=2592000"
+  </FilesMatch>
+  # Pages and data change with every deploy.
+  <FilesMatch "\.(html|xml|json)$">
+    Header set Cache-Control "public, max-age=0, must-revalidate"
+  </FilesMatch>
+</IfModule>

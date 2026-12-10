@@ -1,0 +1,104 @@
+# The website (maurf-website/site): tests, build, SEO audit and Lighthouse on every change to it,
+# then main is deployed to the host. It also rebuilds after every Release run, so a new version,
+# its downloads and its notes (taken from CHANGELOG.md) go live without anyone touching the site.
+# Deploying stays off until the FTP_* settings exist: maurf-website/site/SETUP.md, section 1.
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths: ['maurf-website/site/**', '.github/workflows/website.yml']
+  pull_request:
+    paths: ['maurf-website/site/**', '.github/workflows/website.yml']
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never cancel a deploy halfway through an upload; superseded pull request runs can go.
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: maurf-website/site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: maurf-website/site/package-lock.json
+      - run: npm ci
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build
+        env:
+          # Read-only token for the GitHub API (release data); it only goes to api.github.com.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional repository variables; empty ones add nothing to the page (SETUP.md, section 4).
+          PUBLIC_GOOGLE_SITE_VERIFICATION: ${{ vars.PUBLIC_GOOGLE_SITE_VERIFICATION }}
+          PUBLIC_BING_SITE_VERIFICATION: ${{ vars.PUBLIC_BING_SITE_VERIFICATION }}
+          PUBLIC_ANALYTICS_SRC: ${{ vars.PUBLIC_ANALYTICS_SRC }}
+          PUBLIC_ANALYTICS_SITE_ID: ${{ vars.PUBLIC_ANALYTICS_SITE_ID }}
+      - name: SEO audit
+        run: npm run audit
+      - name: Lighthouse CI
+        run: npx -y @lhci/cli@0.15 autorun
+      - name: Keep Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-reports
+          path: maurf-website/site/.lighthouseci/reports
+          include-hidden-files: true
+          if-no-files-found: ignore
+      # include-hidden-files keeps .htaccess, which the host needs.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: maurf-website/site/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # A fresh runner with only the built files: nothing from npm runs where the FTP password is.
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.FTP_SERVER != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: dist
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - name: Upload to the host over FTPS
+        env:
+          FTP_SERVER: ${{ vars.FTP_SERVER }}
+          FTP_DIR: ${{ vars.FTP_DIR || '/' }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          LFTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          ftp() { lftp --env-password -u "$FTP_USERNAME" -e "set ftp:ssl-force true; set ftp:ssl-protect-data true; set net:max-retries 2; $1; quit" "$FTP_SERVER"; }
+          # mirror --delete removes remote files the build does not have. Refuse to run if FTP_DIR
+          # looks like a hosting account's home folder instead of the website's folder.
+          listing="$(ftp "cd '$FTP_DIR' && cls -1a")"
+          if grep -qxE '(public_html|mail|etc|\.cpanel|\.trash)/?' <<<"$listing"; then
+            echo "::error::$FTP_DIR looks like the hosting account's home folder, not the website's. Set FTP_DIR to the site's folder (for example /public_html), or use an FTP account limited to it. Nothing was uploaded."
+            exit 1
+          fi
+          # .well-known (SSL certificate checks) and cgi-bin belong to the host: never touch them.
+          ftp "mirror --reverse --delete --parallel=4 --exclude '^\.well-known/' --exclude '^cgi-bin/' dist '$FTP_DIR'"
+          echo "Deployed to $FTP_SERVER:$FTP_DIR"

@@ -14,7 +14,7 @@ Installed copies check for updates about 20 seconds after launch and then every 
 
 ### 1.1 The GitHub repository
 
-1. Push this repository to GitHub. Release downloads must be public, so the repository has to be **public**. If you want the code private, publish releases from a separate public repository and run the workflow there.
+1. Push this repository to GitHub. Release downloads must be public. To keep the code private, create a small public repository for releases and set the variable `RELEASES_REPO` (for example `DilazizSingh/maurf-releases`) and the secret `RELEASES_TOKEN` (a fine-grained token with Contents read and write on that repository only). The workflow then publishes installers, manifests and notes there, and builds the app to check for updates there. Move existing users over before making this repository private: `maurf-website/site/SETUP.md`, section 11.
 2. In the repository, open **Settings → Actions → General** and check that Actions are allowed. The workflow gives itself permission to create releases.
 3. You don't need to fill in your repository name anywhere. The workflow builds it into the app (`MAURF_UPDATE_REPO`, set from `github.repository`). Builds you make on your own machine show "This build does not check for updates", which is expected.
 

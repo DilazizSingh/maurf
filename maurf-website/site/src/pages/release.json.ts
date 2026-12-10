@@ -1,5 +1,5 @@
-// The release this build was made with. The release-refresh workflow compares it with GitHub's
-// latest.json and triggers a rebuild when they differ.
+// The release this build was made with, so anyone can check the live site is current
+// (the Website workflow rebuilds it after every release).
 import { releaseData } from '../lib/github.mjs';
 
 export async function GET() {

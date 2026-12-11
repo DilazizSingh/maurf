@@ -16,18 +16,24 @@ import { ProviderLogo } from "@/settings/components/ProviderLogo";
 import {
   Add01Icon,
   ArrowDown01Icon,
+  ArrowUpRight01Icon,
   LayoutThreeColumnIcon,
+  LockIcon,
   MagicWand01Icon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { Command as CommandPrimitive } from "cmdk";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { getProvider } from "../config";
+import { checkAccess } from "../hooks/useModelAccess";
 import {
   pickModel,
   useModelGroups,
   useModelPrefs,
 } from "../hooks/useModelOptions";
+import { isLocked, lockedLine } from "../lib/modelAccess";
 import { loadCaps, refKey, useCapsStore } from "../lib/modelCaps";
 import {
   type ModelGroup,
@@ -54,6 +60,35 @@ const groupClass =
 const badgeClass = "shrink-0 rounded-full px-1.5 text-[10.5px] font-medium";
 const TOP = "__top";
 const rowClass = "gap-2 rounded-md px-2 py-1.5 text-[12px] font-normal";
+const sectionClass =
+  "px-3 pt-2 pb-0.5 text-[10.5px] font-medium tracking-wide text-muted-foreground/80 uppercase";
+
+const usable = (o: ModelOption) => !isLocked(o.access);
+/** Recent ones come first; then these, each grouped by provider. */
+const SECTIONS = [
+  { id: "free", label: "Free", has: (o: ModelOption) => usable(o) && o.free },
+  { id: "paid", label: "Paid", has: (o: ModelOption) => !o.free && o.access === "paid" },
+  {
+    id: "more",
+    label: "More models",
+    has: (o: ModelOption) => usable(o) && !o.free && o.access !== "paid",
+  },
+] as const;
+const newest = (a: ModelOption, b: ModelOption) => (b.created ?? 0) - (a.created ?? 0);
+
+export function AccessBadge({ option }: { option: ModelOption }) {
+  if (option.free)
+    return <span className={cn(badgeClass, "bg-success/12 text-success")}>Free</span>;
+  if (option.access === "paid")
+    return <span className={cn(badgeClass, "bg-muted text-muted-foreground")}>Paid</span>;
+  if (option.access === "checking")
+    return (
+      <span title="Checking whether your key can use it" className="shrink-0">
+        <Spinner className="size-3 text-muted-foreground" />
+      </span>
+    );
+  return null;
+}
 
 export function CodingBadge() {
   return (
@@ -101,7 +136,7 @@ export function ModelPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [lists, setLists] = useState<RemoteLists>({});
-  const groups = useModelGroups(lists);
+  const groups = useModelGroups(lists, true);
   const picked = useRef(false);
   const comparing = useRef(false);
 
@@ -188,7 +223,7 @@ export function ModelSelector({
   anchorRef?: React.RefObject<HTMLElement | null>;
   onCompare?: () => void;
 }) {
-  const connected = useModelGroups().length > 0;
+  const connected = useModelGroups(undefined, true).length > 0;
   const prefs = useModelPrefs();
   const selected = useChatStore((s) => s.selectedModelId);
   const auto = useChatStore((s) => s.autoModel);
@@ -275,6 +310,8 @@ function ModelMenu({
 }) {
   const [query, setQuery] = useState("");
   const [codingOnly, setCodingOnly] = useState(false);
+  const [showLocked, setShowLocked] = useState(false);
+  const [explained, setExplained] = useState<string | null>(null);
   const q = query.trim().toLowerCase();
   const all = useMemo(() => groups.flatMap((g) => g.options), [groups]);
   const prefs = useModelPrefs();
@@ -303,11 +340,19 @@ function ModelMenu({
   const pinned = q
     ? []
     : readRecentKeys().flatMap((k) =>
-        all.filter((o) => o.key === k && matches(o)),
+        all.filter((o) => o.key === k && usable(o) && matches(o)),
       );
-  const shown = groups.map((g) => ({ ...g, hits: g.options.filter(matches) }));
+  const inSection = (has: (o: ModelOption) => boolean) =>
+    groups
+      .map((g) => ({ ...g, hits: g.options.filter((o) => has(o) && matches(o)).sort(newest) }))
+      .filter((g) => g.hits.length > 0);
+  const sections = SECTIONS.map((s) => ({ ...s, groups: inSection(s.has) }));
+  const locked = inSection((o) => !usable(o));
+  const lockedCount = locked.reduce((n, g) => n + g.hits.length, 0);
+  const loading = groups.filter((g) => g.remote && !loaded[g.remote]);
   const searchable = all.length > SEARCH_FROM || !!query || codingOnly;
-  const nothing = shown.every((g) => g.hits.length === 0) && (q || codingOnly);
+  const nothing =
+    sections.every((s) => s.groups.length === 0) && lockedCount === 0 && (q || codingOnly);
 
   const row = (o: ModelOption, value: string, logo = false) => (
     <CommandItem
@@ -327,12 +372,83 @@ function ModelMenu({
       ) : null}
       <span className="min-w-0 flex-1 truncate">{o.label}</span>
       {coding.has(o.key) ? <CodingBadge /> : null}
-      {o.free ? (
-        <span className={cn(badgeClass, "bg-success/12 text-success")}>
-          Free
-        </span>
-      ) : null}
+      <AccessBadge option={o} />
     </CommandItem>
+  );
+
+  // A model the key can't use explains why instead of failing in the chat.
+  const lockedRow = (o: ModelOption) => {
+    const credits = o.access === "needs-credits";
+    const provider = getProvider(o.provider);
+    return [
+      <CommandItem
+        key={`locked:${o.key}`}
+        value={`locked:${o.key}`}
+        onSelect={() => setExplained((k) => (k === o.key ? null : o.key))}
+        title={o.detail}
+        aria-expanded={explained === o.key}
+        className={cn(rowClass, "text-muted-foreground")}
+      >
+        <HugeiconsIcon icon={LockIcon} size={12} strokeWidth={1.75} className="shrink-0" />
+        <span className="min-w-0 flex-1 truncate">{o.label}</span>
+        <span className={cn(badgeClass, "bg-warning/12 text-warning")}>
+          {credits ? "Needs credits" : "Unavailable"}
+        </span>
+      </CommandItem>,
+      explained === o.key ? (
+        <div
+          key={`why:${o.key}`}
+          className="mx-2 mb-1 rounded-md border border-border/60 bg-muted/40 px-2.5 py-2 text-[11px] leading-snug text-muted-foreground"
+        >
+          {credits
+            ? `${o.label} needs a paid plan or credits on ${provider.label}. Your key can't use it yet.`
+            : `Your ${provider.label} key doesn't have access to ${o.label}.`}
+          {credits ? (
+            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
+              <button
+                type="button"
+                onClick={() => void openUrl(provider.billingUrl ?? provider.consoleUrl)}
+                className="inline-flex cursor-pointer items-center gap-0.5 rounded text-brand-strong underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Add credits
+                <HugeiconsIcon icon={ArrowUpRight01Icon} size={11} strokeWidth={1.75} />
+              </button>
+              <button
+                type="button"
+                onClick={() => void checkAccess(o.provider, true)}
+                className="cursor-pointer rounded text-brand-strong underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                I've added credits, check again
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null,
+    ];
+  };
+
+  const providerGroup = (
+    g: ModelGroup & { hits: ModelOption[] },
+    key: string,
+    rows: (o: ModelOption) => React.ReactNode,
+  ) => (
+    <CommandGroup
+      key={key}
+      heading={
+        <>
+          <ProviderLogo provider={g.provider} size={14} className="rounded-[4px]" />
+          {g.label}
+        </>
+      }
+      className={groupClass}
+    >
+      {g.hits.slice(0, ROW_CAP).map(rows)}
+      {g.hits.length > ROW_CAP ? (
+        <p className="px-2 py-1 text-[11px] text-muted-foreground">
+          {g.hits.length - ROW_CAP} more. Search to narrow the list.
+        </p>
+      ) : null}
+    </CommandGroup>
   );
 
   return (
@@ -404,38 +520,45 @@ function ModelMenu({
             {pinned.map((o) => row(o, `recent:${o.key}`, true))}
           </CommandGroup>
         ) : null}
-        {shown.map((g) => {
-          const loading = !!g.remote && !loaded[g.remote];
-          if (g.hits.length === 0 && !(loading && !q)) return null;
-          return (
-            <CommandGroup
-              key={g.provider}
-              heading={
-                <>
-                  <ProviderLogo
-                    provider={g.provider}
-                    size={14}
-                    className="rounded-[4px]"
-                  />
-                  {g.label}
-                </>
-              }
-              className={groupClass}
+        {sections.map((s) =>
+          s.groups.length === 0 ? null : (
+            <div key={s.id}>
+              <p className={sectionClass}>{s.label}</p>
+              {s.groups.map((g) => providerGroup(g, `${s.id}:${g.provider}`, (o) => row(o, o.key)))}
+            </div>
+          ),
+        )}
+        {!q
+          ? loading.map((g) => (
+              <p
+                key={`loading:${g.provider}`}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] text-muted-foreground"
+              >
+                <Spinner className="size-3" /> Loading {g.label} models…
+              </p>
+            ))
+          : null}
+        {lockedCount > 0 ? (
+          <CommandGroup className={groupClass}>
+            <CommandItem
+              value="__locked"
+              onSelect={() => setShowLocked((v) => !v)}
+              aria-expanded={showLocked}
+              className={cn(rowClass, "text-[11.5px] text-muted-foreground")}
             >
-              {g.hits.slice(0, ROW_CAP).map((o) => row(o, o.key))}
-              {g.hits.length > ROW_CAP ? (
-                <p className="px-2 py-1 text-[11px] text-muted-foreground">
-                  {g.hits.length - ROW_CAP} more. Search to narrow the list.
-                </p>
-              ) : null}
-              {loading ? (
-                <p className="flex items-center gap-1.5 px-2 py-1 text-[11px] text-muted-foreground">
-                  <Spinner className="size-3" /> Loading models…
-                </p>
-              ) : null}
-            </CommandGroup>
-          );
-        })}
+              <HugeiconsIcon icon={LockIcon} size={12} strokeWidth={1.75} className="shrink-0" />
+              <span className="min-w-0 flex-1 truncate">
+                {lockedLine(locked.flatMap((g) => g.hits.map((o) => o.access)))}
+              </span>
+              <span className="shrink-0 font-medium text-brand-strong">
+                {showLocked ? "Hide" : "Show"}
+              </span>
+            </CommandItem>
+          </CommandGroup>
+        ) : null}
+        {showLocked
+          ? locked.map((g) => providerGroup(g, `locked:${g.provider}`, lockedRow))
+          : null}
         {nothing ? (
           <p className="px-3 py-5 text-center text-[12px] text-muted-foreground">
             {codingOnly && coding.size === 0

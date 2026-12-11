@@ -28,6 +28,7 @@ import {
   useAiBootstrap,
   useAiLiveBridge,
   useChatStore,
+  useModelAccess,
   useModelGuard,
   useModelRegistry,
   useSelectionAskAi,
@@ -442,6 +443,7 @@ export default function App() {
 
   const { hasComposer, keysLoaded } = useAiBootstrap();
   useModelGuard(keysLoaded);
+  useModelAccess(keysLoaded);
   useModelRegistry(keysLoaded);
 
   const activeTab = tabs.find((t) => t.id === activeId);

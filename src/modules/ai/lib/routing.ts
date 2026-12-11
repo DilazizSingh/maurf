@@ -266,3 +266,14 @@ export async function loadGatewayModels(): Promise<void> {
   await Promise.all(gateways.map(listProviderModels));
   await loadCaps(routingSetup().candidates.map((c) => c.model));
 }
+
+/** The model Auto would give code to, of `options`: the smart default once a
+ *  first key is connected. */
+export async function bestModel(options: ModelOption[]): Promise<ModelOption | undefined> {
+  if (options.length < 2) return options[0];
+  const prefs = usePreferencesStore.getState();
+  const setup = { candidates: options.map((o) => candidate(o, prefs)) };
+  const plan = await invoke<RoutePlan>("ai_route_plan", { setup }).catch(() => null);
+  const key = plan?.tasks.find((t) => t.task === "code")?.automatic;
+  return options.find((o) => o.key === key) ?? options[0];
+}

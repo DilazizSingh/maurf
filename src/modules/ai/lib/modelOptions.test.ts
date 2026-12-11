@@ -1,10 +1,12 @@
 import { expect, it } from "vitest";
-import { compatModelIdForEndpoint } from "../config";
+import { compatModelIdForEndpoint, type ProviderId } from "../config";
 import { EMPTY_PROVIDER_KEYS } from "./keyring";
+import type { Access, AccessReport, AccessReports } from "./modelAccess";
 import {
   buildModelGroups,
   choiceOf,
   describeModel,
+  fallbackOption,
   type ModelPrefs,
   modelLabel,
   modelRef,
@@ -133,4 +135,37 @@ it("runs another of a gateway's models without saving it", () => {
   expect(saved.openrouterModelId).toBe("anthropic/claude-sonnet-5");
   expect(choiceOf("openrouter:anthropic/claude-sonnet-5", saved).prefs).toBe(saved);
   expect(choiceOf("openai/gpt-oss-20b", saved)).toEqual({ modelId: "openai/gpt-oss-20b", prefs: saved });
+});
+
+it("hides models the key may not use, marks free ones, and falls back to free", () => {
+  const apiKeys = { ...EMPTY_PROVIDER_KEYS, nvidia: "k", openai: "k" };
+  const report = (provider: ProviderId, models: Record<string, Access>): AccessReport => ({
+    provider,
+    fingerprint: "f",
+    account: "unknown",
+    models,
+    checkedAt: 1,
+    running: false,
+  });
+  const access: AccessReports = {
+    nvidia: report("nvidia", { "z-ai/glm-5.3-flash": "free", "big/paid": "needs-credits" }),
+    openai: report("openai", { "gpt-5.4-mini": "paid", "gpt-5.5-pro": "unavailable" }),
+  };
+  const remote = {
+    nvidia: [
+      { id: "big/paid", name: "big/paid", free: false },
+      { id: "z-ai/glm-5.3-flash", name: "z-ai/glm-5.3-flash", free: false },
+    ],
+  };
+  const usable = buildModelGroups({ apiKeys, invalid: [], prefs, remote, access }).flatMap((g) => g.options);
+  expect(usable.find((o) => o.remoteId === "big/paid")).toBeUndefined();
+  expect(usable.find((o) => o.modelId === "gpt-5.5-pro")).toBeUndefined();
+  expect(usable.find((o) => o.remoteId === "z-ai/glm-5.3-flash")).toMatchObject({ free: true, access: "free" });
+  expect(usable.find((o) => o.modelId === "gpt-5.4-mini")).toMatchObject({ free: false, access: "paid" });
+
+  const all = buildModelGroups({ apiKeys, invalid: [], prefs, remote, access, locked: true }).flatMap((g) => g.options);
+  expect(all.find((o) => o.remoteId === "big/paid")?.access).toBe("needs-credits");
+  expect(fallbackOption(all)?.remoteId).toBe("z-ai/glm-5.3-flash");
+  expect(fallbackOption(all, { exclude: "nvidia:z-ai/glm-5.3-flash", free: true })).toBeUndefined();
+  expect(fallbackOption(all, { exclude: "nvidia:z-ai/glm-5.3-flash" })?.modelId).toBe("gpt-5.4-mini");
 });

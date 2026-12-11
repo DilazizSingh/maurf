@@ -21,6 +21,7 @@ describe("parseNvidiaModels", () => {
       { id: "nvidia/llama-3.1-nemoguard-8b-topic-control" },
       { id: "nvidia/nvclip" },
       { id: "moonshotai/kimi-k3.1-pro" },
+      { id: "perplexity-ai/pplx-decider-v1.3", supported_endpoints: ["/v1/decisions"] },
       { id: 42 },
       null,
     ]);

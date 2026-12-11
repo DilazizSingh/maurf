@@ -16,6 +16,13 @@ import {
   type TaskType,
 } from "../config";
 import type { ProviderKeys } from "./keyring";
+import {
+  type Access,
+  type AccessReports,
+  accessOf,
+  isLocked,
+  useAccessStore,
+} from "./modelAccess";
 import type { RemoteModel, RemoteProvider } from "./providerModels";
 
 /** One pickable model in the prompt input's selector. */
@@ -32,7 +39,12 @@ export type ModelOption = {
   label: string;
   /** Full name or endpoint: searched, and shown as the tooltip. */
   detail: string;
+  /** Costs nothing: by its price, or as checked for the user's key. */
   free: boolean;
+  /** What the user's key may do with it; unset until checked. */
+  access?: Access;
+  /** Unix seconds it was added, where the provider says. */
+  created?: number;
 };
 
 export type ModelGroup = {
@@ -96,6 +108,7 @@ function remoteOption(provider: RemoteProvider, m: RemoteModel): ModelOption {
     modelId: REMOTE[provider].modelId,
     remoteId: m.id,
     context: m.context,
+    created: m.created,
     provider,
     label: tail(m.id),
     detail: m.name === m.id ? m.id : `${m.name} · ${m.id}`,
@@ -106,18 +119,23 @@ function remoteOption(provider: RemoteProvider, m: RemoteModel): ModelOption {
 /**
  * The models that can run now, grouped by provider in settings order: keyed
  * providers whose key is saved and not rejected, then configured local models
- * and custom endpoints. Providers without a usable setup are left out.
+ * and custom endpoints. Providers without a usable setup are left out, and so
+ * are models the key may not use unless `locked`.
  */
 export function buildModelGroups({
   apiKeys,
   invalid,
   prefs,
   remote = {},
+  access = useAccessStore.getState().reports,
+  locked = false,
 }: {
   apiKeys: ProviderKeys;
   invalid: readonly ProviderId[];
   prefs: ModelPrefs;
   remote?: RemoteLists;
+  access?: AccessReports;
+  locked?: boolean;
 }): ModelGroup[] {
   const groups: ModelGroup[] = [];
   for (const p of PROVIDERS) {
@@ -205,6 +223,13 @@ export function buildModelGroups({
         free: false,
       });
     }
+  }
+  for (const g of groups) {
+    g.options = g.options.flatMap((o) => {
+      const a = accessOf(access, o.provider, o.remoteId ?? o.modelId);
+      if (isLocked(a) && !locked) return [];
+      return [{ ...o, access: a, free: o.free || a === "free" }];
+    });
   }
   return groups.filter((g) => g.options.length > 0 || g.remote);
 }
@@ -340,4 +365,24 @@ export function pushRecentKey(key: string): void {
   } catch {
     // storage may fail in private mode
   }
+}
+
+/** The model to move to: a recent one, else free, else paid, else any usable.
+ *  `free` keeps to free models. */
+export function fallbackOption(
+  options: readonly ModelOption[],
+  { exclude, free = false }: { exclude?: string; free?: boolean } = {},
+): ModelOption | undefined {
+  const pool = options.filter(
+    (o) => o.key !== exclude && !isLocked(o.access) && (!free || o.free),
+  );
+  const recent = readRecentKeys()
+    .map((k) => pool.find((o) => o.key === k))
+    .find(Boolean);
+  return (
+    recent ??
+    pool.find((o) => o.free) ??
+    pool.find((o) => o.access === "paid") ??
+    pool[0]
+  );
 }

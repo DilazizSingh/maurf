@@ -8,18 +8,22 @@ import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import { PROVIDERS, providerNeedsKey } from "../config";
 import { checkProviderKey } from "../lib/keyCheck";
+import { accessOf, CHECKED_PROVIDERS, useAccessStore } from "../lib/modelAccess";
 import {
   buildModelGroups,
+  fallbackOption,
   type ModelGroup,
   type ModelOption,
   type ModelPrefs,
   modelLabel,
+  modelRef,
   providerOfModel,
   pushRecentKey,
   type RemoteLists,
-  readRecentKeys,
   selectedOptionKey,
 } from "../lib/modelOptions";
+import { knownModels } from "../lib/providerModels";
+import { bestModel } from "../lib/routing";
 import { readStoredModelId, useChatStore } from "../store/chatStore";
 
 const pickPrefs = (s: ModelPrefs): ModelPrefs => ({
@@ -44,21 +48,35 @@ export function useModelPrefs(): ModelPrefs {
 
 const NO_LISTS: RemoteLists = {};
 
-/** Connected models, live: keys, rejections and settings all update it. */
-export function useModelGroups(remote: RemoteLists = NO_LISTS): ModelGroup[] {
+/** Connected models, live: keys, rejections, settings and checks all update
+ *  it. `locked` adds those the key may not use. */
+export function useModelGroups(remote: RemoteLists = NO_LISTS, locked = false): ModelGroup[] {
   const apiKeys = useChatStore((s) => s.apiKeys);
   const invalid = useChatStore((s) => s.invalidProviders);
+  const access = useAccessStore((s) => s.reports);
   const prefs = useModelPrefs();
   return useMemo(
-    () => buildModelGroups({ apiKeys, invalid, prefs, remote }),
-    [apiKeys, invalid, prefs, remote],
+    () => buildModelGroups({ apiKeys, invalid, prefs, remote, access, locked }),
+    [apiKeys, invalid, prefs, remote, access, locked],
   );
 }
 
+/** Set while the first key is new and Maurf still picks its model. */
+const firstPick = { pending: false };
+
 /** The user picks a model for the chat, which ends Auto. */
 export function pickModel(o: ModelOption): void {
+  firstPick.pending = false;
   selectModel(o);
   useChatStore.getState().setAutoModel(false);
+}
+
+/** The usable models, gateways' whole lists included once loaded. */
+export function usableOptions(): ModelOption[] {
+  const { apiKeys, invalidProviders: invalid } = useChatStore.getState();
+  const prefs = usePreferencesStore.getState();
+  const remote = { openrouter: knownModels("openrouter"), nvidia: knownModels("nvidia") };
+  return buildModelGroups({ apiKeys, invalid, prefs, remote }).flatMap((g) => g.options);
 }
 
 /** The chat selection, plus a gateway's model. */
@@ -107,6 +125,7 @@ export function useModelGuard(keysLoaded: boolean): void {
   // One request per saved key at launch (NVIDIA's test uses one request of its
   // free allowance). Only a clear rejection counts; offline keeps the key.
   const tested = useRef(false);
+  const access = useAccessStore((s) => s.reports);
   useEffect(() => {
     if (!keysLoaded || tested.current) return;
     tested.current = true;
@@ -131,22 +150,64 @@ export function useModelGuard(keysLoaded: boolean): void {
     const prefs = usePreferencesStore.getState();
     const key = selectedOptionKey(selected, prefs);
     if (options.length === 0 || options.some((o) => o.key === key)) return;
-    const recent = readRecentKeys();
-    const next =
-      recent.map((k) => options.find((o) => o.key === k)).find(Boolean) ??
-      options[0];
+    const next = fallbackOption(options);
+    if (!next) return;
     const provider = providerOfModel(selected);
     const rejected =
       provider !== null &&
       useChatStore.getState().invalidProviders.includes(provider);
+    const ref = modelRef(selected, prefs);
+    const locked = provider && accessOf(access, ref.provider, ref.model);
     selectModel(next);
-    // Auto only falls back to it.
-    if (useChatStore.getState().autoModel) return;
+    // Auto only falls back to it, and a first key's model is still being picked.
+    if (useChatStore.getState().autoModel || firstPick.pending) return;
     toast(`Switched to ${next.label}`, {
       id: "model-fallback",
       description: `${modelLabel(selected, prefs)} is unavailable: ${
-        rejected ? "its API key was rejected" : "its provider isn't connected"
+        rejected
+          ? "its API key was rejected"
+          : locked === "needs-credits"
+            ? "it needs a paid plan or credits"
+            : locked === "unavailable"
+              ? "your key can't use it"
+              : "its provider isn't connected"
       }.`,
     });
-  }, [keysLoaded, prefsHydrated, groups, selected]);
+  }, [keysLoaded, prefsHydrated, groups, selected, access]);
+
+  // The first key: once its models are checked, the best free one (else the
+  // best paid one) is picked, so the user can start prompting.
+  const known = useRef(false);
+  useEffect(() => {
+    if (!keysLoaded || !prefsHydrated || known.current) return;
+    known.current = true;
+    firstPick.pending = groups.length === 0;
+  }, [keysLoaded, prefsHydrated, groups]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new models and new checks re-run it; the rest is read fresh
+  useEffect(() => {
+    if (!firstPick.pending) return;
+    const options = usableOptions();
+    const free = options.filter((o) => o.free);
+    const pool = free.length > 0 ? free : options.filter((o) => o.access === "paid");
+    if (pool.length === 0) return;
+    const { apiKeys } = useChatStore.getState();
+    const done = CHECKED_PROVIDERS.every((p) => !apiKeys[p] || access[p]?.running === false);
+    // A free model that works now, while the rest are checked.
+    if (!done) {
+      const key = selectedOptionKey(useChatStore.getState().selectedModelId, usePreferencesStore.getState());
+      if (!pool.some((o) => o.key === key)) selectModel(fallbackOption(pool) ?? pool[0]);
+      return;
+    }
+    void bestModel(pool).then((best) => {
+      if (!best || !firstPick.pending) return;
+      firstPick.pending = false;
+      selectModel(best);
+      toast(`Ready: ${best.label}`, {
+        id: "model-fallback",
+        description: best.free
+          ? "A free model that works with your key. Change it any time in the model menu."
+          : "The best model your key can use. Change it any time in the model menu.",
+      });
+    });
+  }, [groups, access]);
 }

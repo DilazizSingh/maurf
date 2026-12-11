@@ -16,6 +16,7 @@ import { MaurfLogo } from "@/components/MaurfLogo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { AgentsSection } from "@/settings/sections/AgentsSection";
+import { ProviderLogo } from "@/settings/components/ProviderLogo";
 import { ModelsSection } from "@/settings/sections/ModelsSection";
 import { useComposer } from "../lib/composer";
 import { useBoardStore } from "../store/boardStore";
@@ -28,6 +29,7 @@ import { ComposerActions, ModelDropdown } from "./AiStatusBarControls";
 import { ChipsRow } from "./ChipsRow";
 import { ImagePreview, ImageTray, useFileDrop, VisionWarning } from "./ImageAttachments";
 import { ContextUsed } from "./ContextUsed";
+import { FreeProviderTip } from "./FreeProviderTip";
 import { StaleContextNotice } from "./StaleContextNotice";
 import { HistoryView } from "./HistoryView";
 import { ProjectView } from "./ProjectView";
@@ -172,7 +174,7 @@ export function AiAgentPanel({ hasComposer }: Props) {
           </div>
         </div>
       ) : !hasComposer ? (
-        <Onboarding onOpenSettings={() => setView("settings")} />
+        <Onboarding />
       ) : sessionId ? (
         <ChatWithComposer sessionId={sessionId} />
       ) : (
@@ -256,51 +258,48 @@ function HeaderButton({
   );
 }
 
-const STEPS = [
-  "Choose a provider",
-  "Paste your API key",
-  "Pick a model and start prompting",
-];
+const FREE_START = [
+  { id: "nvidia", label: "NVIDIA NIM" },
+  { id: "openrouter", label: "OpenRouter" },
+] as const;
 
-function Onboarding({ onOpenSettings }: { onOpenSettings: () => void }) {
+/** First run: the two providers with free models, each one click from its key field. */
+function Onboarding() {
+  const open = useChatStore((s) => s.openAiSettings);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
       <div className="mx-auto flex max-w-sm flex-col gap-5">
         <MaurfLogo className="size-11 rounded-xl" />
         <div>
-          <h2 className="text-[17px] font-semibold tracking-tight">Add an API key to start</h2>
+          <h2 className="text-[17px] font-semibold tracking-tight">Start free: connect NVIDIA NIM or OpenRouter</h2>
           <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
-            Maurf needs a model provider key to run the agent. It takes less than a minute.
+            Both have free models with generous limits. Get a free API key, paste it, and Maurf picks a model that works
+            with it. Takes a minute.
           </p>
         </div>
-        <ol className="flex flex-col gap-2">
-          {STEPS.map((step, i) => (
-            <li key={step} className="flex items-center gap-2.5 text-[13px]">
-              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-brand-strong/15 text-[11px] font-semibold text-brand-strong">
-                {i + 1}
+        <div className="flex flex-col gap-2">
+          {FREE_START.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => open(p.id)}
+              className="flex h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-card px-3 text-left outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ProviderLogo provider={p.id} />
+              <span className="flex-1 text-[13px] font-medium">Connect {p.label}</span>
+              <span className="shrink-0 rounded-full bg-success/12 px-2 py-0.5 text-[11px] font-medium text-success">
+                Free models
               </span>
-              {step}
-            </li>
+            </button>
           ))}
-        </ol>
+        </div>
         <button
           type="button"
-          onClick={onOpenSettings}
-          className="h-9 cursor-pointer rounded-md bg-primary px-4 text-[13px] font-semibold text-primary-foreground outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          onClick={() => open()}
+          className="self-start rounded text-[12px] text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Add API Key
+          Use another provider
         </button>
-        <div className="flex flex-col gap-2">
-          <p className="text-[12px] font-medium text-muted-foreground">Or paste a key here</p>
-          <ModelsSection variant="onboarding" />
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="self-start rounded text-[12px] text-brand-strong underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            More providers and local models
-          </button>
-        </div>
       </div>
     </div>
   );
@@ -357,6 +356,7 @@ function ChatWithComposer({ sessionId }: { sessionId: string }) {
       <PlanBoard sessionId={sessionId} />
       <div className="shrink-0 border-t border-border px-3 pt-2 pb-2.5">
         <div className="flex flex-col gap-2">
+          <FreeProviderTip />
           <LeftoverNotice />
           <TeamNotice />
           <StaleContextNotice sessionId={sessionId} />

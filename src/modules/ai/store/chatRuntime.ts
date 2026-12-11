@@ -17,6 +17,7 @@ import type { Preferences } from "@/modules/settings/store";
 import { BUILTIN_AGENTS, ROLE_PREFIX } from "../lib/agents";
 import type { AgentRole } from "../lib/native";
 import { boardOfChild } from "./boardStore";
+import { accessOf, isLocked, useAccessStore } from "../lib/modelAccess";
 import { isCategory, type ModelCategory, refKey, useCapsStore } from "../lib/modelCaps";
 import {
   buildModelGroups,
@@ -154,7 +155,8 @@ export function roleModel(
   if (isCategory(id)) return connectedModel(id);
   if (!isKnownModelId(id)) return null;
   const provider = getModel(id).provider;
-  return providerNeedsKey(provider) && !apiKeys[provider] ? null : id;
+  const refused = isLocked(accessOf(useAccessStore.getState().reports, provider, id));
+  return refused || (providerNeedsKey(provider) && !apiKeys[provider]) ? null : id;
 }
 
 /** The model a chat's next request uses: its task's specialist may pin one, and

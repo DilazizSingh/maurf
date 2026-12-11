@@ -10,6 +10,8 @@ export type RemoteModel = {
   free: boolean;
   /** Context window in tokens, where the list says. */
   context?: number;
+  /** Unix seconds it was added, where the list says: newer ones go first. */
+  created?: number;
 };
 
 const ids = (provider: RemoteProvider, list: string[]): RemoteModel[] =>
@@ -50,8 +52,12 @@ const NVIDIA_NON_CHAT =
 export function parseNvidiaModels(data: readonly unknown[]): RemoteModel[] {
   return data
     .flatMap((raw) => {
-      const id = (raw as { id?: unknown } | null)?.id;
-      return typeof id === "string" && !NVIDIA_NON_CHAT.test(id)
+      const m = raw as { id?: unknown; supported_endpoints?: unknown } | null;
+      const id = m?.id;
+      // Where the list names its endpoints, chat has to be one.
+      const ends = m?.supported_endpoints;
+      const chats = !Array.isArray(ends) || ends.some((e) => String(e).endsWith("/chat/completions"));
+      return typeof id === "string" && chats && !NVIDIA_NON_CHAT.test(id)
         ? [{ id, name: id, free: false }]
         : [];
     })
@@ -64,6 +70,7 @@ export function parseOpenRouterModels(data: readonly unknown[]): RemoteModel[] {
       id?: unknown;
       name?: unknown;
       context_length?: unknown;
+      created?: unknown;
       pricing?: { prompt?: unknown; completion?: unknown };
     } | null;
     // :batch variants are for offline batch jobs, not interactive chat.
@@ -78,6 +85,7 @@ export function parseOpenRouterModels(data: readonly unknown[]): RemoteModel[] {
         free,
         context:
           typeof m.context_length === "number" ? m.context_length : undefined,
+        created: typeof m.created === "number" ? m.created : undefined,
       },
     ];
   });

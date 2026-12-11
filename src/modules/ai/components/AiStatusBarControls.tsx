@@ -28,6 +28,7 @@ import {
   GoogleGeminiIcon,
   GpuIcon,
   Grok02Icon,
+  LockIcon,
   MagicWand01Icon,
   MistralIcon,
   Mic01Icon,
@@ -40,11 +41,13 @@ import {
   Tick01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   compatModelIdForEndpoint,
   getCompatModelInfo,
   getModel,
+  getProvider,
   isCompatModelId,
   MODELS,
   providerNeedsKey,
@@ -55,7 +58,9 @@ import {
   type ModelInfo,
   type ProviderId,
 } from "../config";
+import { checkAccess } from "../hooks/useModelAccess";
 import { useModelPrefs } from "../hooks/useModelOptions";
+import { type Access, accessOf, isLocked, lockedLine, useAccessStore } from "../lib/modelAccess";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { ATTACH_EXTENSIONS, useComposer } from "../lib/composer";
 import { loadCaps, refKey, useCapsStore } from "../lib/modelCaps";
@@ -200,7 +205,19 @@ export function ModelDropdown() {
   const [search, setSearch] = useState("");
   const [activeProvider, setActiveProvider] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("all");
+  const [showLocked, setShowLocked] = useState(false);
+  const [explained, setExplained] = useState<ModelInfo | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const reports = useAccessStore((s) => s.reports);
+  const accessFor = (id: string): Access | undefined => {
+    if (isCompatModelId(id)) return undefined;
+    const ref = modelRef(id, prefs);
+    return accessOf(reports, ref.provider, ref.model);
+  };
+  const freeOf = (id: string) => {
+    const ref = modelRef(id, prefs);
+    return accessFor(id) === "free" || (ref.provider === "openrouter" && ref.model.endsWith(":free"));
+  };
   const currentProviderHasKey = isCompatModelId(selected)
     ? true
     : providerNeedsKey(current.provider)
@@ -253,6 +270,7 @@ export function ModelDropdown() {
 
   const COMPAT_PROVIDER_ID = "__compat__";
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: accessFor and freeOf read reports and prefs
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     let pool: readonly ModelInfo[] = allModels;
@@ -282,8 +300,16 @@ export function ModelDropdown() {
           (m.tags?.some((t) => t.includes(q)) ?? false),
       );
     }
-    return pool;
-  }, [activeProvider, allModels, codingIds, favoriteIds, recentIds, search, tab]);
+    // Recent ones still usable, then free, then paid; the rest wait behind a line.
+    const rank = (m: ModelInfo) => {
+      const recent = recentIds.indexOf(m.id);
+      if (tab === "all" && recent >= 0) return recent - recentIds.length;
+      return freeOf(m.id) ? 0 : accessFor(m.id) === "paid" ? 1 : 2;
+    };
+    const ordered = pool.filter((m) => !isLocked(accessFor(m.id)));
+    if (tab !== "recent") ordered.sort((a, b) => rank(a) - rank(b));
+    return { usable: ordered, locked: pool.filter((m) => isLocked(accessFor(m.id))) };
+  }, [activeProvider, allModels, codingIds, favoriteIds, recentIds, search, tab, reports, prefs]);
 
   return (
     <DropdownMenu>
@@ -446,7 +472,7 @@ export function ModelDropdown() {
                 </span>
               </DropdownMenuItem>
             ) : null}
-            {filtered.length === 0 ? (
+            {filtered.usable.length === 0 && filtered.locked.length === 0 ? (
               <div className="flex items-center justify-center px-4 py-10 text-xs text-muted-foreground/70">
                 {tab === "favorites"
                   ? "No favorites yet — star a model to pin it here."
@@ -455,10 +481,12 @@ export function ModelDropdown() {
                     : "No models match."}
               </div>
             ) : (
-              filtered.map((m) => (
+              filtered.usable.map((m) => (
                 <ModelRow
                   key={m.id}
                   model={m}
+                  access={accessFor(m.id)}
+                  free={freeOf(m.id)}
                   selected={!auto && m.id === selected}
                   hasKey={
                     isCompatModelId(m.id) ||
@@ -479,6 +507,41 @@ export function ModelDropdown() {
                 />
               ))
             )}
+            {filtered.locked.length > 0 ? (
+              <DropdownMenuItem
+                onSelect={(e) => {
+                  e.preventDefault();
+                  setShowLocked((v) => !v);
+                }}
+                className="mx-1 my-0.5 flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[11.5px] text-muted-foreground"
+              >
+                <HugeiconsIcon icon={LockIcon} size={12} strokeWidth={1.75} className="shrink-0" />
+                <span className="min-w-0 flex-1 truncate">
+                  {lockedLine(filtered.locked.map((m) => accessFor(m.id)))}
+                </span>
+                <span className="shrink-0 font-medium text-brand-strong">
+                  {showLocked ? "Hide" : "Show"}
+                </span>
+              </DropdownMenuItem>
+            ) : null}
+            {showLocked
+              ? filtered.locked.map((m) => (
+                  <ModelRow
+                    key={`locked:${m.id}`}
+                    model={m}
+                    access={accessFor(m.id)}
+                    free={false}
+                    selected={false}
+                    hasKey
+                    favorite={favoriteIds.includes(m.id)}
+                    coding={codingIds.has(m.id)}
+                    showProviderIcon={activeProvider === null}
+                    onPick={() => setExplained((x) => (x?.id === m.id ? null : m))}
+                    onToggleFavorite={() => void toggleFavoriteModel(m.id)}
+                  />
+                ))
+              : null}
+            {showLocked && explained ? <LockedNote model={explained} access={accessFor(explained.id)} /> : null}
           </div>
         </div>
       </DropdownMenuContent>
@@ -588,8 +651,41 @@ function ProviderConfigureCTA({ providerId }: { providerId: ProviderId }) {
   );
 }
 
+/** Why a locked model can't be picked, and where to fix it. */
+function LockedNote({ model, access }: { model: ModelInfo; access: Access | undefined }) {
+  const provider = getProvider(model.provider);
+  const credits = access === "needs-credits";
+  return (
+    <div className="mx-2 my-1 rounded-md border border-border/60 bg-muted/40 px-2.5 py-2 text-[11px] leading-snug text-muted-foreground">
+      {credits
+        ? `${model.label} needs a paid plan or credits on ${provider.label}. Your key can't use it yet.`
+        : `Your ${provider.label} key doesn't have access to ${model.label}.`}
+      {credits ? (
+        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
+          <button
+            type="button"
+            onClick={() => void openUrl(provider.billingUrl ?? provider.consoleUrl)}
+            className="cursor-pointer rounded text-brand-strong underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Add credits
+          </button>
+          <button
+            type="button"
+            onClick={() => void checkAccess(model.provider, true)}
+            className="cursor-pointer rounded text-brand-strong underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            I've added credits, check again
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function ModelRow({
   model,
+  access,
+  free,
   selected,
   hasKey,
   favorite,
@@ -599,6 +695,8 @@ function ModelRow({
   onToggleFavorite,
 }: {
   model: ModelInfo;
+  access: Access | undefined;
+  free: boolean;
   selected: boolean;
   hasKey: boolean;
   favorite: boolean;
@@ -661,6 +759,18 @@ function ModelRow({
       </div>
 
       {coding ? <CodingBadge /> : null}
+      {isLocked(access) ? (
+        <span className="flex shrink-0 items-center gap-1 rounded-full bg-warning/12 px-1.5 text-[10.5px] font-medium text-warning">
+          <HugeiconsIcon icon={LockIcon} size={10} strokeWidth={2} />
+          {access === "needs-credits" ? "Needs credits" : "Unavailable"}
+        </span>
+      ) : free ? (
+        <span className="shrink-0 rounded-full bg-success/12 px-1.5 text-[10.5px] font-medium text-success">Free</span>
+      ) : access === "paid" ? (
+        <span className="shrink-0 rounded-full bg-muted px-1.5 text-[10.5px] font-medium text-muted-foreground">Paid</span>
+      ) : access === "checking" ? (
+        <Spinner className="size-3 shrink-0 text-muted-foreground" />
+      ) : null}
       <CapabilityBars caps={model.capabilities} />
 
       {selected ? (

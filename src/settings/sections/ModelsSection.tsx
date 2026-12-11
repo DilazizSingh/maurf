@@ -52,6 +52,8 @@ import {
   setCustomEndpointKey,
   setKey,
 } from "@/modules/ai/lib/keyring";
+import { checkAccess } from "@/modules/ai/hooks/useModelAccess";
+import { CHECKED_PROVIDERS, useAccessStore } from "@/modules/ai/lib/modelAccess";
 import { useCapsStore } from "@/modules/ai/lib/modelCaps";
 import { checkModel, endpointTarget } from "@/modules/ai/lib/modelTarget";
 import {
@@ -171,19 +173,34 @@ function reportPartialRemovalError(error: unknown): void {
 const isRemoteProvider = (id: ProviderId): id is RemoteProvider =>
   id === "openrouter" || id === "nvidia";
 
-/** First-run providers shown inline in the AI panel. */
-const ONBOARDING_PROVIDERS: readonly ProviderId[] = ["openai", "anthropic", "google"];
+/** Free models, and a key in a minute: shown first. */
+const START_FREE: readonly ProviderId[] = ["nvidia", "openrouter"];
 
-export function ModelsSection({
-  variant = "full",
-}: {
-  /** "onboarding": only the headline providers' key cards, for first run. */
-  variant?: "full" | "onboarding";
-} = {}) {
+/** What a row says about price, under its name. */
+const ROW_NOTE: Partial<Record<ProviderId, { badge: string; blurb?: string }>> = {
+  nvidia: { badge: "Free models", blurb: "Free models with generous limits. Takes a minute to set up." },
+  openrouter: { badge: "Free models", blurb: "Free models with generous limits. Takes a minute to set up." },
+  google: { badge: "Free tier" },
+  lmstudio: { badge: "Free, runs on your computer" },
+  mlx: { badge: "Free, runs on your computer" },
+  ollama: { badge: "Free, runs on your computer" },
+};
+
+export function ModelsSection() {
   const [keys, setKeys] = useState<KeysMap | null>(null);
   const [epKeys, setEpKeys] = useState<CustomEndpointKeys>({});
   // The one expanded row: a provider id, or "ep:<endpoint id>".
   const [open, setOpen] = useState<string | null>(null);
+  // The chat asked for a provider's card (first run, the free-provider tip).
+  const asked = useChatStore((s) => s.settingsProvider);
+  useEffect(() => {
+    if (!asked) return;
+    setOpen(asked);
+    useChatStore.setState({ settingsProvider: null });
+    requestAnimationFrame(() =>
+      document.getElementById(`provider-row-${asked}`)?.scrollIntoView({ block: "nearest" }),
+    );
+  }, [asked]);
 
   const defaultModel = usePreferencesStore((s) => s.defaultModelId);
   const lmstudioBaseURL = usePreferencesStore((s) => s.lmstudioBaseURL);
@@ -382,28 +399,12 @@ export function ModelsSection({
   if (!keys) {
     return <div className="text-[12px] text-muted-foreground">Loading…</div>;
   }
-  if (variant === "onboarding") {
-    return (
-      <div className="flex flex-col gap-2">
-        {PROVIDERS.filter((p) => ONBOARDING_PROVIDERS.includes(p.id)).map((p) => (
-          <ProviderKeyCard
-            key={p.id}
-            provider={p}
-            currentKey={keys[p.id]}
-            onSave={(v) => onSaveKey(p.id, v)}
-            onClear={() => onClearKey(p.id).catch(reportCredentialRemovalError)}
-          />
-        ))}
-      </div>
-    );
-  }
-
   const configuredIds = new Set(
     PROVIDERS.filter((p) => isConfigured(p.id)).map((p) => p.id),
   );
-  const cloudProviders = PROVIDERS.filter((p) => !isLocalProvider(p.id));
-  const localProviders = PROVIDERS.filter(
-    (p) => isLocalProvider(p.id) && p.id !== "openai-compatible",
+  const startFree = PROVIDERS.filter((p) => START_FREE.includes(p.id));
+  const moreProviders = PROVIDERS.filter(
+    (p) => !START_FREE.includes(p.id) && p.id !== "openai-compatible",
   );
 
   const removeProvider = async (id: ProviderId) => {
@@ -464,6 +465,9 @@ export function ModelsSection({
               : undefined
           }
         />
+        {keys[p.id] && CHECKED_PROVIDERS.includes(p.id) ? (
+          <ModelAccessRow provider={p.id} />
+        ) : null}
         {remoteId && keys[remoteId] ? (
           <RemoteModelPicker
             provider={remoteId}
@@ -480,6 +484,8 @@ export function ModelsSection({
   const providerRow = (p: ProviderInfo) => (
     <ProviderRow
       key={p.id}
+      id={`provider-row-${p.id}`}
+      note={ROW_NOTE[p.id]}
       title={p.label}
       subtitle={
         isRemoteProvider(p.id)
@@ -503,15 +509,22 @@ export function ModelsSection({
       />
 
       <div className="flex flex-col gap-2">
-        <Label>Cloud providers</Label>
+        <Label>Start free</Label>
         <div className="flex flex-col gap-1.5">
-          {cloudProviders.map(providerRow)}
+          {startFree.map(providerRow)}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label>More providers</Label>
+        <div className="flex flex-col gap-1.5">
+          {moreProviders.map(providerRow)}
         </div>
       </div>
 
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
-          <Label>Local & custom</Label>
+          <Label>Custom models</Label>
           <Button
             size="sm"
             variant="outline"
@@ -523,7 +536,6 @@ export function ModelsSection({
           </Button>
         </div>
         <div className="flex flex-col gap-1.5">
-          {localProviders.map(providerRow)}
           {customEndpoints.map((ep) => (
             <ProviderRow
               key={ep.id}
@@ -613,6 +625,49 @@ export function ModelsSection({
   );
 }
 
+/** What the key may use, as checked, and the way to check again. */
+function ModelAccessRow({ provider }: { provider: ProviderId }) {
+  const report = useAccessStore((s) => s.reports[provider]);
+  const [asked, setAsked] = useState(false);
+  if (!report) return null;
+  const count = (a: string) => Object.values(report.models).filter((m) => m === a).length;
+  const parts = [
+    [count("free"), "free"],
+    [count("paid"), "paid"],
+    [count("needs-credits"), count("needs-credits") === 1 ? "needs credits" : "need credits"],
+    [count("unavailable"), "unavailable"],
+  ].flatMap(([n, what]) => (n ? [`${n} ${what}`] : []));
+  const checking = report.running || count("checking") > 0;
+  const recheck = () => {
+    setAsked(true);
+    void checkAccess(provider, true).finally(() => setAsked(false));
+  };
+  return (
+    <div className="flex flex-col items-start gap-1.5 text-[11.5px] text-muted-foreground">
+      <span className="inline-flex items-center gap-1.5" aria-live="polite">
+        {checking ? <Spinner className="size-3" /> : null}
+        {checking
+          ? "Checking which models your key can use…"
+          : report.account === "no-credits"
+            ? `No credits on this account. ${parts.join(" · ")}`
+            : parts.length > 0
+              ? `Models: ${parts.join(" · ")}`
+              : "Models not checked yet."}
+      </span>
+      <span className="flex flex-wrap gap-1.5">
+        <Button size="sm" variant="outline" disabled={checking || asked} onClick={recheck} className="h-7 px-2.5 text-[11.5px]">
+          Re-check models
+        </Button>
+        {count("needs-credits") > 0 ? (
+          <Button size="sm" variant="ghost" disabled={checking || asked} onClick={recheck} className="h-7 px-2 text-[11.5px]">
+            I've added credits, check again
+          </Button>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
 /** Every built-in model; usable only once its provider has a key. */
 function AvailableModels({ configuredIds }: { configuredIds: Set<ProviderId> }) {
   const anyKey = configuredIds.size > 0;
@@ -672,6 +727,8 @@ const ROW_STATUS: Record<RowStatus, { text: string; dot: string }> = {
 /** One provider as a logo button that expands inline into its settings. Only
  *  the parent decides which row is open, so one is open at a time. */
 function ProviderRow({
+  id,
+  note,
   title,
   subtitle,
   logo,
@@ -680,6 +737,9 @@ function ProviderRow({
   onToggle,
   children,
 }: {
+  id?: string;
+  /** A price badge, and a line under the name. */
+  note?: { badge: string; blurb?: string };
   title: string;
   subtitle?: string;
   logo: React.ReactNode;
@@ -692,6 +752,7 @@ function ProviderRow({
   const s = ROW_STATUS[status];
   return (
     <div
+      id={id}
       className={cn(
         "rounded-lg border bg-card transition-colors duration-[var(--dur-fast)]",
         open ? "border-border" : "border-border/60",
@@ -702,11 +763,26 @@ function ProviderRow({
         aria-expanded={open}
         aria-controls={panelId}
         onClick={onToggle}
-        className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
+        className={cn(
+          "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
+          note?.blurb ? "min-h-10 py-2" : "h-10",
+        )}
       >
         {logo}
-        <span className="shrink-0 text-[12.5px] font-medium">{title}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-muted-foreground">
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex items-center gap-1.5">
+            <span className="shrink-0 text-[12.5px] font-medium">{title}</span>
+            {note ? (
+              <span className="truncate rounded-full bg-success/12 px-1.5 text-[10.5px] font-medium text-success">
+                {note.badge}
+              </span>
+            ) : null}
+          </span>
+          {note?.blurb ? (
+            <span className="text-[11px] leading-snug text-muted-foreground">{note.blurb}</span>
+          ) : null}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-right font-mono text-[10.5px] text-muted-foreground">
           {subtitle?.trim()}
         </span>
         <Tooltip>

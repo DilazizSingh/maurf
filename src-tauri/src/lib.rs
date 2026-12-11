@@ -571,6 +571,7 @@ pub fn run() {
             net::ai_http_ack,
             modules::ai_providers::ai_model_stream,
             modules::ai_providers::ai_provider_check,
+            modules::ai_providers::access::ai_access_check,
             modules::usage::usage_summary,
             modules::usage::usage_spend,
             modules::usage::usage_settings,

@@ -162,7 +162,10 @@ type StoreState = {
   aiView: AiView;
   setAiView: (view: AiView) => void;
   /** Opens the docked AI panel on Models & API Keys. */
-  openAiSettings: () => void;
+  /** Opens AI settings, with a provider's card expanded when one is named. */
+  openAiSettings: (provider?: ProviderId) => void;
+  /** The card to expand when settings open next; taken by Models & API Keys. */
+  settingsProvider: ProviderId | null;
   openMemory: () => void;
   openScores: () => void;
   openUsage: () => void;
@@ -383,8 +386,14 @@ export const useChatStore = create<StoreState>((set, get) => ({
   panelOpen: readPanelOpen(),
   aiView: "chat",
   setAiView: (aiView) => set({ aiView }),
-  openAiSettings: () =>
-    set({ panelOpen: true, aiView: "settings", mini: { open: false } }),
+  openAiSettings: (provider) =>
+    set({
+      panelOpen: true,
+      aiView: "settings",
+      mini: { open: false },
+      settingsProvider: provider ?? null,
+    }),
+  settingsProvider: null,
   openMemory: () =>
     set({ panelOpen: true, aiView: "memory", mini: { open: false } }),
   openScores: () =>

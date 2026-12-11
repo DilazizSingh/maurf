@@ -89,6 +89,11 @@ const BUILT_IN: &[(&str, &str, f64, f64, Option<f64>)] = &[
     ("deepseek", "deepseek-reasoner", 0.55, 2.19, Some(0.14)),
 ];
 
+/// Dollars for a million tokens in and out, from the built-in list.
+pub fn list_price(provider: &str, model: &str) -> Option<f64> {
+    built_in(provider, model).map(|p| p.input + p.output)
+}
+
 fn built_in(provider: &str, model: &str) -> Option<Price> {
     BUILT_IN
         .iter()

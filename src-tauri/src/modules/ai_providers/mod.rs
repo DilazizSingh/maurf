@@ -7,6 +7,7 @@
 //! Keys arrive with each call from the OS keychain by way of the app's memory.
 //! Nothing here logs, stores or echoes them.
 
+pub mod access;
 mod anthropic;
 pub mod call;
 pub mod catalog;
@@ -67,7 +68,7 @@ enum Format {
 }
 
 /// The model to call and the user's settings for it. No `Debug`: it holds keys.
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Target {
     provider: String,
@@ -227,7 +228,7 @@ impl Failure {
                 format!("{label} rejected the API key. Paste a new one {WHERE}.")
             };
             (Some("invalid_api_key".to_owned()), advice)
-        } else if status == 402 || code.as_deref() == Some("insufficient_quota") {
+        } else if needs_credits(status, code.as_deref(), body) {
             (Some("insufficient_quota".to_owned()), or(&format!("Your {label} account is out of credits.")))
         } else {
             match status {
@@ -306,6 +307,17 @@ fn explain(body: &str) -> (Option<String>, String) {
     let fields = [error, &error["message"], &parsed["detail"], &parsed["message"], &parsed["title"]];
     let detail = fields.into_iter().find_map(text).unwrap_or_default();
     (code, detail)
+}
+
+/// Out of credits or quota, or a free tier without this model: paying helps,
+/// waiting doesn't. Gemini says the latter with `limit: 0`.
+fn needs_credits(status: u16, code: Option<&str>, body: &str) -> bool {
+    static PAY: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i)insufficient_quota|credit_balance_exhausted|credit balance is too low|billing_error|insufficient credits|spend_limit|\blimit: 0(?:[,\s]|$)|"quotaValue":\s*"0""#)
+            .expect("billing pattern")
+    });
+    // OpenRouter's in-flight budget clears on its own.
+    !body.contains("in_flight") && (status == 402 || code == Some("insufficient_quota") || PAY.is_match(body))
 }
 
 /// Google and xAI answer a wrong key with 400, not 401.
@@ -606,6 +618,7 @@ pub async fn ai_model_stream(
             }
             Err(failure) => {
                 metered.failed();
+                access::learn(&app, &target, &failure);
                 failure.reply()
             }
         })
@@ -704,13 +717,18 @@ async fn check(target: &Target) -> Result<(), Failure> {
         }
         return Err(Failure::refused(target, status.as_u16(), Headers::new(), &error_body(response).await));
     }
+    open(target, &hello()).await.map(drop)
+}
+
+/// The smallest prompt worth sending: fixed text, never the user's.
+fn hello() -> Call {
     let hello = Part::Text { text: "hi".into(), options: Value::Null };
-    let call = Call {
+    Call {
         prompt: vec![Message::User { content: vec![hello], options: Value::Null }],
+        // OpenAI refuses fewer.
         max_output_tokens: Some(16),
         ..Default::default()
-    };
-    open(target, &call).await.map(drop)
+    }
 }
 
 #[tauri::command]

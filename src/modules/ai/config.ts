@@ -22,74 +22,15 @@ export type ProviderInfo = {
   keyringAccount: string;
   keyPrefix: string | null;
   consoleUrl: string;
+  /** Where credits or a paid plan are added; the console where unset. */
+  billingUrl?: string;
   /** Provider accepts (but does not require) an API key. */
   keyOptional?: boolean;
 };
 
+// Free first: NVIDIA NIM and OpenRouter have free models, Gemini a free tier,
+// local servers cost nothing.
 export const PROVIDERS: readonly ProviderInfo[] = [
-  {
-    id: "openai",
-    label: "OpenAI",
-    keyringAccount: "openai-api-key",
-    keyPrefix: "sk-",
-    consoleUrl: "https://platform.openai.com/api-keys",
-  },
-  {
-    id: "anthropic",
-    label: "Anthropic",
-    keyringAccount: "anthropic-api-key",
-    keyPrefix: "sk-ant-",
-    consoleUrl: "https://console.anthropic.com/settings/keys",
-  },
-  {
-    id: "google",
-    label: "Google Gemini",
-    keyringAccount: "google-api-key",
-    keyPrefix: null,
-    consoleUrl: "https://aistudio.google.com/apikey",
-  },
-  {
-    id: "xai",
-    label: "xAI",
-    keyringAccount: "xai-api-key",
-    keyPrefix: "xai-",
-    consoleUrl: "https://console.x.ai/",
-  },
-  {
-    id: "cerebras",
-    label: "Cerebras",
-    keyringAccount: "cerebras-api-key",
-    keyPrefix: "csk-",
-    consoleUrl: "https://cloud.cerebras.ai/",
-  },
-  {
-    id: "groq",
-    label: "Groq",
-    keyringAccount: "groq-api-key",
-    keyPrefix: "gsk_",
-    consoleUrl: "https://console.groq.com/keys",
-  },
-  {
-    id: "deepseek",
-    label: "DeepSeek",
-    keyringAccount: "deepseek-api-key",
-    keyPrefix: "sk-",
-    consoleUrl: "https://platform.deepseek.com/api_keys",
-  },
-  {
-    id: "mistral",
-    label: "Mistral",
-    keyringAccount: "mistral-api-key",
-    keyPrefix: null,
-    consoleUrl: "https://console.mistral.ai/api-keys/",
-  },
-  {
-    id: "openrouter",
-    label: "OpenRouter",
-    keyringAccount: "openrouter-api-key",
-    keyPrefix: "sk-or-",
-    consoleUrl: "https://openrouter.ai/keys",
-  },
   {
     id: "nvidia",
     label: "NVIDIA NIM",
@@ -99,12 +40,20 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     consoleUrl: "https://build.nvidia.com/settings/api-keys",
   },
   {
-    id: "openai-compatible",
-    label: "OpenAI Compatible",
-    keyringAccount: "openai-compatible-api-key",
+    id: "openrouter",
+    label: "OpenRouter",
+    keyringAccount: "openrouter-api-key",
+    keyPrefix: "sk-or-",
+    consoleUrl: "https://openrouter.ai/keys",
+    billingUrl: "https://openrouter.ai/settings/credits",
+  },
+  {
+    id: "google",
+    label: "Google Gemini",
+    keyringAccount: "google-api-key",
     keyPrefix: null,
-    consoleUrl: "https://platform.openai.com/docs/api-reference",
-    keyOptional: true,
+    consoleUrl: "https://aistudio.google.com/apikey",
+    billingUrl: "https://ai.google.dev/gemini-api/docs/billing",
   },
   {
     id: "lmstudio",
@@ -126,6 +75,67 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     keyringAccount: "",
     keyPrefix: null,
     consoleUrl: "https://ollama.com/download",
+  },
+  {
+    id: "openai",
+    label: "OpenAI",
+    keyringAccount: "openai-api-key",
+    keyPrefix: "sk-",
+    consoleUrl: "https://platform.openai.com/api-keys",
+    billingUrl: "https://platform.openai.com/settings/organization/billing/overview",
+  },
+  {
+    id: "anthropic",
+    label: "Anthropic",
+    keyringAccount: "anthropic-api-key",
+    keyPrefix: "sk-ant-",
+    consoleUrl: "https://console.anthropic.com/settings/keys",
+    billingUrl: "https://console.anthropic.com/settings/billing",
+  },
+  {
+    id: "xai",
+    label: "xAI",
+    keyringAccount: "xai-api-key",
+    keyPrefix: "xai-",
+    consoleUrl: "https://console.x.ai/",
+  },
+  {
+    id: "cerebras",
+    label: "Cerebras",
+    keyringAccount: "cerebras-api-key",
+    keyPrefix: "csk-",
+    consoleUrl: "https://cloud.cerebras.ai/",
+  },
+  {
+    id: "groq",
+    label: "Groq",
+    keyringAccount: "groq-api-key",
+    keyPrefix: "gsk_",
+    consoleUrl: "https://console.groq.com/keys",
+    billingUrl: "https://console.groq.com/settings/billing",
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    keyringAccount: "deepseek-api-key",
+    keyPrefix: "sk-",
+    consoleUrl: "https://platform.deepseek.com/api_keys",
+    billingUrl: "https://platform.deepseek.com/top_up",
+  },
+  {
+    id: "mistral",
+    label: "Mistral",
+    keyringAccount: "mistral-api-key",
+    keyPrefix: null,
+    consoleUrl: "https://console.mistral.ai/api-keys/",
+  },
+  {
+    id: "openai-compatible",
+    label: "OpenAI Compatible",
+    keyringAccount: "openai-compatible-api-key",
+    keyPrefix: null,
+    consoleUrl: "https://platform.openai.com/docs/api-reference",
+    keyOptional: true,
   },
 ] as const;
 

@@ -7,6 +7,10 @@ const MAX_ERROR_LENGTH = 800;
 const FALLBACK_ERROR =
   "The AI provider rejected the request. Check the selected model and provider settings, then try again.";
 
+/** A chat error that paying would fix (Rust says `insufficient_quota`). */
+export const needsPaidPlan = (message: string): boolean =>
+  message.startsWith("Quota exceeded");
+
 export function formatAiError(error: unknown): string {
   const details = extractErrorDetails(error);
   if (!details) return FALLBACK_ERROR;

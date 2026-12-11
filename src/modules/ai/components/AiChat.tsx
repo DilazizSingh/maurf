@@ -28,6 +28,8 @@ import {
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { getProvider } from "../config";
 import {
   ArrowRight01Icon,
   ChipIcon,
@@ -39,12 +41,19 @@ import {
 import { SLASH_COMMANDS, MAURF_CMD_RE } from "../lib/slashCommands";
 import { Spinner } from "@/components/ui/spinner";
 import { ProviderLogo } from "@/settings/components/ProviderLogo";
-import { useModelPrefs } from "../hooks/useModelOptions";
-import { describeModel, type ModelStamp } from "../lib/modelOptions";
+import { pickModel, usableOptions, useModelPrefs } from "../hooks/useModelOptions";
+import { needsPaidPlan } from "../lib/errors";
+import { useAccessStore } from "../lib/modelAccess";
+import {
+  describeModel,
+  fallbackOption,
+  type ModelStamp,
+  providerOfModel,
+} from "../lib/modelOptions";
 import { modelOf, modelSwitches } from "../lib/modelSwitch";
 import { useAgentsStore } from "../store/agentsStore";
 import { type SelectionSource, useChatStore } from "../store/chatStore";
-import { roleModel, sendMessage } from "../store/chatRuntime";
+import { getOrCreateChat, roleModel, sendMessage } from "../store/chatRuntime";
 import { useTaskStore } from "../store/taskStore";
 import { usePlanStore } from "../store/planStore";
 import type {
@@ -324,7 +333,9 @@ export function AiChatView({
             }}
           />
         )}
-        {error && (
+        {error && needsPaidPlan(error.message) ? (
+          <PaidPlanNotice message={error.message} onDismiss={clearError} />
+        ) : error && (
           <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             <div className="font-medium">Request failed.</div>
             <div className="mt-0.5 leading-relaxed opacity-90">
@@ -357,6 +368,54 @@ function useNextModel(): ModelStamp | null {
   const prefs = useModelPrefs();
   const pinned = roleModel(role, apiKeys);
   return auto && !pinned ? null : describeModel(pinned ?? selected, prefs);
+}
+
+/** A request refused for want of credits: says so and offers a free model. */
+function PaidPlanNotice({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  // Rust marks the refused model as the error goes out; the chat may already
+  // have moved to another model.
+  useAccessStore((s) => s.reports);
+  const refused = useAccessStore((s) => s.refused);
+  const selected = useChatStore((s) => s.selectedModelId);
+  const free = fallbackOption(usableOptions(), { free: true });
+  const provider = refused ?? providerOfModel(selected);
+  const billing = provider && (getProvider(provider).billingUrl ?? getProvider(provider).consoleUrl);
+  const retry = () => {
+    const sessionId = useChatStore.getState().activeSessionId;
+    if (!free || !sessionId) return;
+    pickModel(free);
+    onDismiss();
+    getOrCreateChat(sessionId).regenerate().catch(console.error);
+  };
+  const link = "cursor-pointer rounded underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring";
+  return (
+    <div role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+      <div className="font-medium text-foreground">This model needs a paid plan.</div>
+      <div className="mt-0.5 leading-relaxed text-muted-foreground">
+        {message.replace(/^Quota exceeded: /, "")}
+      </div>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+        {free ? (
+          <button
+            type="button"
+            onClick={retry}
+            className="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md bg-primary px-2 font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ProviderLogo provider={free.provider} size={12} className="rounded-[3px]" />
+            Retry with {free.label}
+          </button>
+        ) : null}
+        {billing ? (
+          <button type="button" onClick={() => void openUrl(billing)} className={cn(link, "text-brand-strong")}>
+            Add credits
+          </button>
+        ) : null}
+        <button type="button" onClick={onDismiss} className={cn(link, "text-muted-foreground")}>
+          Dismiss
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function ModelSwitch({ model }: { model?: ModelStamp | null }) {

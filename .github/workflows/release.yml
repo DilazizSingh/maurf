@@ -190,13 +190,13 @@ jobs:
           gh release upload beta-channel assets/update.json --clobber
 
   # Puts the installers and manifests on Maurf's server (RELEASES_URL), so downloads and updates keep working while
-  # this repository is private. Same FTPS account as the Website workflow; the website deploy leaves downloads/ alone.
-  # A fresh runner with only the release files: nothing from npm runs where the FTP password is.
-  # shortcut: old version folders stay on the server; delete them in cPanel's File Manager when space runs low.
+  # this repository is private. Same SSH deploy key as the Website workflow; the website deploy leaves downloads/ alone.
+  # A fresh runner with only the release files: nothing from npm runs where the deploy key is.
+  # shortcut: old version folders stay on the server; delete them in mPanel's File Manager when space runs low.
   server:
     name: Publish on the website's server
     needs: release
-    if: vars.RELEASES_URL != '' && vars.FTP_SERVER != ''
+    if: vars.RELEASES_URL != '' && vars.DEPLOY_HOST != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -209,29 +209,37 @@ jobs:
         with:
           name: manifests
           path: manifests
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
-      - name: Upload over FTPS
+      - name: Upload over SSH
         env:
-          FTP_SERVER: ${{ vars.FTP_SERVER }}
-          FTP_DIR: ${{ vars.FTP_DIR || '/' }}
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
-          LFTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || 'public_html' }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
-          ftp() { lftp --env-password -u "$FTP_USERNAME" -e "set ftp:ssl-force true; set ftp:ssl-protect-data true; set net:max-retries 2; $1; quit" "$FTP_SERVER"; }
-          if grep -qxE '(public_html|mail|etc|\.cpanel|\.trash)/?' <<<"$(ftp "cd '$FTP_DIR' && cls -1a")"; then
-            echo "::error::$FTP_DIR looks like the hosting account's home folder, not the website's. Set FTP_DIR to the site's folder (for example /public_html), or use an FTP account limited to it. Nothing was uploaded."
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          # The server's own key, pinned: an upload never goes to an impostor.
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          sh="ssh -i $HOME/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
+          remote="$DEPLOY_USER@$DEPLOY_HOST"
+          if $sh "$remote" "ls -1a -- '$DEPLOY_DIR'" | grep -qxE '(public_html|mail|etc|\.ssh|\.cpanel|\.trash)/?'; then
+            echo "::error::$DEPLOY_DIR looks like the hosting account's home folder, not the website's. Set DEPLOY_DIR to the site's folder (for example public_html). Nothing was uploaded."
             exit 1
           fi
-          dir="${FTP_DIR%/}/downloads"
+          dir="$DEPLOY_DIR/downloads"
+          up() { rsync -rlz --chmod=D755,F644 -e "$sh" "$@"; }
+          $sh "$remote" "mkdir -p '$dir/$GITHUB_REF_NAME' '$dir/beta'"
           # Installers first, manifests last: no app or visitor ever reads a manifest whose files are not there yet.
-          ftp "mkdir -p -f '$dir/$GITHUB_REF_NAME'; mirror --reverse --parallel=4 assets '$dir/$GITHUB_REF_NAME'"
+          # rsync renames each file into place, so a manifest is never read half-written.
+          up assets/ "$remote:$dir/$GITHUB_REF_NAME/"
           if [ ! -f manifests/update.json ]; then
             echo "::warning::No update.json (unsigned build): installed copies will not be offered this release."
           fi
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             # A prerelease only moves the Beta channel; the website and Stable keep the last stable release.
-            [ -f manifests/update.json ] && ftp "mkdir -p -f '$dir/beta'; put -O '$dir/beta' manifests/update.json"
+            [ -f manifests/update.json ] && up manifests/update.json "$remote:$dir/beta/"
           else
-            ftp "mput -O '$dir' manifests/*.json"
+            up manifests/ "$remote:$dir/"
           fi
-          echo "Published $GITHUB_REF_NAME to $FTP_SERVER:$dir"
+          echo "Published $GITHUB_REF_NAME to $DEPLOY_HOST:$dir"

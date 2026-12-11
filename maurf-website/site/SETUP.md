@@ -27,12 +27,12 @@ You don't upload anything by hand. The **Website** workflow (`.github/workflows/
    - **Keep DNS at Hostinger:** set the `A` record for `@` to your MilesWeb server's IP (cPanel shows it as **Shared IP Address**), add a `CNAME` record `www` → `maurf.com`, and delete any other `A` or `AAAA` records for `@`.
    Changes take from a few minutes up to a day to reach everyone.
 3. **HTTPS:** once the domain points at MilesWeb, open cPanel → **SSL/TLS Status** and click **Run AutoSSL**. The site's `public/.htaccess` then sends every visitor to `https://maurf.com`, folds `www` into it and serves the 404 page and the cache and security headers.
-4. **Let GitHub deploy.** In cPanel → **FTP Accounts**, create an account (for example `deploy@maurf.com`) whose directory is the site's folder from step 1. Then in the app repository on GitHub: **Settings → Secrets and variables → Actions**:
-   - Variables tab: `FTP_SERVER` = the FTP server cPanel shows for that account (**Configure FTP Client**), and `LIVE_URL` = `https://maurf.com`. If the deploy log reports a certificate error, use the server's own hostname from your MilesWeb welcome email instead. Add `FTP_DIR` (for example `/public_html`) only if you use an FTP account that is not limited to the site's folder.
-   - Secrets tab: `FTP_USERNAME` and `FTP_PASSWORD`.
+4. **Let GitHub deploy (over SSH, with a key only GitHub has).** Make a key on your computer: `ssh-keygen -t ed25519 -N "" -f ~/.ssh/maurf_deploy`. In MilesWeb mPanel → **Developer Tools → SSH Keys**, add the contents of `~/.ssh/maurf_deploy.pub`. Then in the app repository on GitHub: **Settings → Secrets and variables → Actions**:
+   - Variables tab: `DEPLOY_HOST` (the server IP on mPanel's overview, e.g. `45.199.139.15`), `DEPLOY_USER` (the user in mPanel's SSH login command, e.g. `maurf_co1`), `DEPLOY_KNOWN_HOSTS` (the output of `ssh-keyscan -t ed25519 <DEPLOY_HOST>`: it pins the server's identity) and `LIVE_URL` = `https://maurf.com`. Add `DEPLOY_DIR` only if the site's folder is not `public_html`.
+   - Secrets tab: `DEPLOY_SSH_KEY` = the contents of `~/.ssh/maurf_deploy` (the private half; it never goes anywhere else).
 5. **Deploy:** **Actions → Website → Run workflow** on `main`, then open https://maurf.com.
 
-The upload is encrypted (FTPS) and mirrors the build: files the new build no longer has are deleted from the folder, except `.well-known/` (used by AutoSSL) and `cgi-bin/`. It refuses to run if the folder looks like your hosting account's home folder rather than the website's.
+The upload runs rsync over SSH and mirrors the build: files the new build no longer has are deleted from the folder, except `.well-known/` (certificates), `cgi-bin/`, `error_pages/` (the host's) and `downloads/` (releases). It refuses to run if the folder looks like your hosting account's home folder rather than the website's.
 
 Other hosts: Cloudflare Pages and Netlify also work and read `public/_headers` instead of `.htaccess`. Connect the repository with root directory `maurf-website/site`, build command `npm run build`, output directory `dist` and `NODE_VERSION` = `24`.
 
@@ -129,7 +129,7 @@ Docs pages work the same way in `src/content/docs/` (front matter also needs `se
 
 Visitors and installed copies of Maurf can't download anything from a private repository, so the releases move to this site's own server at `https://maurf.com/downloads/`. The code stays private.
 
-1. **Finish step 1 first:** the site is live on MilesWeb over HTTPS and GitHub has `FTP_SERVER`, `FTP_USERNAME` and `FTP_PASSWORD`. Releases go up over the same encrypted FTPS account.
+1. **Finish step 1 first:** the site is live on MilesWeb over HTTPS and GitHub has the `DEPLOY_*` settings from step 4. Releases go up with the same SSH deploy key.
 2. **Turn it on.** In the app repository, **Settings → Secrets and variables → Actions → Variables**, add `RELEASES_URL` = `https://maurf.com/downloads`. From the next release on:
    - the Release workflow uploads the installers to `downloads/vX.Y.Z/` and then `update.json` and `latest.json` to `downloads/` (betas only move `downloads/beta/update.json`);
    - the app is built to check `https://maurf.com/downloads/update.json` for updates;

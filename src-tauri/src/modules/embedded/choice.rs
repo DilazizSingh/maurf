@@ -52,12 +52,19 @@ pub fn valid_baud(baud: u32) -> bool {
     (50..=4_000_000).contains(&baud)
 }
 
+/// What is sent after each message: nothing, LF, CR or CR LF.
+pub fn valid_ending(ending: &str) -> bool {
+    ["", "\n", "\r", "\r\n"].contains(&ending)
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Remembered {
     recent_boards: Vec<String>,
     projects: BTreeMap<String, Choice>,
     serial: BTreeMap<String, SerialSettings>,
+    /// Embedded mode (toolbar shown) the user set per open folder; "" is no folder.
+    modes: BTreeMap<String, bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -189,20 +196,35 @@ pub fn set(
     })
 }
 
-/// The project's serial settings; `default_baud` (PlatformIO's monitor_speed) until saved.
-pub fn serial_get(config_dir: &Path, root: &str, default_baud: Option<u32>) -> SerialSettings {
-    remembered(config_dir)
-        .serial
-        .remove(root)
-        .unwrap_or_else(|| SerialSettings {
-            baud: default_baud.filter(|b| valid_baud(*b)).unwrap_or(115_200),
-            ..SerialSettings::default()
-        })
+/// The project's serial settings; until saved, `base` (the Settings defaults)
+/// with `default_baud` (PlatformIO's monitor_speed) when the project names one.
+pub fn serial_get(config_dir: &Path, root: &str, default_baud: Option<u32>, base: SerialSettings) -> SerialSettings {
+    remembered(config_dir).serial.remove(root).unwrap_or_else(|| SerialSettings {
+        baud: default_baud.filter(|b| valid_baud(*b)).unwrap_or(base.baud),
+        ..base
+    })
+}
+
+/// Whether embedded mode is on for a folder: the user's own choice for it,
+/// else on for Arduino and PlatformIO projects when `auto` is set.
+pub fn mode_for(stored: Option<bool>, auto: bool, project: Option<&super::EmbeddedProject>) -> bool {
+    use super::EmbeddedProject::{Arduino, Platformio};
+    stored.unwrap_or(auto && matches!(project, Some(Arduino { .. } | Platformio { .. })))
+}
+
+pub fn mode_get(config_dir: &Path, root: &str) -> Option<bool> {
+    remembered(config_dir).modes.get(root).copied()
+}
+
+pub fn mode_set(config_dir: &Path, root: &str, on: bool) -> Result<(), String> {
+    let mut r = remembered(config_dir);
+    r.modes.insert(root.to_string(), on);
+    save(config_dir, &r)
 }
 
 pub fn serial_set(config_dir: &Path, root: &str, settings: SerialSettings) -> Result<(), String> {
     if !valid_baud(settings.baud)
-        || !["", "\n", "\r", "\r\n"].contains(&settings.ending.as_str())
+        || !valid_ending(&settings.ending)
         || !(1..=3600).contains(&settings.window)
     {
         return Err("Not valid serial settings.".into());
@@ -253,15 +275,46 @@ mod tests {
     fn remembers_serial_settings_per_project() {
         let tmp = tempfile::tempdir().unwrap();
         let cfg = tmp.path();
-        assert_eq!(serial_get(cfg, "C:/a", Some(9600)).baud, 9600);
-        assert_eq!(serial_get(cfg, "C:/a", Some(7)).baud, 115_200);
+        let base = SerialSettings::default();
+        assert_eq!(serial_get(cfg, "C:/a", Some(9600), base.clone()).baud, 9600);
+        assert_eq!(serial_get(cfg, "C:/a", Some(7), base.clone()).baud, 115_200);
         let mine = SerialSettings { baud: 74_880, hex: true, ..SerialSettings::default() };
         serial_set(cfg, "C:/a", mine.clone()).unwrap();
-        assert_eq!(serial_get(cfg, "C:/a", Some(9600)), mine);
-        assert_eq!(serial_get(cfg, "C:/b", None), SerialSettings::default());
+        assert_eq!(serial_get(cfg, "C:/a", Some(9600), base.clone()), mine);
+        assert_eq!(serial_get(cfg, "C:/b", None, base.clone()), SerialSettings::default());
+        // The Settings defaults apply until the project saves its own.
+        let defaults = SerialSettings { baud: 9600, ending: "
+".into(), timestamps: true, ..SerialSettings::default() };
+        assert_eq!(serial_get(cfg, "C:/b", None, defaults.clone()), defaults);
+        assert_eq!(serial_get(cfg, "C:/b", Some(57_600), defaults).baud, 57_600);
         let bad = SerialSettings { ending: "x".into(), ..SerialSettings::default() };
         assert!(serial_set(cfg, "C:/a", bad).is_err());
         assert!(serial_set(cfg, "C:/a", SerialSettings { baud: 10, ..SerialSettings::default() }).is_err());
+    }
+
+    #[test]
+    fn embedded_mode_is_per_folder_and_auto_only_for_firmware_projects() {
+        use super::super::EmbeddedProject;
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = tmp.path();
+        let sketch = EmbeddedProject::Arduino { root: "C:/Blink".into(), sketch: "Blink.ino".into(), sketch_yaml: false };
+        let pio = EmbeddedProject::Platformio { root: "C:/fw".into(), environments: vec![], default_envs: vec![] };
+        let rust = EmbeddedProject::Rust { root: "C:/rs".into(), target: None, runner: None };
+        assert!(mode_for(None, true, Some(&sketch)));
+        assert!(mode_for(None, true, Some(&pio)));
+        assert!(!mode_for(None, true, Some(&rust)));
+        assert!(!mode_for(None, true, None));
+        assert!(!mode_for(None, false, Some(&sketch)));
+        // The user's choice wins both ways.
+        assert!(!mode_for(Some(false), true, Some(&sketch)));
+        assert!(mode_for(Some(true), false, None));
+
+        assert_eq!(mode_get(cfg, "C:/web"), None);
+        mode_set(cfg, "C:/web", true).unwrap();
+        mode_set(cfg, "C:/Blink", false).unwrap();
+        assert_eq!(mode_get(cfg, "C:/web"), Some(true));
+        assert_eq!(mode_get(cfg, "C:/Blink"), Some(false));
+        assert_eq!(mode_get(cfg, "C:/other"), None);
     }
 
     #[test]

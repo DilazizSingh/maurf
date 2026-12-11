@@ -6,6 +6,10 @@ type State = {
   project: EmbeddedProject | null;
   /** What Verify and Upload act on: the project, the active file's sketch, or the file itself. */
   target: Target | null;
+  /** Embedded mode of the open folder: the toolbar shows above the editor. */
+  mode: boolean;
+  /** Turns embedded mode on or off for the open folder (remembered in Rust). */
+  setMode: (on: boolean) => void;
   /** Main window: report the open folder; detection runs in Rust. */
   setRoot: (root: string | null) => void;
   /** Main window: report the active editor file and whether the toolbar is shown. */
@@ -41,11 +45,28 @@ function listenProject(set: (s: Partial<State>) => void) {
     targetSeq++;
     set({ target });
   });
+  void embedded.onMode((mode) => set({ mode }));
+}
+
+/** The mode now, for a listener that started after the last event. */
+function readMode(set: (s: Partial<State>) => void) {
+  void embedded
+    .mode()
+    .then((mode) => set({ mode }))
+    .catch(() => {});
 }
 
 export const useEmbeddedStore = create<State>((set, get) => ({
   project: null,
   target: null,
+  mode: false,
+  setMode: (on) => {
+    set({ mode: on });
+    void embedded
+      .mode(on)
+      .then((mode) => set({ mode }))
+      .catch(() => {});
+  },
   setRoot: (root) => {
     listenProject(set);
     const mine = ++seq;
@@ -53,11 +74,13 @@ export const useEmbeddedStore = create<State>((set, get) => ({
       void embedded
         .open(root)
         .then((project) => {
-          if (mine === seq) set({ project });
+          if (mine !== seq) return;
+          set({ project });
+          readMode(set);
         })
         .catch(() => {
           if (mine !== seq) return;
-          set({ project: null });
+          set({ project: null, mode: false });
           // At startup the folder can be reported before its grant lands.
           if (retry) setTimeout(() => mine === seq && open(false), RETRY_MS);
         });
@@ -85,5 +108,6 @@ export const useEmbeddedStore = create<State>((set, get) => ({
         if (mine === seq) set({ project });
       })
       .catch(() => {});
+    readMode(set);
   },
 }));

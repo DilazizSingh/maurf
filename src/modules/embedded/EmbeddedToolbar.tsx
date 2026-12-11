@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/tooltip";
 import { openExternalUrl } from "@/lib/external-link";
 import { cn } from "@/lib/utils";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { LinkedText } from "@/modules/settings/LinkedText";
 import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
 import { useShortcutHint } from "@/modules/shortcuts/lib/useShortcutLabel";
 import {
@@ -53,6 +53,8 @@ import {
 } from "./native";
 import { samePort, useEmbeddedRun } from "./runStore";
 import { useSerial } from "./serialStore";
+import { CliInstall, QuickPlatforms, SetupError } from "./SetupSteps";
+import { useEmbeddedSetup } from "./setupStore";
 import { useEmbeddedStore } from "./store";
 
 type Props = {
@@ -84,15 +86,13 @@ const actionClass =
 const labelClass = "hidden @[34rem]:inline";
 
 /**
- * Board, port, Verify, Upload and Serial Monitor above the editor. Shown at
- * all times unless turned off in Settings > Embedded; then only while a
- * firmware project is open, as before.
+ * Board, port, Verify, Upload and Serial Monitor above the editor, while
+ * embedded mode is on for the open folder (the activity bar's Embedded view
+ * turns it on; Arduino and PlatformIO projects start with it on).
  */
 export function EmbeddedToolbar(props: Props) {
-  const project = useEmbeddedStore((s) => s.project);
   const target = useEmbeddedStore((s) => s.target);
-  const wanted = usePreferencesStore((s) => s.hydrated && s.embeddedToolbar);
-  const show = wanted || !!project;
+  const show = useEmbeddedStore((s) => s.mode);
   const { file } = props;
   useEffect(() => {
     void useEmbeddedStore.getState().setActive(file, show);
@@ -228,6 +228,19 @@ function Toolbar({
         >
           {job ? <JobStatus /> : result ? <ResultStatus /> : null}
         </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="Hide embedded toolbar"
+              onClick={() => useEmbeddedStore.getState().setMode(false)}
+              className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <HugeiconsIcon icon={Cancel01Icon} size={13} strokeWidth={2} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Hide embedded toolbar</TooltipContent>
+        </Tooltip>
       </div>
       {target?.hint ? (
         <TargetHint key={target.key} target={target} onRunFile={onRunFile} />
@@ -601,7 +614,38 @@ function SearchBox({
 
 const ROW_CAP = 200;
 
-function BoardPicker({ disabled }: { disabled: boolean }) {
+/** The board selector's empty state: installs what is missing in place. */
+function NoBoards({ error }: { error: string | null }) {
+  const cli = useEmbeddedSetup((s) => s.cli);
+  return (
+    <div className="flex flex-col gap-2.5 px-3 py-3 text-[11.5px] leading-relaxed text-muted-foreground">
+      {cli === null ? (
+        <>
+          <p>
+            Arduino CLI builds and uploads sketches. Maurf downloads the
+            official release for this computer and checks its checksum.
+          </p>
+          <CliInstall />
+        </>
+      ) : cli ? (
+        <>
+          <p>No board platform is installed yet. Pick one to install:</p>
+          <QuickPlatforms />
+          {error ? (
+            <p>
+              <LinkedText text={error} />
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <p>Checking for Arduino CLI…</p>
+      )}
+      <SetupError />
+    </div>
+  );
+}
+
+export function BoardPicker({ disabled }: { disabled: boolean }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const boards = useEmbeddedRun((s) => s.boards);
@@ -653,7 +697,10 @@ function BoardPicker({ disabled }: { disabled: boolean }) {
         setOpen(o);
         setQuery("");
         // Cores may have been installed meanwhile in Settings.
-        if (o) useEmbeddedRun.getState().loadBoards();
+        if (o) {
+          useEmbeddedRun.getState().loadBoards();
+          void useEmbeddedSetup.getState().check();
+        }
       }}
     >
       <CommandPrimitive shouldFilter={false} loop label="Boards">
@@ -683,9 +730,7 @@ function BoardPicker({ disabled }: { disabled: boolean }) {
             </p>
           ) : null}
           {boards.length === 0 ? (
-            <p className="px-3 py-4 text-center text-[12px] text-muted-foreground">
-              {boardsError ?? "No board cores are installed yet."}
-            </p>
+            <NoBoards error={boardsError} />
           ) : hits.length === 0 ? (
             <p className="px-3 py-4 text-center text-[12px] text-muted-foreground">
               No boards match.
@@ -697,7 +742,7 @@ function BoardPicker({ disabled }: { disabled: boolean }) {
               value="__install"
               onSelect={() => {
                 setOpen(false);
-                void openSettingsWindow("embedded");
+                void openSettingsWindow("embedded", "boards");
               }}
               className={rowClass}
             >
@@ -711,7 +756,7 @@ function BoardPicker({ disabled }: { disabled: boolean }) {
   );
 }
 
-function EnvPicker({
+export function EnvPicker({
   project,
   disabled,
 }: {
@@ -769,7 +814,7 @@ function portDetail(p: SerialPortInfo): string | null {
   return p.boards[0]?.name ?? p.chip ?? p.product;
 }
 
-function PortPicker({ disabled }: { disabled: boolean }) {
+export function PortPicker({ disabled }: { disabled: boolean }) {
   const [open, setOpen] = useState(false);
   const { ports, hint } = useEmbeddedRun((s) => s.ports);
   const port = useEmbeddedRun((s) => s.port);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Tab } from "@/modules/tabs";
+import { useEmbeddedStore } from "@/modules/embedded/store";
 import {
   type CommandPaletteActionContext,
   createCommandItems,
@@ -107,10 +108,26 @@ describe("createCommandItems", () => {
     expect(titles).toContain("Embedded: Verify");
     expect(titles).toContain("Embedded: Open Example…");
     expect(titles.every((t) => t.startsWith("Embedded: "))).toBe(true);
+    expect(titles).toContain("Embedded: Show Toolbar");
+    expect(titles).toContain("Embedded: Hide Toolbar");
+    // Hidden toolbar: Verify and Upload wait for it, Show is the way back.
+    useEmbeddedStore.setState({ mode: false });
+    expect(reasonById({ embedded }, "embedded.upload")).toBe(
+      "The embedded toolbar is hidden",
+    );
+    expect(reasonById({ embedded }, "embedded.showToolbar")).toBeUndefined();
+    expect(reasonById({ embedded }, "embedded.hideToolbar")).toBe(
+      "Already hidden",
+    );
+    useEmbeddedStore.setState({ mode: true });
     expect(reasonById({ embedded }, "embedded.upload")).toBe(
       "Open a .ino, .cpp, or .c file",
     );
+    expect(reasonById({ embedded }, "embedded.showToolbar")).toBe(
+      "Already shown",
+    );
     expect(reasonById({ embedded }, "embedded.serial")).toBeUndefined();
+    useEmbeddedStore.setState({ mode: false });
     expect(reasonById({}, "run.file")).toBe("No file open in the editor");
   });
 

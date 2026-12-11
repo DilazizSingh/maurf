@@ -123,7 +123,7 @@ export async function runExternalFormatter(
 ): Promise<string | null> {
   const command = buildCommand(formatter, path, customTemplate);
   if (!command) {
-    return "No custom format command configured in Settings.";
+    return "No custom format command is set in Settings > Editor.";
   }
   try {
     const out = await invoke<CommandOutput>("shell_run_command", {

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { LinkedText } from "@/modules/settings/LinkedText";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { type ComparePrefs, setCompare } from "@/modules/settings/store";
 import { ProviderLogo } from "@/settings/components/ProviderLogo";
@@ -415,7 +416,7 @@ function Column({ at }: { at: number }) {
         {text ? <AiMessageResponse streaming={busy}>{text}</AiMessageResponse> : null}
         {error ? (
           <p role="alert" className="text-[12px] leading-relaxed text-destructive">
-            {error}
+            <LinkedText text={error} />
           </p>
         ) : null}
       </div>

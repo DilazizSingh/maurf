@@ -7,6 +7,7 @@ import {
 import { codeNavigation } from "@/modules/codeintel/lib/editorNav";
 import { lspFormatDocument, useLspExtension } from "@/modules/lsp";
 import { usePreferencesStore } from "@/modules/settings/preferences";
+import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
 import { onKeysChanged } from "@/modules/settings/store";
 import { acceptCompletion, startCompletion } from "@codemirror/autocomplete";
 import { redo, selectAll, undo } from "@codemirror/commands";
@@ -111,6 +112,11 @@ type Props = {
 // Above this, syntax highlighting and LSP are disabled: a multi-MB lezer
 // parse tree and a didOpen of that size cost far more than they give.
 const SYNTAX_MAX_BYTES = 4 * 1024 * 1024;
+/** The formatter toasts' way to where formatters are set. */
+const EDITOR_SETTINGS = {
+  label: "Settings",
+  onClick: () => void openSettingsWindow("editor"),
+};
 
 // memo: EditorStack passes identity-stable props, so background editors
 // skip re-rendering entirely when App re-renders (terminal events, tab churn).
@@ -226,14 +232,16 @@ export const EditorPane = memo(
             warnedNoFormatRef.current = true;
             toast.warning("Format on save skipped", {
               description:
-                "The active language server has no formatter. Pick an external one in Settings (Ruff for Python, Prettier, rustfmt, ...).",
+                "The active language server has no formatter. Pick an external one in Settings > Editor (Ruff for Python, Prettier, rustfmt, ...).",
+              action: EDITOR_SETTINGS,
             });
           }
         } else if (!warnedNoLspRef.current) {
           warnedNoLspRef.current = true;
           toast.warning("Format on save skipped", {
             description:
-              "No active language server for this file. Enable one in the statusbar, or pick an external formatter in Settings.",
+              "No active language server for this file. Enable one in the statusbar, or pick an external formatter in Settings > Editor.",
+            action: EDITOR_SETTINGS,
           });
         }
       }
@@ -249,7 +257,10 @@ export const EditorPane = memo(
           prefs.editorCustomFormatCommand,
         );
         if (error) {
-          toast.error(`${formatter} format failed`, { description: error });
+          toast.error(`${formatter} format failed`, {
+            description: error,
+            action: EDITOR_SETTINGS,
+          });
         } else {
           const readBack = await readFileText(pathRef.current);
           if (readBack !== null && view && view.state.doc === docAtSave) {

@@ -132,7 +132,7 @@ function DismissButton({ preset }: { preset: LspPreset }) {
       type="button"
       className="rounded-full p-0.5 hover:bg-foreground/10"
       onClick={() => void setLspActivation(preset.id, "dismissed")}
-      title="Dismiss (you can re-enable from Settings)"
+      title="Dismiss (turn it back on in Settings > Editor)"
     >
       <HugeiconsIcon icon={Cancel01Icon} size={9} strokeWidth={2.2} />
     </button>

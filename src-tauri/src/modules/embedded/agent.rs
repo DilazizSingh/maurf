@@ -408,7 +408,7 @@ fn ensure_monitor(app: &AppHandle, t: &Target) -> Result<bool, String> {
 
 fn serial_settings(app: &AppHandle, t: &Target) -> Result<choice::SerialSettings, String> {
     let (config, root, _) = super::choice_place(app)?;
-    Ok(choice::serial_get(&config, &root, super::monitor_speed(&t.project, t.board.as_deref())))
+    Ok(choice::serial_get(&config, &root, super::monitor_speed(&t.project, t.board.as_deref()), super::serial_defaults(app)))
 }
 
 /// The port a write goes to, the line ending it gets, and the baud rate.

@@ -636,7 +636,7 @@ pub fn fit(req: &Request) -> Result<Fit, String> {
     let real = |tokens: usize| (tokens as f32 * scale).ceil() as u32;
     let too_small = || {
         format!(
-            "This model's context window ({} tokens) is too small for this request: the instructions and tools alone take about {}. Pick a model with a larger window, or raise the window in Settings if the model supports more.",
+            "This model's context window ({} tokens) is too small for this request: the instructions and tools alone take about {}. Pick a model with a larger window, or raise the window in AI settings if the model supports more.",
             req.window,
             real(system + tools)
         )

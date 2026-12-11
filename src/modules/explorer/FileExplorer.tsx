@@ -259,7 +259,7 @@ export const FileExplorer = memo(
     const gitDecorations = usePreferencesStore((s) => s.explorerGitDecorations);
     const runExts = useRunStore((s) => s.exts);
     const firmwareProject = useEmbeddedStore((s) => s.project);
-    const embeddedToolbar = usePreferencesStore((s) => s.embeddedToolbar);
+    const embeddedMode = useEmbeddedStore((s) => s.mode);
     const building = useEmbeddedRun((s) => s.job !== null);
     const runHint = useShortcutHint("run.file");
     const verifyHint = useShortcutHint("embedded.verify");
@@ -993,7 +993,7 @@ export const FileExplorer = memo(
                     )}
                   {!menuTarget.isDir &&
                     isFirmwareFile(menuTarget.path) &&
-                    (embeddedToolbar || firmwareProject) && (
+                    embeddedMode && (
                       <>
                         <ContextMenuItem
                           className={COMPACT_ITEM}

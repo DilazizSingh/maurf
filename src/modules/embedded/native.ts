@@ -50,7 +50,15 @@ export type EmbeddedProgress = {
   done: number;
   total: number | null;
 };
-export type EmbeddedSettings = { boardManagerUrls: string[] };
+/** Mirrors `EmbeddedSettings` in modules/embedded/mod.rs (embedded.json). */
+export type EmbeddedSettings = {
+  boardManagerUrls: string[];
+  /** Embedded mode turns on by itself for Arduino and PlatformIO projects. */
+  autoMode: boolean;
+  serialBaud: number;
+  serialEnding: string;
+  serialTimestamps: boolean;
+};
 export type CoreAction = "install" | "upgrade" | "uninstall";
 
 /** Mirrors `modules/embedded/ports.rs`. */
@@ -230,6 +238,13 @@ export const BUILD_TASK = "build";
 
 /** Progress task id of the arduino-cli download. */
 export const CLI_TASK = "arduino-cli";
+/** Popular cores, one click each. RP2040 is Arduino's own core from the default index. */
+export const QUICK_PLATFORMS: { id: string; label: string; hint: string }[] = [
+  { id: "arduino:avr", label: "Arduino AVR", hint: "Uno, Nano, Mega" },
+  { id: "esp32:esp32", label: "ESP32", hint: "Espressif ESP32 boards" },
+  { id: "esp8266:esp8266", label: "ESP8266", hint: "NodeMCU, Wemos D1" },
+  { id: "arduino:mbed_rp2040", label: "RP2040", hint: "Raspberry Pi Pico" },
+];
 export const PLATFORMIO_INSTALL_GUIDE =
   "https://docs.platformio.org/en/latest/core/installation/index.html";
 
@@ -253,8 +268,13 @@ export const embedded = {
   onProgress: (cb: (p: EmbeddedProgress) => void): Promise<UnlistenFn> =>
     listen<EmbeddedProgress>("embedded:progress", (e) => cb(e.payload)),
   settings: () => invoke<EmbeddedSettings>("embedded_settings_get"),
-  saveSettings: (settings: EmbeddedSettings) =>
+  /** Saves only the fields given. */
+  saveSettings: (settings: Partial<EmbeddedSettings>) =>
     invoke<EmbeddedSettings>("embedded_settings_set", { settings }),
+  /** The open folder's embedded mode; `on` sets it and is remembered per folder. */
+  mode: (on?: boolean) => invoke<boolean>("embedded_mode", { on: on ?? null }),
+  onMode: (cb: (on: boolean) => void): Promise<UnlistenFn> =>
+    listen<boolean>("embedded:mode", (e) => cb(e.payload)),
   cliStatus: () => invoke<CliInfo | null>("arduino_cli_status"),
   installCli: () =>
     invoke<{ info: CliInfo; updated: boolean }>("arduino_cli_install"),

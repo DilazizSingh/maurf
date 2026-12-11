@@ -2,13 +2,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { openExternalUrl } from "@/lib/external-link";
 import { cn } from "@/lib/utils";
+import { BAUD_RATES, LINE_ENDINGS } from "@/modules/embedded/serialStore";
 import { useEmbeddedStore } from "@/modules/embedded/store";
-import { usePreferencesStore } from "@/modules/settings/preferences";
-import { setEmbeddedToolbar } from "@/modules/settings/store";
 import {
   type BoardPlatform,
   CLI_TASK,
@@ -17,27 +23,19 @@ import {
   type EmbeddedProgress,
   type EmbeddedProject,
   embedded,
+  type EmbeddedSettings,
   errorText,
   formatBytes,
   PLATFORMIO_INSTALL_GUIDE,
   type PioInfo,
+  QUICK_PLATFORMS,
   type SetupNeed,
 } from "@/modules/embedded/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SectionHeader } from "../components/SectionHeader";
 import { SettingRow } from "../components/SettingRow";
 
-/** Popular cores, one click each. RP2040 is Arduino's own core from the default index. */
-const QUICK: { id: string; label: string; hint: string }[] = [
-  { id: "arduino:avr", label: "Arduino AVR", hint: "Uno, Nano, Mega" },
-  { id: "esp32:esp32", label: "ESP32", hint: "Espressif ESP32 boards" },
-  { id: "esp8266:esp8266", label: "ESP8266", hint: "NodeMCU, Wemos D1" },
-  {
-    id: "arduino:mbed_rp2040",
-    label: "RP2040",
-    hint: "Raspberry Pi Pico",
-  },
-];
+const QUICK = QUICK_PLATFORMS;
 
 const CARD =
   "flex flex-col gap-3 rounded-lg border border-border/60 bg-card/60 px-3 py-3";
@@ -107,7 +105,8 @@ export function EmbeddedSection() {
   const progress = useProgress();
   const [cli, setCli] = useCliStatus();
   const [boardsKey, setBoardsKey] = useState(0);
-  const showToolbar = usePreferencesStore((s) => s.embeddedToolbar);
+  const [settings, save] = useEmbeddedSettings();
+  useEffect(() => useEmbeddedStore.getState().follow(), []);
 
   return (
     <div className="flex flex-col gap-6">
@@ -115,27 +114,133 @@ export function EmbeddedSection() {
         title="Embedded"
         description="Toolchains for Arduino, ESP32, ESP8266 and other boards. Maurf runs them as separate programs and downloads them only when you ask."
       />
-      <SettingRow
-        title="Show embedded toolbar"
-        description="Board, port, Verify, Upload and Serial Monitor above the editor, for any .ino, .cpp or .c file. Off: shown only in Arduino, PlatformIO and embedded Rust projects."
-      >
-        <Switch
-          checked={showToolbar}
-          onCheckedChange={(v) => void setEmbeddedToolbar(v)}
-          aria-label="Show embedded toolbar"
-        />
-      </SettingRow>
-      {project?.kind === "platformio" ? (
-        <PlatformioBlock project={project} />
-      ) : null}
       <ArduinoCliBlock
         cli={cli}
         onInstalled={setCli}
         progress={progress[CLI_TASK]}
       />
-      <BoardUrlsBlock onSaved={() => setBoardsKey((k) => k + 1)} />
-      <BoardsBlock cli={cli} progress={progress} refreshKey={boardsKey} />
+      <div id="settings-boards" className="flex scroll-mt-2 flex-col gap-6">
+        <BoardsBlock cli={cli} progress={progress} refreshKey={boardsKey} />
+        <BoardUrlsBlock onSaved={() => setBoardsKey((k) => k + 1)} />
+      </div>
+      <PlatformioBlock
+        project={project?.kind === "platformio" ? project : null}
+      />
+      <SerialDefaultsBlock settings={settings} save={save} />
+      <section className="flex flex-col gap-2">
+        <span className={GROUP_LABEL}>Embedded mode</span>
+        <SettingRow
+          title="Turn on automatically for Arduino and PlatformIO projects"
+          description="Embedded mode shows the board toolbar above the editor. Turn it on for any project with the Embedded icon in the activity bar."
+        >
+          <Switch
+            checked={settings?.autoMode ?? true}
+            disabled={!settings}
+            onCheckedChange={(v) => save({ autoMode: v })}
+            aria-label="Turn on embedded mode automatically for Arduino and PlatformIO projects"
+          />
+        </SettingRow>
+      </section>
     </div>
+  );
+}
+
+/** embedded.json, and a save that writes only the fields given. */
+function useEmbeddedSettings() {
+  const [settings, setSettings] = useState<EmbeddedSettings | null>(null);
+  useEffect(() => {
+    void embedded
+      .settings()
+      .then(setSettings)
+      .catch(() => {});
+  }, []);
+  const save = useCallback((patch: Partial<EmbeddedSettings>) => {
+    setSettings((s) => (s ? { ...s, ...patch } : s));
+    void embedded
+      .saveSettings(patch)
+      .then(setSettings)
+      .catch(() => {});
+  }, []);
+  return [settings, save] as const;
+}
+
+function SerialDefaultsBlock({
+  settings,
+  save,
+}: {
+  settings: EmbeddedSettings | null;
+  save: (patch: Partial<EmbeddedSettings>) => void;
+}) {
+  const baud = settings?.serialBaud ?? 115200;
+  const bauds = [...new Set([...BAUD_RATES, baud])].sort((a, b) => a - b);
+  return (
+    <section className="flex flex-col gap-2">
+      <span className={GROUP_LABEL}>Serial Monitor defaults</span>
+      <Note>
+        Used by projects that have not changed their own Serial Monitor
+        settings. A PlatformIO monitor_speed still wins.
+      </Note>
+      <SettingRow title="Baud rate">
+        <Select
+          value={String(baud)}
+          disabled={!settings}
+          onValueChange={(v) => save({ serialBaud: Number(v) })}
+        >
+          <SelectTrigger
+            size="sm"
+            className="h-8 w-40 text-[12px]"
+            aria-label="Default baud rate"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {bauds.map((b) => (
+              <SelectItem key={b} value={String(b)} className="text-[12px]">
+                {b} baud
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </SettingRow>
+      <SettingRow title="Line ending" description="Sent after each message.">
+        <Select
+          // Radix Select needs a non-empty value; "none" stands for no ending.
+          value={(settings?.serialEnding ?? "\n") || "none"}
+          disabled={!settings}
+          onValueChange={(v) => save({ serialEnding: v === "none" ? "" : v })}
+        >
+          <SelectTrigger
+            size="sm"
+            className="h-8 w-40 text-[12px]"
+            aria-label="Default line ending"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {LINE_ENDINGS.map((l) => (
+              <SelectItem
+                key={l.label}
+                value={l.value || "none"}
+                className="text-[12px]"
+              >
+                {l.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </SettingRow>
+      <SettingRow
+        title="Timestamps"
+        description="Show the time each line arrived."
+      >
+        <Switch
+          checked={settings?.serialTimestamps ?? false}
+          disabled={!settings}
+          onCheckedChange={(v) => save({ serialTimestamps: v })}
+          aria-label="Show timestamps by default"
+        />
+      </SettingRow>
+    </section>
   );
 }
 
@@ -615,7 +720,8 @@ function PlatformRow({
 function PlatformioBlock({
   project,
 }: {
-  project: Extract<EmbeddedProject, { kind: "platformio" }>;
+  /** The open PlatformIO project, whose environments are listed. */
+  project: Extract<EmbeddedProject, { kind: "platformio" }> | null;
 }) {
   const [pio, setPio] = useState<PioInfo | null | undefined>(undefined);
   const check = useCallback(() => {
@@ -648,7 +754,7 @@ function PlatformioBlock({
             {pio
               ? pio.path
               : pio === null
-                ? "This project needs PlatformIO. Maurf uses your own install and never installs it for you. Install it with the official guide, then check again."
+                ? `${project ? "This project needs PlatformIO." : "Builds PlatformIO projects."} Maurf uses your own install and never installs it for you. Install it with the official guide, then check again.`
                 : "Looking for the pio command…"}
           </span>
         </div>
@@ -670,7 +776,7 @@ function PlatformioBlock({
             Check again
           </Button>
         </div>
-        {project.environments.length > 0 ? (
+        {project && project.environments.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[10.5px] text-muted-foreground">
               Environments

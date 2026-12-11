@@ -857,7 +857,7 @@ export default function App() {
     handledFirmwareRequest.current = firmwareRequest;
     openSidebarView("firmware");
   }, [firmwareRequest, openSidebarView]);
-  const embeddedKind = useEmbeddedStore((s) => s.project?.kind);
+  const embeddedMode = useEmbeddedStore((s) => s.mode);
   const pickFile = useCallback(async () => {
     const picked = await openDialog({
       directory: false,
@@ -1118,12 +1118,9 @@ export default function App() {
     useEmbeddedRun.getState().setHost({
       runFor: (path, action) => {
         handleOpenFile(path, true);
-        const shown =
-          usePreferencesStore.getState().embeddedToolbar ||
-          !!useEmbeddedStore.getState().project;
         void useEmbeddedStore
           .getState()
-          .setActive(path, shown)
+          .setActive(path, useEmbeddedStore.getState().mode)
           .then(async (target) => {
             if (!target) return;
             // Its own board and port, before the toolbar's effect catches up.
@@ -1320,15 +1317,13 @@ export default function App() {
           (e.target as HTMLElement | null) ?? document.activeElement;
         return (
           !useEmbeddedStore.getState().target ||
+          !useEmbeddedStore.getState().mode ||
           activeTab?.kind === "terminal" ||
           isTerminalSurfaceTarget(target)
         );
       }
       if (id === "embedded.serialMonitor")
-        return (
-          !useEmbeddedStore.getState().project &&
-          !usePreferencesStore.getState().embeddedToolbar
-        );
+        return !useEmbeddedStore.getState().mode;
       if (id === "run.file") {
         // Ctrl+F5 stays the terminal program's while a terminal has focus.
         const target =
@@ -1947,9 +1942,13 @@ export default function App() {
               onToggleAgents={togglePanelAndFocus}
               onOpenSettings={() => void openSettingsWindow()}
               changedCount={sourceControl.changedCount}
-              showFirmware={
-                embeddedKind === "arduino" || embeddedKind === "platformio"
-              }
+              embeddedMode={embeddedMode}
+              onOpenEmbedded={() => {
+                // Opening the view turns embedded mode on; clicking it again only closes the sidebar.
+                if (sidebarCollapsed || sidebarView !== "firmware")
+                  useEmbeddedStore.getState().setMode(true);
+                cycleSidebarView("firmware");
+              }}
             />
             <ResizablePanelGroup
               orientation="horizontal"
@@ -2019,7 +2018,12 @@ export default function App() {
                           visible={!sidebarCollapsed}
                         />
                       ) : sidebarView === "firmware" ? (
-                        <FirmwareView onOpenProject={openCreatedProject} />
+                        <FirmwareView
+                          onOpenProject={openCreatedProject}
+                          onRun={(action) => void runEmbedded(action)}
+                          onOpenSerial={() => showEmbeddedTab("serial", true)}
+                          onOpenPlotter={() => showEmbeddedTab("plotter", true)}
+                        />
                       ) : (
                         <SourceControlPanel
                           open

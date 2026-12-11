@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
-export type FirmwareTab = "libraries" | "examples" | "new";
+/** "overview" is the Embedded view's first page; the others are its tabs. */
+export type FirmwareTab = "overview" | "libraries" | "examples" | "new";
 export type NewKind = "arduino" | "platformio";
 
 type State = {
@@ -22,9 +23,9 @@ type State = {
   ) => void;
 };
 
-/** The docked Libraries, Examples and New project view. */
+/** The docked Embedded view: overview, Libraries, Examples and New project. */
 export const useFirmwareView = create<State>((set) => ({
-  tab: "libraries",
+  tab: "overview",
   newKind: "arduino",
   header: null,
   framework: null,

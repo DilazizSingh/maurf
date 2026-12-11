@@ -117,7 +117,7 @@ export function buildLanguageModel(
   const apiKey = keys[provider] ?? undefined;
   if (providerNeedsKey(provider) && !apiKey) {
     throw new Error(
-      `No API key configured for ${label}. Open Settings → AI to add one.`,
+      `No API key configured for ${label}. Add one in AI settings.`,
     );
   }
   const baseUrls: Partial<Record<ProviderId, string>> = {
@@ -162,7 +162,7 @@ export function buildConfiguredLanguageModel(
     }
     if (!ep.modelId.trim()) {
       throw new Error(
-        `${ep.name || "Custom model"}: no model id set. Open Settings → Models.`,
+        `${ep.name || "Custom model"}: no model id set. Set it in AI settings.`,
       );
     }
     return nativeModel(
@@ -178,35 +178,35 @@ export function buildConfiguredLanguageModel(
   if (m.id === "lmstudio-local") {
     if (!local.lmstudioModelId?.trim()) {
       throw new Error(
-        "LM Studio: no model id set. Open Settings → Models and enter the model id loaded in LM Studio.",
+        "LM Studio: no model id set. Open AI settings and enter the model id loaded in LM Studio.",
       );
     }
     resolvedId = local.lmstudioModelId.trim();
   } else if (m.id === "mlx-local") {
     if (!local.mlxModelId?.trim()) {
       throw new Error(
-        "MLX: no model id set. Open Settings → Models and enter the model id served by mlx_lm.server.",
+        "MLX: no model id set. Open AI settings and enter the model id served by mlx_lm.server.",
       );
     }
     resolvedId = local.mlxModelId.trim();
   } else if (m.id === "ollama-local") {
     if (!local.ollamaModelId?.trim()) {
       throw new Error(
-        "Ollama: no model id set. Open Settings → Models and enter the model id (e.g. the name from `ollama list`).",
+        "Ollama: no model id set. Open AI settings and enter the model id (e.g. the name from `ollama list`).",
       );
     }
     resolvedId = local.ollamaModelId.trim();
   } else if (m.id === "openai-compatible-custom") {
     if (!local.openaiCompatibleModelId?.trim()) {
       throw new Error(
-        "OpenAI-compatible: no model id set. Open Settings → Models.",
+        "OpenAI-compatible: no model id set. Set it in AI settings.",
       );
     }
     resolvedId = local.openaiCompatibleModelId.trim();
   } else if (m.id === "openrouter-custom") {
     if (!local.openrouterModelId?.trim()) {
       throw new Error(
-        "OpenRouter: no model id set. Open Settings → Models and enter an OpenRouter model id (e.g. anthropic/claude-sonnet-5).",
+        "OpenRouter: no model id set. Open AI settings and enter an OpenRouter model id (e.g. anthropic/claude-sonnet-5).",
       );
     }
     resolvedId = local.openrouterModelId.trim();

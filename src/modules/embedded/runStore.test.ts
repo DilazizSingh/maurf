@@ -21,6 +21,7 @@ vi.mock("./native", async (original) => ({
     onJob: async () => () => {},
     onProject: async () => () => {},
     onTarget: async () => () => {},
+    onMode: async () => () => {},
     focus: async () => null,
     onOutput: async () => () => {},
     choice: async () => ({

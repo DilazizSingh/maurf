@@ -35,6 +35,7 @@ import {
   StopIcon,
   TerminalIcon,
   ViewIcon,
+  ViewOffSlashIcon,
 } from "@hugeicons/core-free-icons";
 import { useChatStore } from "@/modules/ai/store/chatStore";
 import { configureRunCommands, useRunStore } from "@/modules/run/store";
@@ -489,13 +490,15 @@ const EMBEDDED_NO_TARGET = "Open a .ino, .cpp, or .c file";
 function embeddedItems(
   host: NonNullable<CommandPaletteActionContext["embedded"]>,
 ): PaletteItem[] {
-  const target = useEmbeddedStore.getState().target;
+  const { target, mode, setMode } = useEmbeddedStore.getState();
   const busy = useEmbeddedRun.getState().job !== null;
-  const buildDisabled = !target
-    ? EMBEDDED_NO_TARGET
-    : busy
-      ? "A build is running"
-      : undefined;
+  const buildDisabled = !mode
+    ? "The embedded toolbar is hidden"
+    : !target
+      ? EMBEDDED_NO_TARGET
+      : busy
+        ? "A build is running"
+        : undefined;
   const view = useFirmwareView.getState();
   const item = (
     id: string,
@@ -513,6 +516,14 @@ function embeddedItems(
     ...more,
   });
   return [
+    item("showToolbar", "Show Toolbar", ViewIcon, () => setMode(true), {
+      keywords: ["embedded", "toolbar", "board", "arduino", "esp32", "mode"],
+      disabledReason: mode ? "Already shown" : undefined,
+    }),
+    item("hideToolbar", "Hide Toolbar", ViewOffSlashIcon, () => setMode(false), {
+      keywords: ["embedded", "toolbar", "board", "arduino", "esp32", "mode"],
+      disabledReason: mode ? undefined : "Already hidden",
+    }),
     item("verify", "Verify", Tick02Icon, () => host.run("verify"), {
       shortcutId: "embedded.verify",
       keywords: ["compile", "build", "check", "arduino", "embedded"],

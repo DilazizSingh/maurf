@@ -1,6 +1,7 @@
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { LinkedText } from "@/modules/settings/LinkedText";
 import { usePresence } from "@/lib/usePresence";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { codeIntel, type SymbolHit } from "@/modules/codeintel/lib/native";
@@ -308,18 +309,20 @@ export function AiComposerInput() {
                   }
                 }
               }}
-              placeholder={
-                noModel
-                  ? "Add an API key in Settings to start prompting."
-                  : "Ask Maurf anything   -   # for snippets and commands, @ for files and symbols"
-              }
+              placeholder="Ask Maurf anything   -   # for snippets and commands, @ for files and symbols"
               disabled={noModel}
               rows={1}
               className={cn(
                 "max-h-40 flex-1 resize-none bg-transparent text-[13px] leading-relaxed outline-none",
                 "placeholder:text-muted-foreground/60 disabled:cursor-not-allowed",
+                noModel && "hidden",
               )}
             />
+            {noModel ? (
+              <p className="flex-1 text-[13px] leading-relaxed text-muted-foreground">
+                <LinkedText text="Add an API key in AI settings to start prompting." />
+              </p>
+            ) : null}
             <AgentSwitcher />
           </div>
         </PopoverAnchor>

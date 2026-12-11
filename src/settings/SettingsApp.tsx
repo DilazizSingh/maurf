@@ -6,7 +6,6 @@ import {
   openAiSettingsInMain,
   type SettingsTab,
 } from "@/modules/settings/openSettingsWindow";
-import { useEmbeddedStore } from "@/modules/embedded";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { WindowActivityBridge } from "@/modules/theme";
 import {
@@ -60,16 +59,16 @@ const TABS: {
     component: RunSection,
   },
   {
-    id: "shortcuts",
-    label: "Shortcuts",
-    icon: KeyboardIcon,
-    component: ShortcutsSection,
-  },
-  {
     id: "embedded",
     label: "Embedded",
     icon: ChipIcon,
     component: EmbeddedSection,
+  },
+  {
+    id: "shortcuts",
+    label: "Shortcuts",
+    icon: KeyboardIcon,
+    component: ShortcutsSection,
   },
   {
     id: "about",
@@ -84,13 +83,32 @@ const VALID_TABS: SettingsTab[] = [
   "editor",
   "themes",
   "run",
-  "shortcuts",
   "embedded",
+  "shortcuts",
   "about",
 ];
 
 /** Models, API keys and agents live in the main window's AI panel now. */
 const AI_TABS = new Set(["models", "agents", "ai", "connections"]);
+
+/** A section to scroll to, from `tab#section` (see openSettingsWindow). */
+let pendingSection: string | null =
+  typeof window === "undefined" ? null : window.location.hash.slice(1) || null;
+
+/** Scrolls to the pending section once its tab has rendered it. */
+function revealSection() {
+  const id = pendingSection;
+  if (!id) return;
+  let tries = 0;
+  const step = () => {
+    const el = document.getElementById(`settings-${id}`);
+    if (el) {
+      pendingSection = null;
+      el.scrollIntoView({ block: "start" });
+    } else if (++tries < 30) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
 
 function readInitialTab(): SettingsTab {
   if (typeof window === "undefined") return "general";
@@ -107,25 +125,24 @@ function readInitialTab(): SettingsTab {
 export function SettingsApp() {
   const [active, setActive] = useState<SettingsTab>(readInitialTab);
   const init = usePreferencesStore((s) => s.init);
-  // Embedded settings exist only while a firmware project is open.
-  const hasEmbedded = useEmbeddedStore((s) => s.project !== null);
-  const tabs = hasEmbedded ? TABS : TABS.filter((t) => t.id !== "embedded");
-  const shown = tabs.some((t) => t.id === active) ? active : "general";
-  const ActiveSection = tabs.find((t) => t.id === shown)?.component;
+  const ActiveSection = TABS.find((t) => t.id === active)?.component;
 
   useEffect(() => {
     void init();
-    useEmbeddedStore.getState().follow();
+    revealSection();
   }, [init]);
 
   useEffect(() => {
-    const apply = (detail: string) => {
+    const apply = (payload: string) => {
+      const [detail, section] = payload.split("#");
       if (AI_TABS.has(detail)) {
         void openAiSettingsInMain();
         return;
       }
       if ((VALID_TABS as string[]).includes(detail)) {
         setActive(detail as SettingsTab);
+        pendingSection = section || null;
+        revealSection();
       }
     };
     const unlistenPromise = getCurrentWebviewWindow().listen<string>(
@@ -146,14 +163,14 @@ export function SettingsApp() {
         }`}
       >
         <Tabs
-          value={shown}
+          value={active}
           onValueChange={(v) => setActive(v as SettingsTab)}
           orientation="horizontal"
           className="flex-1 items-center"
           data-tauri-drag-region
         >
           <TabsList className="mx-auto h-7 bg-muted/40 px-2">
-            {tabs.map((t) => (
+            {TABS.map((t) => (
               <TabsTrigger
                 key={t.id}
                 value={t.id}

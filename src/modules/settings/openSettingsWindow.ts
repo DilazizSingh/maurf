@@ -10,8 +10,13 @@ export type SettingsTab =
   | "run"
   | "about";
 
-export async function openSettingsWindow(tab?: SettingsTab): Promise<void> {
-  await invoke("open_settings_window", { tab: tab ?? null });
+/** Opens Settings on `tab`, scrolled to the element `settings-<section>` when given. */
+export async function openSettingsWindow(
+  tab?: SettingsTab,
+  section?: string,
+): Promise<void> {
+  const where = tab && section ? `${tab}#${section}` : tab;
+  await invoke("open_settings_window", { tab: where ?? null });
 }
 
 /** Models, API keys and agents live in the main window's AI panel. */

@@ -397,6 +397,7 @@ pub fn run() {
             modules::embedded::embedded_focus,
             modules::embedded::embedded_settings_get,
             modules::embedded::embedded_settings_set,
+            modules::embedded::embedded_mode,
             modules::embedded::embedded_cancel,
             modules::embedded::arduino_cli_status,
             modules::embedded::arduino_cli_install,

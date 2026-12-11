@@ -15,6 +15,7 @@ import { useMemo, useRef } from "react";
 import { MaurfLogo } from "@/components/MaurfLogo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { LinkedText } from "@/modules/settings/LinkedText";
 import { AgentsSection } from "@/settings/sections/AgentsSection";
 import { ProviderLogo } from "@/settings/components/ProviderLogo";
 import { ModelsSection } from "@/settings/sections/ModelsSection";
@@ -308,14 +309,9 @@ function Onboarding() {
 function DisabledComposer() {
   return (
     <div className="shrink-0 border-t border-border p-3">
-      <label className="sr-only" htmlFor="ai-disabled-input">Message</label>
-      <textarea
-        id="ai-disabled-input"
-        disabled
-        rows={2}
-        placeholder="Add an API key in Settings to start prompting."
-        className="w-full resize-none rounded-md border border-border bg-muted/50 px-3 py-2 text-[13px] text-muted-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed"
-      />
+      <p className="min-h-15 w-full rounded-md border border-border bg-muted/50 px-3 py-2 text-[13px] leading-relaxed text-muted-foreground">
+        <LinkedText text="Add an API key in AI settings to start prompting." />
+      </p>
       <div className="mt-1.5 flex justify-end">
         <ModelSelector />
       </div>

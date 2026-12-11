@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { openExternalUrl } from "@/lib/external-link";
 import { cn } from "@/lib/utils";
+import { LinkedText } from "@/modules/settings/LinkedText";
 import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
 import { ChipIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -137,7 +138,7 @@ function ToolStatus({ tool }: { tool: Tool }) {
         warn ? "text-warning" : "text-muted-foreground",
       )}
     >
-      {text}
+      <LinkedText text={text} />
     </p>
   );
   switch (tool.kind) {
@@ -147,7 +148,7 @@ function ToolStatus({ tool }: { tool: Tool }) {
       return tool.info
         ? line(`Arduino CLI ${tool.info.version}`)
         : line(
-            "Arduino CLI is not installed. Install it from Embedded settings.",
+            "Arduino CLI is not installed. Install it in Settings > Embedded.",
             true,
           );
     case "platformio":

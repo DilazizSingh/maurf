@@ -8,12 +8,12 @@ import type { ShortcutId } from "@/modules/shortcuts";
 import { useShortcutLabel } from "@/modules/shortcuts";
 import {
   AiChat02Icon,
+  ChipIcon,
   FlowConnectionIcon,
   FolderTreeIcon,
   GitBranchIcon,
   GitCommitIcon,
   HierarchySquare01Icon,
-  LibraryIcon,
   Search01Icon,
   Settings01Icon,
 } from "@hugeicons/core-free-icons";
@@ -33,8 +33,10 @@ type Props = {
   onToggleAgents: () => void;
   onOpenSettings: () => void;
   changedCount: number;
-  /** Libraries and examples: shown while a sketch or PlatformIO project is open. */
-  showFirmware?: boolean;
+  /** Embedded mode is on for the open folder: the Embedded icon shows a dot. */
+  embeddedMode?: boolean;
+  /** Opens the Embedded view (and turns embedded mode on). */
+  onOpenEmbedded: () => void;
 };
 
 /** The workbench's left edge: one button per sidebar view or tool. */
@@ -48,7 +50,8 @@ export function ActivityBar({
   onToggleAgents,
   onOpenSettings,
   changedCount,
-  showFirmware = false,
+  embeddedMode = false,
+  onOpenEmbedded,
 }: Props) {
   const showing = (view: SidebarViewId) =>
     !sidebarCollapsed && activeView === view;
@@ -90,14 +93,14 @@ export function ActivityBar({
         active={showing("project")}
         onClick={() => onSelectView("project")}
       />
-      {showFirmware || activeView === "firmware" ? (
-        <ActivityButton
-          label="Libraries and examples"
-          icon={LibraryIcon}
-          active={showing("firmware")}
-          onClick={() => onSelectView("firmware")}
-        />
-      ) : null}
+      <ActivityButton
+        label="Embedded: Arduino, ESP32, and more"
+        icon={ChipIcon}
+        active={showing("firmware")}
+        dot={embeddedMode}
+        dotLabel="embedded mode on"
+        onClick={onOpenEmbedded}
+      />
       <ActivityButton
         label="Git graph"
         icon={GitCommitIcon}
@@ -127,6 +130,8 @@ function ActivityButton({
   shortcut,
   active = false,
   badge = 0,
+  dot = false,
+  dotLabel,
   onClick,
 }: {
   label: string;
@@ -134,6 +139,9 @@ function ActivityButton({
   shortcut?: ShortcutId;
   active?: boolean;
   badge?: number;
+  /** A small coloured dot: a mode is on. */
+  dot?: boolean;
+  dotLabel?: string;
   onClick: () => void;
 }) {
   return (
@@ -141,7 +149,13 @@ function ActivityButton({
       <TooltipTrigger asChild>
         <button
           type="button"
-          aria-label={badge > 0 ? `${label}, ${badge} changes` : label}
+          aria-label={
+            badge > 0
+              ? `${label}, ${badge} changes`
+              : dot && dotLabel
+                ? `${label}, ${dotLabel}`
+                : label
+          }
           aria-pressed={active}
           onClick={onClick}
           className={cn(
@@ -157,6 +171,12 @@ function ActivityButton({
             <span className="absolute top-0.5 right-0.5 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-hover px-1 text-2xs font-semibold tabular-nums text-foreground ring-2 ring-frame">
               {badge > 99 ? "99+" : badge}
             </span>
+          ) : null}
+          {dot ? (
+            <span
+              aria-hidden
+              className="absolute top-1.5 right-1.5 size-2 rounded-full bg-upload ring-2 ring-frame"
+            />
           ) : null}
         </button>
       </TooltipTrigger>

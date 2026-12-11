@@ -8,7 +8,6 @@ import {
 } from "@/components/ui/context-menu";
 import { isFirmwareFile, useEmbeddedRun } from "@/modules/embedded/runStore";
 import { useEmbeddedStore } from "@/modules/embedded/store";
-import { usePreferencesStore } from "@/modules/settings/preferences";
 import { useShortcutHint } from "@/modules/shortcuts/lib/useShortcutLabel";
 import { type ReactNode, useRef } from "react";
 import { runHiddenFor } from "./hidden";
@@ -35,14 +34,13 @@ export function EditorRunMenu({
   const check = useRunStore((s) => (s.path === path ? s.check : null));
   const running = useRunStore((s) => s.running !== null);
   const hidden = useEmbeddedStore((s) => runHiddenFor(path, s.project));
-  const toolbarOn = usePreferencesStore((s) => s.embeddedToolbar);
-  const firmwareProject = useEmbeddedStore((s) => !!s.project);
+  const embeddedMode = useEmbeddedStore((s) => s.mode);
   const building = useEmbeddedRun((s) => s.job !== null);
   const runHint = useShortcutHint("run.file");
   const verifyHint = useShortcutHint("embedded.verify");
   const uploadHint = useShortcutHint("embedded.upload");
   const runnable = !!check?.runnable && !hidden;
-  const boardItems = isFirmwareFile(path) && (toolbarOn || firmwareProject);
+  const boardItems = isFirmwareFile(path) && embeddedMode;
   const store = useRunStore.getState();
   const argsAfterClose = useRef(false);
   const build = (action: "verify" | "upload") =>

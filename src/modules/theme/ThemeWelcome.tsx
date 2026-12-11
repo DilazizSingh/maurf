@@ -2,6 +2,7 @@ import { MaurfLogo } from "@/components/MaurfLogo";
 import { WindowControls } from "@/components/WindowControls";
 import { IS_MAC, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import { cn } from "@/lib/utils";
+import { LinkedText } from "@/modules/settings/LinkedText";
 import type { ThemePref } from "@/modules/settings/store";
 import {
   ComputerIcon,
@@ -117,7 +118,7 @@ export default function ThemeWelcome({ onDone }: { onDone: () => void }) {
                 Choose your theme
               </h1>
               <p className="text-sm text-muted-foreground">
-                You can change this anytime in Settings.
+                <LinkedText text="You can change this anytime in Settings > Themes." />
               </p>
             </div>
             <div

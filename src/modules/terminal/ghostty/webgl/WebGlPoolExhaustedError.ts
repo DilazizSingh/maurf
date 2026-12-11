@@ -2,7 +2,7 @@
 export class WebGlPoolExhaustedError extends Error {
   constructor(readonly limit: number) {
     super(
-      `Too many visible WebGL terminals (${limit}). Close a pane and retry, or choose WebGPU in Settings for new terminals.`,
+      `Too many visible WebGL terminals (${limit}). Close a pane and retry, or choose WebGPU in Settings > General for new terminals.`,
     );
     this.name = "WebGlPoolExhaustedError";
   }

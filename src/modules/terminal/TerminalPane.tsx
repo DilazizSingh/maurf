@@ -1,4 +1,5 @@
 import { usePreferencesStore } from "@/modules/settings/preferences";
+import { LinkedText } from "@/modules/settings/LinkedText";
 import type { TerminalSearchController } from "@/modules/terminal/search/TerminalSearchController";
 import { useTheme } from "@/modules/theme";
 import {
@@ -187,7 +188,7 @@ const GhosttyTerminalPane = memo(
                 : "Unable to start terminal"}
             </strong>
             <p className="max-w-md break-words text-muted-foreground">
-              {session.error.message}
+              <LinkedText text={session.error.message} />
             </p>
             {session.error.kind === "renderer" && (
               <p className="text-muted-foreground">

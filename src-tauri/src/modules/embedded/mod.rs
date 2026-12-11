@@ -41,6 +41,8 @@ const PROGRESS_EVENT: &str = "embedded:progress";
 const PORTS_EVENT: &str = "embedded:ports";
 /// Payload: the toolbar's `target::Target`, or null.
 const TARGET_EVENT: &str = "embedded:target";
+/// Payload: whether embedded mode (the toolbar) is on for the open folder.
+const MODE_EVENT: &str = "embedded:mode";
 /// How often the port list is re-read while the toolbar or a firmware project is open.
 const PORT_POLL: Duration = Duration::from_secs(1);
 const SETTINGS_FILE: &str = "embedded.json";
@@ -91,6 +93,8 @@ struct Open {
     target: Option<target::Target>,
     /// The toolbar is on screen, so ports are watched without a project too.
     toolbar: bool,
+    /// Embedded mode of the open folder (`choice::mode_for`).
+    mode: bool,
 }
 
 struct Job {
@@ -115,16 +119,19 @@ fn watch_dirs_for(root: &Path) -> Vec<PathBuf> {
 fn apply(app: &AppHandle, root: Option<PathBuf>, force_emit: bool) -> Option<EmbeddedProject> {
     let project = root.as_deref().and_then(detect::detect);
     let want = root.as_deref().map(watch_dirs_for).unwrap_or_default();
+    let mode = mode_now(app, &mode_key(root.as_deref()), project.as_ref());
     let state = app.state::<EmbeddedState>();
-    let (gone, added, changed) = {
+    let (gone, added, changed, mode_changed) = {
         let mut open = lock(&state.open);
         let gone: Vec<PathBuf> = open.watched.iter().filter(|d| !want.contains(d)).cloned().collect();
         let added: Vec<PathBuf> = want.iter().filter(|d| !open.watched.contains(d)).cloned().collect();
         let changed = open.project != project;
+        let mode_changed = open.mode != mode;
         open.root = root;
         open.watched = want;
         open.project = project.clone();
-        (gone, added, changed)
+        open.mode = mode;
+        (gone, added, changed, mode_changed)
     };
     let fs = app.state::<FsWatchState>();
     fs.unwatch_dirs(app, &gone);
@@ -134,8 +141,51 @@ fn apply(app: &AppHandle, root: Option<PathBuf>, force_emit: bool) -> Option<Emb
     if changed || force_emit {
         let _ = app.emit(PROJECT_EVENT, &project);
     }
+    if mode_changed || force_emit {
+        let _ = app.emit(MODE_EVENT, mode);
+    }
     retarget(app);
     project
+}
+
+/// Where a folder's embedded mode is remembered: its path, or "" with no folder open.
+fn mode_key(root: Option<&Path>) -> String {
+    root.map(to_canon).unwrap_or_default()
+}
+
+fn mode_now(app: &AppHandle, key: &str, project: Option<&EmbeddedProject>) -> bool {
+    let stored = config_dir(app).ok().and_then(|c| choice::mode_get(&c, key));
+    choice::mode_for(stored, load_settings(app).auto_mode, project)
+}
+
+/// Re-decides the open folder's mode, after `on` is remembered for it; tells every window when it changed.
+fn update_mode(app: &AppHandle, on: Option<bool>) -> Result<bool, String> {
+    let state = app.state::<EmbeddedState>();
+    let (key, project) = {
+        let open = lock(&state.open);
+        (mode_key(open.root.as_deref()), open.project.clone())
+    };
+    if let Some(on) = on {
+        choice::mode_set(&config_dir(app)?, &key, on)?;
+    }
+    let mode = mode_now(app, &key, project.as_ref());
+    let changed = {
+        let mut open = lock(&state.open);
+        let changed = open.mode != mode;
+        open.mode = mode;
+        changed
+    };
+    if changed {
+        let _ = app.emit(MODE_EVENT, mode);
+    }
+    Ok(mode)
+}
+
+/// Embedded mode of the open folder (the toolbar above the editor). `on` turns
+/// it on or off and is remembered for the folder; returns the current value.
+#[tauri::command]
+pub async fn embedded_mode(app: AppHandle, on: Option<bool>) -> Result<bool, String> {
+    blocking(move || update_mode(&app, on)).await
 }
 
 /// Re-decides the toolbar target from the open project and active file, tells
@@ -355,11 +405,23 @@ pub fn embedded_project(state: tauri::State<'_, EmbeddedState>) -> Option<Embedd
 pub struct EmbeddedSettings {
     /// Passed to arduino-cli as `--additional-urls`.
     pub board_manager_urls: Vec<String>,
+    /// Embedded mode turns on by itself for Arduino and PlatformIO projects.
+    pub auto_mode: bool,
+    /// Serial Monitor defaults for projects that have not saved their own.
+    pub serial_baud: u32,
+    pub serial_ending: String,
+    pub serial_timestamps: bool,
 }
 
 impl Default for EmbeddedSettings {
     fn default() -> Self {
-        Self { board_manager_urls: vec![ESP32_INDEX.into(), ESP8266_INDEX.into()] }
+        Self {
+            board_manager_urls: vec![ESP32_INDEX.into(), ESP8266_INDEX.into()],
+            auto_mode: true,
+            serial_baud: 115_200,
+            serial_ending: "\n".into(),
+            serial_timestamps: false,
+        }
     }
 }
 
@@ -394,14 +456,31 @@ pub async fn embedded_settings_get(app: AppHandle) -> Result<EmbeddedSettings, S
     blocking(move || Ok(load_settings(&app))).await
 }
 
+/// The saved settings with `patch` (some of their camelCase fields) applied.
+fn patched(current: &EmbeddedSettings, patch: serde_json::Map<String, serde_json::Value>) -> Result<EmbeddedSettings, String> {
+    let mut merged = serde_json::to_value(current).map_err(|e| e.to_string())?;
+    if let Some(fields) = merged.as_object_mut() {
+        fields.extend(patch);
+    }
+    let mut settings: EmbeddedSettings = serde_json::from_value(merged).map_err(|_| "Not valid embedded settings.".to_string())?;
+    settings.board_manager_urls = normalize_urls(settings.board_manager_urls)?;
+    if !choice::valid_baud(settings.serial_baud) || !choice::valid_ending(&settings.serial_ending) {
+        return Err("Not valid serial settings.".into());
+    }
+    Ok(settings)
+}
+
+/// Saves the fields `settings` names; the others keep their saved values.
 #[tauri::command]
-pub async fn embedded_settings_set(app: AppHandle, settings: EmbeddedSettings) -> Result<EmbeddedSettings, String> {
+pub async fn embedded_settings_set(app: AppHandle, settings: serde_json::Map<String, serde_json::Value>) -> Result<EmbeddedSettings, String> {
     blocking(move || {
-        let settings = EmbeddedSettings { board_manager_urls: normalize_urls(settings.board_manager_urls)? };
+        let settings = patched(&load_settings(&app), settings)?;
         let path = settings_path(&app).ok_or("no settings folder")?;
         std::fs::create_dir_all(path.parent().ok_or("no settings folder")?).map_err(|e| e.to_string())?;
         let json = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
         crate::modules::fs::file::write_atomic(&path, &json).map_err(|e| e.to_string())?;
+        // The auto setting can turn the open folder's mode on or off.
+        let _ = update_mode(&app, None);
         Ok(settings)
     })
     .await
@@ -750,13 +829,19 @@ fn monitor_speed(project: &EmbeddedProject, chosen: Option<&str>) -> Option<u32>
     build::pio_values(&ini, env, &["monitor_speed"]).trim().parse().ok()
 }
 
+/// The Serial Monitor defaults from Settings > Embedded.
+fn serial_defaults(app: &AppHandle) -> choice::SerialSettings {
+    let s = load_settings(app);
+    choice::SerialSettings { baud: s.serial_baud, ending: s.serial_ending, timestamps: s.serial_timestamps, ..Default::default() }
+}
+
 #[tauri::command]
 pub async fn serial_settings_get(app: AppHandle) -> Result<choice::SerialSettings, String> {
     blocking(move || {
         let (config, root, yaml) = choice_place(&app)?;
         let chosen = choice::get(&config, &root, yaml.as_deref()).board;
         let baud = current_target(&app).and_then(|t| t.project).and_then(|p| monitor_speed(&p, chosen.as_deref()));
-        Ok(choice::serial_get(&config, &root, baud))
+        Ok(choice::serial_get(&config, &root, baud, serial_defaults(&app)))
     })
     .await
 }
@@ -1126,6 +1211,22 @@ mod tests {
         assert_eq!(EmbeddedSettings::default().board_manager_urls, [ESP32_INDEX, ESP8266_INDEX]);
         let parsed: EmbeddedSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(parsed, EmbeddedSettings::default());
+    }
+
+    #[test]
+    fn a_settings_patch_keeps_the_other_fields_and_is_checked() {
+        let saved = EmbeddedSettings { auto_mode: false, serial_baud: 9600, ..EmbeddedSettings::default() };
+        let patch = |v: serde_json::Value| v.as_object().unwrap().clone();
+        let got = patched(&saved, patch(serde_json::json!({ "boardManagerUrls": [" https://a.example/i.json "] }))).unwrap();
+        assert_eq!(got.board_manager_urls, ["https://a.example/i.json"]);
+        assert_eq!((got.auto_mode, got.serial_baud), (false, 9600));
+        let got = patched(&saved, patch(serde_json::json!({ "autoMode": true, "serialEnding": "
+" }))).unwrap();
+        assert_eq!((got.auto_mode, got.serial_ending.as_str(), got.serial_baud), (true, "
+", 9600));
+        assert!(patched(&saved, patch(serde_json::json!({ "serialBaud": 10 }))).is_err());
+        assert!(patched(&saved, patch(serde_json::json!({ "serialEnding": "x" }))).is_err());
+        assert!(patched(&saved, patch(serde_json::json!({ "autoMode": "yes" }))).is_err());
     }
 
     #[test]

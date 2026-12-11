@@ -21,24 +21,31 @@ const pio = {
   defaultEnvs: ["esp32dev"],
 };
 
-it("shows the toolchain blocks, and PlatformIO only for a PlatformIO project", () => {
+it("shows every block in any project, and environments only for a PlatformIO project", () => {
   store.project = pio;
   const html = renderToStaticMarkup(createElement(EmbeddedSection));
   expect(html).toContain("PlatformIO Core");
   expect(html).toContain("esp32dev · default");
   expect(html).toContain("Arduino CLI");
   expect(html).toContain("Additional board manager URLs");
-  expect(html).toContain("Show embedded toolbar");
-
-  store.project = {
-    kind: "arduino",
-    root: "C:/Blink",
-    sketch: "C:/Blink/Blink.ino",
-    sketchYaml: false,
-  };
-  expect(renderToStaticMarkup(createElement(EmbeddedSection))).not.toContain(
-    "PlatformIO Core",
+  expect(html).toContain("Serial Monitor defaults");
+  expect(html).toContain(
+    "Turn on automatically for Arduino and PlatformIO projects",
   );
+  // "Install more boards" scrolls here.
+  expect(html).toContain('id="settings-boards"');
+  // Order follows the spec: CLI, board platforms, PlatformIO, serial, mode.
+  const at = (t: string) => html.indexOf(t);
+  expect(at("Arduino CLI")).toBeLessThan(at("Additional board manager URLs"));
+  expect(at("Additional board manager URLs")).toBeLessThan(
+    at("PlatformIO Core"),
+  );
+  expect(at("PlatformIO Core")).toBeLessThan(at("Serial Monitor defaults"));
+
+  store.project = null;
+  const plain = renderToStaticMarkup(createElement(EmbeddedSection));
+  expect(plain).toContain("PlatformIO Core");
+  expect(plain).not.toContain("esp32dev");
 });
 
 it("puts nothing in the header unless a firmware project is open", () => {

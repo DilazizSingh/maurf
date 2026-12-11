@@ -1,9 +1,10 @@
 // Two build steps that run on the finished HTML, so no page can be forgotten:
 //  - sitemap.xml from every built page that may be indexed
 //  - a 1200x630 social image per page, drawn from its og:title (dist/og/<slug>.png)
-import { readFileSync, writeFileSync, mkdirSync, existsSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, copyFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { SITE, ogSlug } from '../src/data/site.mjs';
+import { cspFor, withCsp } from '../src/lib/csp.mjs';
 
 // librsvg finds the brand font through this fontconfig file, so images look the same on any build host.
 const FONT_DIR = fileURLToPath(new URL('./og/', import.meta.url));
@@ -104,6 +105,15 @@ export function site() {
           }
         }
         logger.info(`og images: ${made}`);
+
+        // Content-Security-Policy on every HTML file, error pages included (src/lib/csp.mjs).
+        const sources = { analytics: process.env.PUBLIC_ANALYTICS_SRC, releases: process.env.RELEASES_URL };
+        const htmlFiles = readdirSync(out, { recursive: true }).filter((f) => String(f).endsWith('.html'));
+        for (const f of htmlFiles) {
+          const html = readFileSync(`${out}${f}`, 'utf8');
+          writeFileSync(`${out}${f}`, withCsp(html, cspFor(html, sources)));
+        }
+        logger.info(`content security policy: ${htmlFiles.length} pages`);
       },
     },
   };

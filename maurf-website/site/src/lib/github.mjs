@@ -3,7 +3,7 @@
 // Set GITHUB_TOKEN in CI to lift the API limit; it is only sent to api.github.com and never written anywhere.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { fromApiRelease, fromLatestJson, REPO } from './releases.mjs';
+import { fromApiRelease, fromLatestJson, REPO, SERVER } from './releases.mjs';
 
 // From the site root (where npm runs), not this file: a build runs this module from a bundled chunk, so a path
 // relative to it never reached src/data and the fallback stayed on an old release.
@@ -59,7 +59,8 @@ async function load() {
   let releases = null;
 
   try {
-    latest = fromLatestJson(await (await get(`https://github.com/${REPO}/releases/latest/download/latest.json`)).json());
+    const url = SERVER ? `${SERVER}/latest.json` : `https://github.com/${REPO}/releases/latest/download/latest.json`;
+    latest = fromLatestJson(await (await get(url)).json());
   } catch (e) {
     console.warn(`[releases] latest.json: ${e.message}`);
   }
@@ -69,7 +70,8 @@ async function load() {
     releases = list
       .filter((r) => !r.draft)
       .map((r) => ({ tag: r.tag_name, name: r.name || r.tag_name, date: r.published_at, url: r.html_url, html: r.body_html || '', prerelease: r.prerelease }));
-    latest ??= fromApiRelease(list.find((r) => !r.draft && !r.prerelease));
+    // GitHub's copy links GitHub's files: only a fallback while releases are not on the server.
+    if (!SERVER) latest ??= fromApiRelease(list.find((r) => !r.draft && !r.prerelease));
   } catch (e) {
     console.warn(`[releases] API: ${e.message}`);
     try {

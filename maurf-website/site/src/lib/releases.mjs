@@ -6,6 +6,9 @@
 // The public repository whose Releases hold the installers: the app's RELEASES_REPO variable once the code is private
 // (the Website workflow passes it to the build), else the app repository. The browser gets it from the download page.
 export const REPO = globalThis.process?.env?.RELEASES_REPO || 'DilazizSingh/maurf';
+// Set when releases live on this site's own server (the app's RELEASES_URL variable, e.g. https://maurf.com/downloads):
+// latest.json is read from there, and the download page fetches it from the same origin instead of asking GitHub.
+export const SERVER = (globalThis.process?.env?.RELEASES_URL || '').replace(/\/+$/, '');
 
 // Keys match `downloads` in latest.json; `match` finds the same file among a release's API assets.
 export const PLATFORMS = [

@@ -127,20 +127,20 @@ Docs pages work the same way in `src/content/docs/` (front matter also needs `se
 
 ## 11. When the app repository goes private
 
-Visitors and installed copies of Maurf can't download anything from a private repository, so releases move to a small public one. The code stays private.
+Visitors and installed copies of Maurf can't download anything from a private repository, so the releases move to this site's own server at `https://maurf.com/downloads/`. The code stays private.
 
-1. **Create the public repository**, for example `DilazizSingh/maurf-releases`, with a README (it needs one commit). Its Releases hold the installers, update manifests and notes; its Issues tab can be the public bug tracker.
-2. **Let the app repository publish there.** Create a fine-grained token (GitHub → Settings → Developer settings → Fine-grained tokens) with access to only that repository and **Contents: Read and write**. In the app repository add the secret `RELEASES_TOKEN` (the token) and the variable `RELEASES_REPO` (`DilazizSingh/maurf-releases`). Release builds from then on publish there and check for updates there.
-3. **The site follows on its own.** The Website workflow passes the same `RELEASES_REPO` variable to the build, and the download page reads it, so download links, checksums and the changelog come from the new repository from the next build on. The site no longer links to the code repository or its issues (feedback goes to the contact email), and it calls Maurf free rather than open source.
-4. *(Done already.)*
-5. **Move existing users over before you switch.** Copies already installed look for updates in `DilazizSingh/maurf`. While it is still public, release a new version (it goes to the new repository), then give the old repository a release with that version's manifests so those copies find it:
-   ```bash
-   v=v1.2.3   # the version you just released
-   gh release download "$v" -R DilazizSingh/maurf-releases -p update.json -p latest.json -D /tmp/handover
-   gh release create "$v" /tmp/handover/* -R DilazizSingh/maurf --title "Maurf ${v#v}" --notes "Maurf ${v#v}"
-   ```
-   The manifests link to the new repository's files, so each copy updates and from then on checks there. Beta testers read the `beta-channel` release instead: after a beta release, also run `gh release upload beta-channel /tmp/handover/update.json -R DilazizSingh/maurf --clobber`. Leave the old repository public for a few weeks so people who open Maurf less often get it too; anyone who misses the window has to download Maurf again from the website.
-6. **Make the app repository private** (Settings → General → Danger Zone). The Website workflow keeps running there and still rebuilds the site after each release.
+1. **Finish step 1 first:** the site is live on MilesWeb over HTTPS and GitHub has `FTP_SERVER`, `FTP_USERNAME` and `FTP_PASSWORD`. Releases go up over the same encrypted FTPS account.
+2. **Turn it on.** In the app repository, **Settings → Secrets and variables → Actions → Variables**, add `RELEASES_URL` = `https://maurf.com/downloads`. From the next release on:
+   - the Release workflow uploads the installers to `downloads/vX.Y.Z/` and then `update.json` and `latest.json` to `downloads/` (betas only move `downloads/beta/update.json`);
+   - the app is built to check `https://maurf.com/downloads/update.json` for updates;
+   - the download page links the files on maurf.com and checks `downloads/latest.json` for a newer release;
+   - the Website deploy never touches `downloads/`.
+   Updates stay safe on a shared host: the app installs a package only if its signature matches the update key that only you hold (RELEASING.md, 1.2), so a changed file on the server is refused.
+3. **Release once while the repository is still public.** Copies already installed look for updates on GitHub. Run `scripts/release/bump-version.sh X.Y.Z` and push the tag: that release's `update.json` on GitHub links the files on maurf.com, so those copies update to it and from then on check maurf.com. Leave the repository public for a couple of weeks so people who open Maurf less often get it too; anyone who misses the window downloads Maurf again from the website.
+4. **Make the app repository private** (Settings → General → Danger Zone). Each release still gets a copy on GitHub (now private), and the Website workflow keeps rebuilding the site after each release.
+5. **Disk space:** each release adds about 300 MB to `downloads/`. Now and then delete old `downloads/v…` folders in cPanel → **File Manager**, keeping the newest one.
+
+The other way, a small public repository for releases (`RELEASES_REPO`), is described in RELEASING.md, section 1.1.
 
 ## What to expect from search
 

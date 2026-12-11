@@ -11,9 +11,23 @@ ErrorDocument 502 /error/502/index.html
 ErrorDocument 503 /error/503/index.html
 ErrorDocument 504 /error/504/index.html
 Options -Indexes
+ServerSignature Off
+AddDefaultCharset UTF-8
+
+# Release files the Release workflow puts in downloads/: always downloaded, never run or shown by the browser.
+AddType application/octet-stream .dmg .exe .AppImage .deb .rpm .sig .gz
+# Served as the exact bytes that were signed: no Content-Encoding: gzip, which clients would unpack before checking.
+RemoveEncoding .gz
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
+  # A static site: nothing here accepts uploads or form posts.
+  RewriteCond %{REQUEST_METHOD} !^(GET|HEAD|OPTIONS)$
+  RewriteRule ^ - [F,L]
+  # Hidden files (.git, .env, .ftpquota, ...) and leftovers never leave the server; .well-known is for certificates.
+  RewriteCond %{REQUEST_URI} !^/\.well-known/
+  RewriteRule (^|/)\. - [F,L]
+  RewriteRule \.(bak|old|orig|save|swp|sql|log|ini|conf|env|sh|map)$ - [F,NC,L]
   # One address for search engines: https://maurf.com. Other hostnames (the host's temporary URL) are left alone.
   RewriteCond %{HTTP_HOST} ^www\.maurf\.com$ [NC]
   RewriteRule ^ https://maurf.com%{REQUEST_URI} [R=301,L]
@@ -26,7 +40,13 @@ Options -Indexes
   Header always set X-Content-Type-Options "nosniff"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
-  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set X-Frame-Options "DENY"
+  # Each page also carries a full policy in a <meta> (src/lib/csp.mjs); framing can only be refused from here.
+  Header always set Content-Security-Policy "frame-ancestors 'none'; upgrade-insecure-requests"
+  # Browsers only use HTTPS for a year after one visit. Ignored over plain HTTP, so safe before AutoSSL runs.
+  Header always set Strict-Transport-Security "max-age=31536000"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+  Header unset X-Powered-By
 
   # Scripts, styles and fonts only come from /_astro/ with a content hash in the name: they never change.
   <FilesMatch "\.(js|css|woff2?)$">
@@ -38,8 +58,13 @@ Options -Indexes
   <FilesMatch "\.mp4$">
     Header set Cache-Control "public, max-age=2592000"
   </FilesMatch>
-  # Pages and data change with every deploy.
+  # Pages and data change with every deploy, and so do the release manifests (downloads/*.json).
   <FilesMatch "\.(html|xml|json)$">
     Header set Cache-Control "public, max-age=0, must-revalidate"
+  </FilesMatch>
+  # Release files sit in a folder per version (downloads/v1.2.3/) and never change.
+  <FilesMatch "\.(dmg|exe|AppImage|deb|rpm|sig|gz)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+    Header set Content-Disposition "attachment"
   </FilesMatch>
 </IfModule>

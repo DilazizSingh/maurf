@@ -5,10 +5,20 @@
 #                package URL, its minisign signature and SHA-256
 #   latest.json  what the website reads: newest installer per platform
 # Usage: make-manifests.sh <version> <assets-dir> <owner/repo> <notes-file>
+# With RELEASES_URL set (for example https://maurf.com/downloads) the files are linked
+# from <RELEASES_URL>/v<version>/ on Maurf's server instead of GitHub Releases.
 set -euo pipefail
 
 version="$1" dir="$2" repo="$3" notes_file="$4"
-base="https://github.com/$repo/releases/download/v$version"
+server="${RELEASES_URL:-}"; server="${server%/}"
+if [ -n "$server" ]; then
+  [[ "$server" == https://* ]] || { echo "RELEASES_URL must start with https://" >&2; exit 1; }
+  base="$server/v$version"
+  notes_url="$(grep -oE '^https://[^/]+' <<<"$server")/changelog/"
+else
+  base="https://github.com/$repo/releases/download/v$version"
+  notes_url="https://github.com/$repo/releases/tag/v$version"
+fi
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 notes="$(cat "$notes_file")"
 
@@ -63,6 +73,6 @@ add_download '*_x64.dmg' macos-x64
 add_download '*.AppImage' linux-x64-appimage
 add_download '*.deb' linux-x64-deb
 add_download '*.rpm' linux-x64-rpm
-jq -n --arg v "$version" --arg date "$now" --arg notes "https://github.com/$repo/releases/tag/v$version" \
+jq -n --arg v "$version" --arg date "$now" --arg notes "$notes_url" \
   --argjson d "$downloads" '{version: $v, pubDate: $date, notesUrl: $notes, downloads: $d}' > "$dir/latest.json"
 echo "latest.json: $(jq -r '.downloads | keys | join(", ")' "$dir/latest.json")"

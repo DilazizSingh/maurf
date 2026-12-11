@@ -44,6 +44,9 @@ jobs:
       # Built into the app: where it looks for update manifests. RELEASES_REPO (a repository variable)
       # names a public repository for releases, so this one can be private (RELEASING.md, 1.1).
       MAURF_UPDATE_REPO: ${{ vars.RELEASES_REPO || github.repository }}
+      # Set RELEASES_URL (for example https://maurf.com/downloads) to check for updates on Maurf's own server
+      # instead, where the server job below puts every release (RELEASING.md, 1.1).
+      MAURF_UPDATE_URL: ${{ vars.RELEASES_URL }}
       MAURF_CLI_TARGET: ${{ matrix.target }}
     defaults:
       run:
@@ -59,15 +62,17 @@ jobs:
             exit 1
           fi
 
-      - uses: pnpm/action-setup@v4
+      # Third-party actions are pinned to a commit: this job holds the update-signing key, and a moved tag can't change them.
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri -> target
           key: ${{ matrix.target }}
@@ -147,6 +152,8 @@ jobs:
           merge-multiple: true
 
       - name: Write release notes and manifests
+        env:
+          RELEASES_URL: ${{ vars.RELEASES_URL }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           awk -v head="## [$version]" 'index($0, head) == 1 { on = 1; next } /^## \[/ { on = 0 } on' CHANGELOG.md > notes.md
@@ -162,6 +169,16 @@ jobs:
           [ "$GH_REPO" = "$GITHUB_REPOSITORY" ] && flags+=(--verify-tag)
           gh release create "$GITHUB_REF_NAME" assets/* --title "Maurf $version" --notes-file notes.md "${flags[@]}"
 
+      - name: Keep the manifests for the server job
+        if: vars.RELEASES_URL != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: manifests
+          path: |
+            assets/update.json
+            assets/latest.json
+          if-no-files-found: ignore
+
       # GitHub's "latest" skips prereleases, so Beta reads its manifest from a fixed tag.
       - name: Point the Beta channel at this release
         if: contains(github.ref_name, '-')
@@ -171,3 +188,50 @@ jobs:
             gh release create beta-channel --prerelease --title "Beta channel" \
               --notes "Holds the Beta channel's update manifest. Not a release; keep it."
           gh release upload beta-channel assets/update.json --clobber
+
+  # Puts the installers and manifests on Maurf's server (RELEASES_URL), so downloads and updates keep working while
+  # this repository is private. Same FTPS account as the Website workflow; the website deploy leaves downloads/ alone.
+  # A fresh runner with only the release files: nothing from npm runs where the FTP password is.
+  # shortcut: old version folders stay on the server; delete them in cPanel's File Manager when space runs low.
+  server:
+    name: Publish on the website's server
+    needs: release
+    if: vars.RELEASES_URL != '' && vars.FTP_SERVER != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: maurf-*
+          path: assets
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: manifests
+          path: manifests
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - name: Upload over FTPS
+        env:
+          FTP_SERVER: ${{ vars.FTP_SERVER }}
+          FTP_DIR: ${{ vars.FTP_DIR || '/' }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          LFTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          ftp() { lftp --env-password -u "$FTP_USERNAME" -e "set ftp:ssl-force true; set ftp:ssl-protect-data true; set net:max-retries 2; $1; quit" "$FTP_SERVER"; }
+          if grep -qxE '(public_html|mail|etc|\.cpanel|\.trash)/?' <<<"$(ftp "cd '$FTP_DIR' && cls -1a")"; then
+            echo "::error::$FTP_DIR looks like the hosting account's home folder, not the website's. Set FTP_DIR to the site's folder (for example /public_html), or use an FTP account limited to it. Nothing was uploaded."
+            exit 1
+          fi
+          dir="${FTP_DIR%/}/downloads"
+          # Installers first, manifests last: no app or visitor ever reads a manifest whose files are not there yet.
+          ftp "mkdir -p -f '$dir/$GITHUB_REF_NAME'; mirror --reverse --parallel=4 assets '$dir/$GITHUB_REF_NAME'"
+          if [ ! -f manifests/update.json ]; then
+            echo "::warning::No update.json (unsigned build): installed copies will not be offered this release."
+          fi
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            # A prerelease only moves the Beta channel; the website and Stable keep the last stable release.
+            [ -f manifests/update.json ] && ftp "mkdir -p -f '$dir/beta'; put -O '$dir/beta' manifests/update.json"
+          else
+            ftp "mput -O '$dir' manifests/*.json"
+          fi
+          echo "Published $GITHUB_REF_NAME to $FTP_SERVER:$dir"

@@ -30,7 +30,7 @@ const LINKS = [
       <p class="lede">{e.text}</p>
       {e.server && (
         <div class="ctas">
-          <button class="btn btn-lime" type="button" onclick="location.reload()">Try again</button>
+          <button class="btn btn-lime" type="button" data-reload>Try again</button>
           <a class="btn btn-ghost" href="/">Go to the home page</a>
         </div>
       )}
@@ -78,3 +78,7 @@ const LINKS = [
   .err .caption a { color: var(--accent); }
   @media (max-width: 560px) { .err .ctas .btn { width: 100%; } }
 </style>
+<script>
+  // A listener, not onclick="": the Content-Security-Policy blocks inline handlers.
+  document.querySelector('[data-reload]')?.addEventListener('click', () => location.reload());
+</script>

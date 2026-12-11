@@ -1,7 +1,8 @@
-// Download page: highlight the visitor's OS, and pick up a release newer than this build from the GitHub API
-// (CORS-enabled; release files themselves are not), so the buttons and notes are never a version behind.
+// Download page: highlight the visitor's OS, and pick up a release newer than this build, so the buttons and notes
+// are never a version behind: from latest.json on the site's own server when releases live there (data-latest),
+// else from the GitHub API (CORS-enabled; release files themselves are not).
 // Failures leave the built page as it is.
-import { PLATFORMS, detectOS, formatDate, formatSize, fromApiRelease, isNewer, primaryFor } from '../lib/releases.mjs';
+import { PLATFORMS, detectOS, formatDate, formatSize, fromApiRelease, fromLatestJson, isNewer, primaryFor } from '../lib/releases.mjs';
 import { hasAgreed, rememberAgreement, storage } from './consent.js';
 
 const CACHE_KEY = 'maurf-latest-release';
@@ -15,7 +16,7 @@ export function start() {
   highlight(root, os);
   gate(root);
   // One API call per visit at most (sessionStorage, 15 minutes): even a fresh build can be a release behind.
-  latest(root.dataset.repo).then((rel) => {
+  latest(root.dataset.latest, root.dataset.repo).then((rel) => {
     if (rel && (!root.dataset.version || isNewer(rel.version, root.dataset.version))) {
       apply(root, rel);
       highlight(root, os);
@@ -49,16 +50,19 @@ function highlight(root, os) {
   }
 }
 
-async function latest(repo) {
+async function latest(server, repo) {
   try {
     const hit = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.rel;
   } catch {}
   try {
+    // latest.json carries no notes: the built page keeps its own until the next build (minutes after a release).
     // html+json adds body_html: the release notes as GitHub renders (and sanitises) them.
-    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { Accept: 'application/vnd.github.html+json' } });
+    const res = server
+      ? await fetch(server, { cache: 'no-cache' })
+      : await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { Accept: 'application/vnd.github.html+json' } });
     if (!res.ok) return null; // rate limited or no release: keep the built data
-    const rel = fromApiRelease(await res.json());
+    const rel = server ? fromLatestJson(await res.json()) : fromApiRelease(await res.json());
     try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), rel })); } catch {}
     return rel;
   } catch {
@@ -103,7 +107,7 @@ function gate(root) {
   let href = '';
   check.addEventListener('change', () => (go.disabled = !check.checked));
   root.addEventListener('click', (e) => {
-    const a = e.target.closest('a[href*="/releases"]:not([href$=".atom"])');
+    const a = e.target.closest('a[href*="/releases"]:not([href$=".atom"]), a[href*="/downloads/"]');
     if (!a || hasAgreed(storage(), version)) return;
     e.preventDefault();
     href = a.href;

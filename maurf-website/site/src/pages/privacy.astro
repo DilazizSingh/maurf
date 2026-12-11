@@ -2,6 +2,7 @@
 import Page from '../layouts/Page.astro';
 import People from '../components/People.astro';
 import { SITE, mailto } from '../data/site.mjs';
+import { SERVER } from '../lib/releases.mjs';
 const updated = SITE.legalUpdated;
 ---
 <Page
@@ -43,9 +44,13 @@ const updated = SITE.legalUpdated;
     <h2 id="website">The website</h2>
     <ul>
       <li><strong>No cookies and no tracking.</strong> The site sets no cookies and uses no advertising or social media trackers. Fonts are served from our own domain.</li>
-      <li><strong>Saved in your browser only.</strong> The site keeps three small values in your browser's local storage, which are never sent to us: your light or dark theme choice, the date of the terms you agreed to before downloading (so we don't ask again until they change), and, for 15 minutes, the latest release details from GitHub. Clear your browser's site data to remove them.</li>
+      <li><strong>Saved in your browser only.</strong> The site keeps three small values in your browser's local storage, which are never sent to us: your light or dark theme choice, the date of the terms you agreed to before downloading (so we don't ask again until they change), and, for 15 minutes, the latest release details{SERVER ? '' : ' from GitHub'}. Clear your browser's site data to remove them.</li>
       <li><strong>Hosting logs.</strong> Like any website, our hosting provider may record standard request data such as IP address, browser type and the page requested, to deliver the site and protect it from abuse. The host keeps these logs under its own policy.</li>
-      <li><strong>GitHub.</strong> The download page asks GitHub's public API for the latest release, directly from your browser, and the installer files themselves are served by GitHub. GitHub receives those requests, including your IP address, under the <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>.</li>
+      {SERVER ? (
+        <li><strong>Downloads.</strong> The installer files and the latest-release details are served from maurf.com by the same hosting provider as the website, under the hosting logs above.</li>
+      ) : (
+        <li><strong>GitHub.</strong> The download page asks GitHub's public API for the latest release, directly from your browser, and the installer files themselves are served by GitHub. GitHub receives those requests, including your IP address, under the <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>.</li>
+      )}
       <li><strong>Analytics, if enabled.</strong> If we turn on analytics, we will use a privacy-friendly service that sets no cookies and collects no personal data, and we will name it here first.</li>
       <li><strong>Email.</strong> If you email us, we use your message only to reply, and delete it on request.</li>
     </ul>

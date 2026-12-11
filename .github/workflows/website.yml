@@ -48,6 +48,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Where the installers are published: the same repository the Release workflow publishes to.
           RELEASES_REPO: ${{ vars.RELEASES_REPO || github.repository }}
+          # Set once releases live on this site's server (the Release workflow's server job): latest.json comes from there.
+          RELEASES_URL: ${{ vars.RELEASES_URL }}
           # Optional repository variables; empty ones add nothing to the page (SETUP.md, section 4).
           PUBLIC_GOOGLE_SITE_VERIFICATION: ${{ vars.PUBLIC_GOOGLE_SITE_VERIFICATION }}
           PUBLIC_BING_SITE_VERIFICATION: ${{ vars.PUBLIC_BING_SITE_VERIFICATION }}
@@ -101,6 +103,7 @@ jobs:
             echo "::error::$FTP_DIR looks like the hosting account's home folder, not the website's. Set FTP_DIR to the site's folder (for example /public_html), or use an FTP account limited to it. Nothing was uploaded."
             exit 1
           fi
-          # .well-known (SSL certificate checks) and cgi-bin belong to the host: never touch them.
-          ftp "mirror --reverse --delete --parallel=4 --exclude '^\.well-known/' --exclude '^cgi-bin/' dist '$FTP_DIR'"
+          # .well-known (SSL certificate checks) and cgi-bin belong to the host, downloads/ to the Release workflow:
+          # never touch them.
+          ftp "mirror --reverse --delete --parallel=4 --exclude '^\.well-known/' --exclude '^cgi-bin/' --exclude '^downloads/' dist '$FTP_DIR'"
           echo "Deployed to $FTP_SERVER:$FTP_DIR"

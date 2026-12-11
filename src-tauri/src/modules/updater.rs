@@ -1,5 +1,5 @@
 //! In-app updates. A release is announced by a small JSON manifest on GitHub
-//! Releases (format in RELEASING.md). A package is installed only when its
+//! Releases or Maurf's own server (format in RELEASING.md). A package is installed only when its
 //! minisign (Ed25519) signature checks out against the key built into the app
 //! (tauri.conf.json > plugins.updater.pubkey), its SHA-256 matches the
 //! manifest, it came over HTTPS and it is newer than this build. Nothing
@@ -20,6 +20,9 @@ const REPO: &str = match option_env!("MAURF_UPDATE_REPO") {
     Some(repo) => repo,
     None => "OWNER/REPO",
 };
+/// Base URL of the manifests on Maurf's own server, for example https://maurf.com/downloads (the
+/// release workflow's RELEASES_URL). When set it replaces GitHub Releases, so the code repository can be private.
+const SERVER: Option<&str> = option_env!("MAURF_UPDATE_URL");
 const EVENT: &str = "maurf:update";
 const FIRST_CHECK: Duration = Duration::from_secs(20);
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
@@ -124,19 +127,36 @@ impl Inner {
 
 fn enabled(app: &AppHandle) -> bool {
     let key = app.config().plugins.0.get("updater").and_then(|u| u["pubkey"].as_str()).unwrap_or("");
-    REPO != "OWNER/REPO" && !key.trim().is_empty()
+    (REPO != "OWNER/REPO" || server(SERVER).is_some()) && !key.trim().is_empty()
+}
+
+/// The configured server base, without a trailing slash; empty counts as unset (the workflow passes "" when
+/// RELEASES_URL is not set).
+fn server(base: Option<&str>) -> Option<&str> {
+    base.map(|u| u.trim().trim_end_matches('/')).filter(|u| !u.is_empty())
 }
 
 fn endpoints(channel: Channel) -> Vec<Url> {
-    let stable = format!("https://github.com/{REPO}/releases/latest/download/update.json");
-    // GitHub's "latest" skips prereleases, so the workflow also keeps the newest
-    // prerelease manifest on this fixed tag. Beta takes the newer of the two.
-    let beta = format!("https://github.com/{REPO}/releases/download/beta-channel/update.json");
+    endpoints_from(server(SERVER), channel)
+}
+
+fn endpoints_from(server: Option<&str>, channel: Channel) -> Vec<Url> {
+    let (stable, beta) = match server {
+        // The workflow writes the newest stable manifest to update.json and the newest prerelease one to beta/.
+        Some(base) => (format!("{base}/update.json"), format!("{base}/beta/update.json")),
+        // GitHub's "latest" skips prereleases, so the workflow also keeps the newest
+        // prerelease manifest on this fixed tag. Beta takes the newer of the two.
+        None => (
+            format!("https://github.com/{REPO}/releases/latest/download/update.json"),
+            format!("https://github.com/{REPO}/releases/download/beta-channel/update.json"),
+        ),
+    };
     let urls = match channel {
         Channel::Stable => vec![stable],
         Channel::Beta => vec![stable, beta],
     };
-    urls.iter().filter_map(|u| Url::parse(u).ok()).collect()
+    // Manifests only over HTTPS, like the packages they point to.
+    urls.iter().filter_map(|u| Url::parse(u).ok()).filter(|u| u.scheme() == "https").collect()
 }
 
 fn snapshot(app: &AppHandle, s: &mut Inner) -> Snapshot {
@@ -475,6 +495,15 @@ mod tests {
         assert_eq!(beta.len(), 2);
         assert!(beta.iter().all(|u| u.scheme() == "https"));
         assert!(beta[1].as_str().ends_with("/beta-channel/update.json"));
+    }
+
+    #[test]
+    fn server_manifests_replace_github_and_need_https() {
+        assert_eq!(server(Some("")), None);
+        let base = server(Some(" https://maurf.com/downloads/ "));
+        let beta: Vec<String> = endpoints_from(base, Channel::Beta).iter().map(|u| u.to_string()).collect();
+        assert_eq!(beta, ["https://maurf.com/downloads/update.json", "https://maurf.com/downloads/beta/update.json"]);
+        assert!(endpoints_from(Some("http://maurf.com/downloads"), Channel::Stable).is_empty());
     }
 
     #[test]

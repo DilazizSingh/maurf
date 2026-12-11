@@ -48,7 +48,10 @@
 .hero-logo svg { width: 100%; height: auto; color: var(--logo); overflow: visible; }
 .hero-sub { order: 3; margin: 18px 0 0; max-width: 46ch; font-size: 17px; line-height: 1.5; color: var(--fg-80); }
 .hero-ctas { order: 4; display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
-.hero-fact { order: 5; margin: 16px 0 0; font-size: 12.5px; color: var(--fg-48); }
+.hero-fact { order: 5; margin: 16px 0 0; font-size: 12.5px; color: var(--fg-48); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+/* The platforms as their marks (same icons as the download page), in one quiet chip. */
+.hero-os { display: inline-flex; align-items: center; gap: 12px; height: 30px; padding: 0 13px; border: 1px solid var(--fg-14); border-radius: 999px; background: var(--fg-04); color: var(--fg-80); }
+.hero-os .os-mark { flex: none; display: block; }
 @media (max-width: 560px) {
   .hero-sub { font-size: 16px; }
   .hero-ctas { flex-direction: column; margin-top: 22px; }

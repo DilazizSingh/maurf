@@ -2,6 +2,7 @@
 import '../styles/home.css';
 import Layout from '../layouts/Layout.astro';
 import Logo from '../components/Logo.astro';
+import PlatformIcon from '../components/PlatformIcon.astro';
 import Journey from '../components/Journey.astro';
 import DemoWindow from '../components/DemoWindow.astro';
 import ProviderTiles from '../components/ProviderTiles.astro';
@@ -64,7 +65,10 @@ const start = credits(defaults());
           <a class="btn btn-lime btn-magnet" href={DOWNLOAD}><span class="btn-label">Download for desktop</span></a>
           <a class="btn btn-ghost" href="/demo/">Try the live demo</a>
         </div>
-        <p class="hero-fact mono" data-intro="ui">Free · macOS, Windows, Linux · Bring your own API key · <a href="#firmware">New: Arduino and ESP32</a></p>
+        <p class="hero-fact mono" data-intro="ui">
+          <span class="hero-os" role="img" aria-label="For macOS, Windows and Linux"><PlatformIcon os="mac" size={15} /><PlatformIcon os="windows" size={13} /><PlatformIcon os="linux" size={15} /></span>
+          <span>Free · Bring your own API key · <a href="#firmware">New: Arduino and ESP32</a></span>
+        </p>
       </div>
     </section>
 

@@ -2,6 +2,24 @@
 
 Each version's section becomes its GitHub release notes and the in-app "What's new". `scripts/release/bump-version.sh` adds a new section on top.
 
+## [0.11.1] - 2026-12-11
+
+Maurf now downloads and updates from maurf.com, and the website got a full security upgrade.
+
+### Downloads and updates
+
+- Installers and updates now come straight from maurf.com. This version moves your copy over by itself; nothing to do.
+- Updates still install only when their signature matches Maurf's update key, and Maurf now checks for them only over HTTPS.
+- The download page reads the newest release from maurf.com, so its buttons, checksums and notes match the files on the server.
+
+### Website
+
+- Every page carries a strict Content Security Policy: only the site's own scripts can run, so nothing injected into a page can.
+- HTTPS everywhere, with HSTS. Other sites can't show maurf.com inside a frame, and the server refuses uploads, hidden files and leftover files.
+- Releases are uploaded over SSH with a key only the release workflow holds, and the server's identity is checked before every upload.
+- The home page shows macOS, Windows and Linux as their icons, the same ones as on the download page.
+- The privacy policy now says where downloads are served from.
+
 ## [0.11.0] - 2026-12-11
 
 Agent CLIs now run inside the AI panel: Claude Code, Codex, Gemini CLI and more, in real terminals next to the chat. Also new: an Embedded mode switch for the firmware tools, and sorted model lists for free NVIDIA NIM and OpenRouter keys.

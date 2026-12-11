@@ -4,7 +4,12 @@ Each version's section becomes its GitHub release notes and the in-app "What's n
 
 ## [0.11.1] - 2026-12-11
 
-Maurf now downloads and updates from maurf.com, and the website got a full security upgrade.
+Start Claude Code, Codex or another agent CLI in any terminal tab and it moves to the AI panel by itself, still running. Also new: Jump from anywhere, to any tab, workspace or agent, and Maurf now downloads and updates from maurf.com.
+
+### Agents
+
+- An agent CLI you start in a terminal tab (Claude Code, Codex, Gemini CLI and the others) moves to the AI panel on its own, still running, and the panel opens on it. Run tabs, private tabs and agents the AI itself drives stay where they are.
+- **Jump from anywhere**: one palette to switch to any open tab, workspace, git worktree or agent session, wherever you are in Maurf. Cmd+Shift+J on macOS; on Windows and Linux, run "Jump to workspace, tab or agent" from the command palette, or give it a shortcut in Settings → Shortcuts.
 
 ### Downloads and updates
 
@@ -17,7 +22,7 @@ Maurf now downloads and updates from maurf.com, and the website got a full secur
 - Every page carries a strict Content Security Policy: only the site's own scripts can run, so nothing injected into a page can.
 - HTTPS everywhere, with HSTS. Other sites can't show maurf.com inside a frame, and the server refuses uploads, hidden files and leftover files.
 - Releases are uploaded over SSH with a key only the release workflow holds, and the server's identity is checked before every upload.
-- The home page shows macOS, Windows and Linux as their icons, the same ones as on the download page.
+- The home page shows macOS, Windows and Linux as their icons under the download buttons, the same ones as on the download page.
 - The privacy policy now says where downloads are served from.
 
 ## [0.11.0] - 2026-12-11

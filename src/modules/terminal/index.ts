@@ -12,6 +12,7 @@ export {
 export {
   clearFocusedTerminal,
   disposeSession,
+  handOffSession,
   leafHasForegroundProcess,
   leafIdForPty,
   navigateFocusedBlocks,

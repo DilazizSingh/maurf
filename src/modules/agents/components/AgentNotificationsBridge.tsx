@@ -1,5 +1,6 @@
 import type { Tab } from "@/modules/tabs";
 import {
+  findLeafCwd,
   hasLeaf,
   leafIdForPty,
   subscribeAgentSignals,
@@ -59,6 +60,36 @@ function route(
   });
 }
 
+/**
+ * An agent CLI typed into a plain shell tab moves, live, to the AI panel.
+ * Agents the AI drives (it reads their tab), Run, block and private tabs stay.
+ * Returns false when it stays in its tab.
+ */
+async function moveToAiPanel(
+  tabs: Tab[],
+  leafId: number,
+  agent: string,
+): Promise<boolean> {
+  const tab = tabs.find(
+    (t) => t.kind === "terminal" && hasLeaf(t.paneTree, leafId),
+  );
+  if (
+    tab?.kind !== "terminal" ||
+    tab.run ||
+    tab.blocks ||
+    tab.private ||
+    useManagedAgentsStore.getState().get(leafId)
+  ) {
+    return false;
+  }
+  const { adoptAgentSession } = await import("@/modules/agent-terminal/store");
+  return adoptAgentSession(
+    leafId,
+    agent,
+    findLeafCwd(tab.paneTree, leafId) ?? null,
+  );
+}
+
 function handleSignal(sig: AgentSignal, ctx: Ctx): void {
   const leafId = leafIdForPty(sig.id);
   if (leafId === null) return;
@@ -68,7 +99,10 @@ function handleSignal(sig: AgentSignal, ctx: Ctx): void {
     case "started": {
       const info = tabInfo(ctx.tabs, leafId);
       if (!info) return;
-      store.start(leafId, info.tabId, sig.agent ?? "agent");
+      const agent = sig.agent ?? "agent";
+      void moveToAiPanel(ctx.tabs, leafId, agent).then((moved) => {
+        if (!moved) useAgentStore.getState().start(leafId, info.tabId, agent);
+      });
       return;
     }
     case "working":

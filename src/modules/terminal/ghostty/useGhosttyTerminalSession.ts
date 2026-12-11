@@ -472,6 +472,14 @@ export function disposeGhosttySession(leafId: number): boolean {
   return true;
 }
 
+/** Tells the pane hosting a live session that it left, as an exit does, without ending it. */
+export function leaveGhosttyHost(leafId: number): boolean {
+  const session = sessions.get(leafId);
+  if (!session?.pty || session.disposed) return false;
+  session.callbacks.onExit?.(0);
+  return true;
+}
+
 /**
  * Shows text in the terminal without sending it to the program: only for a
  * leaf whose program has exited, so nothing redraws over it.

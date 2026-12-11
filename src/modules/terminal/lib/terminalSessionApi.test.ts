@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearFocusedTerminal,
   disposeSession,
+  handOffSession,
   leafCwd,
   leafGridSelection,
   whenSessionReady,
@@ -25,6 +26,7 @@ vi.mock("@/modules/terminal/ghostty/useGhosttyTerminalSession", () => ({
   ghosttySelectionForLeaf: vi.fn(() => "selected output"),
   hasGhosttySession: vi.fn(() => false),
   interruptGhosttySession: vi.fn(() => false),
+  leaveGhosttyHost: vi.fn(() => false),
   pasteIntoGhosttySession: vi.fn(() => false),
   respawnGhosttySession: vi.fn(async () => false),
   submitToGhosttySession: vi.fn(() => false),
@@ -46,6 +48,20 @@ describe("terminalSessionApi", () => {
     vi.mocked(ghosttySession.writeToGhosttySession).mockReturnValue(true);
 
     expect(writeToSession(7, "hello")).toBe(true);
+  });
+
+  it("keeps a handed-off session alive until its new host disposes it", () => {
+    const dispose = vi.mocked(ghosttySession.disposeGhosttySession);
+    vi.mocked(ghosttySession.leaveGhosttyHost).mockReturnValueOnce(true);
+    expect(handOffSession(9)).toBe(true);
+    disposeSession(9);
+    expect(dispose).not.toHaveBeenCalled();
+    disposeSession(9, true);
+    expect(dispose).toHaveBeenCalledWith(9);
+    // A failed hand-off holds nothing back.
+    expect(handOffSession(10)).toBe(false);
+    disposeSession(10);
+    expect(dispose).toHaveBeenCalledWith(10);
   });
 
   it("returns failure when there is no accepting session", () => {

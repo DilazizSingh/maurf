@@ -35,6 +35,7 @@ pub mod fs;
 pub mod git;
 pub mod history;
 pub mod ipc_body;
+pub mod jump;
 pub mod line_diff;
 pub mod lsp;
 pub mod memory;

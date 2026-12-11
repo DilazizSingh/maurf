@@ -48,6 +48,7 @@ tab.selectByIndex: Cmd+1
 space.next: Shift+Cmd+]
 space.prev: Shift+Cmd+[
 space.overview: Shift+Cmd+s
+space.jump: Shift+Cmd+j
 explorer.search: Shift+Cmd+f
 search.focus: Cmd+f
 ai.toggle: Cmd+i
@@ -216,6 +217,7 @@ describe("Windows and Linux defaults", () => {
     // the welcome screen, menus and palette, and rebindable.
     "workspace.openFolder",
     "workspace.openFile",
+    "space.jump",
   ]);
 
   it("covers every shortcut", () => {

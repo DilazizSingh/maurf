@@ -48,6 +48,13 @@ export const agentTerminalApi = {
       cwd,
       paneId,
     }),
+  adopt: (agent: string, command: string, cwd: string | null, paneId: number) =>
+    invoke<AgentSessionRecord>("agent_terminal_adopt", {
+      agent,
+      command,
+      cwd,
+      paneId,
+    }),
   relaunch: (id: string, paneId: number) =>
     invoke<AgentLaunch>("agent_terminal_relaunch", { id, paneId }),
   close: (id: string, stopped: boolean, code: number | null) =>

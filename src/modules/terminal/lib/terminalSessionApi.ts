@@ -11,6 +11,7 @@ import {
   ghosttySelectionForLeaf,
   hasGhosttySession,
   interruptGhosttySession,
+  leaveGhosttyHost,
   pasteIntoGhosttySession,
   respawnGhosttySession,
   submitToGhosttySession,
@@ -169,7 +170,25 @@ export function writeLocalToLeaf(leafId: number, text: string): boolean {
   return writeLocalToGhosttySession(leafId, text);
 }
 
-export function disposeSession(leafId: number): void {
+/** Sessions moved out of their tab: closing that tab's pane must not end them. */
+const handedOff = new Set<number>();
+
+/**
+ * Moves a live session out of the tab pane hosting it, so another host (the
+ * AI panel) can mount it: the tab drops the pane as if its shell exited, and
+ * the session keeps running until `disposeSession(leafId, true)`.
+ */
+export function handOffSession(leafId: number): boolean {
+  handedOff.add(leafId);
+  if (leaveGhosttyHost(leafId)) return true;
+  handedOff.delete(leafId);
+  return false;
+}
+
+/** `handedOff`: also end a session moved out of its tab (its new host closing it). */
+export function disposeSession(leafId: number, handedOffToo = false): void {
+  if (handedOff.has(leafId) && !handedOffToo) return;
+  handedOff.delete(leafId);
   disposeGhosttySession(leafId);
   disposeGhosttyBlocks(leafId);
   forgetLeafPresentation(leafId);

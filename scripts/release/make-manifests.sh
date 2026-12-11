@@ -46,8 +46,8 @@ add_update() { # <pattern> <key>...
   for key in "$@"; do platforms="$(jq --arg k "$key" --argjson v "$item" '. + {($k): $v}' <<<"$platforms")"; done
 }
 add_update '*-setup.exe' windows-x86_64 windows-x86_64-nsis
-add_update '*_aarch64.app.tar.gz' darwin-aarch64 darwin-aarch64-app
-add_update '*_x64.app.tar.gz' darwin-x86_64 darwin-x86_64-app
+add_update '*_aarch64.app.bin' darwin-aarch64 darwin-aarch64-app   # Maurf.app.tar.gz, renamed (release.yml)
+add_update '*_x64.app.bin' darwin-x86_64 darwin-x86_64-app
 add_update '*.AppImage' linux-x86_64-appimage
 add_update '*.deb' linux-x86_64-deb
 add_update '*.rpm' linux-x86_64-rpm

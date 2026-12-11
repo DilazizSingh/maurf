@@ -168,7 +168,7 @@ The newest beta is at `…/releases/download/beta-channel/update.json`. The work
   "pub_date": "2026-12-09T12:00:00Z",
   "platforms": {
     "windows-x86_64": { "url": "https://…/Maurf_1.0.1_x64-setup.exe", "signature": "…", "sha256": "…" },
-    "darwin-aarch64": { "url": "https://…/Maurf_1.0.1_aarch64.app.tar.gz", "signature": "…", "sha256": "…" },
+    "darwin-aarch64": { "url": "https://…/Maurf_1.0.1_aarch64.app.bin", "signature": "…", "sha256": "…" },
     "linux-x86_64-deb": { "url": "https://…/Maurf_1.0.1_amd64.deb", "signature": "…", "sha256": "…" }
   }
 }

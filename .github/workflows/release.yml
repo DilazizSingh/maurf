@@ -123,10 +123,12 @@ jobs:
           for f in "$src"/nsis/*-setup.exe* "$src"/dmg/*.dmg "$src"/appimage/*.AppImage* "$src"/deb/*.deb* "$src"/rpm/*.rpm*; do
             cp "$f" out/
           done
-          # Both macOS builds call the update package Maurf.app.tar.gz; add the arch.
+          # Both macOS builds call the update package Maurf.app.tar.gz; add the arch. It ships as .app.bin:
+          # the website's host refuses to serve .tar.gz/.tgz files, and the updater reads the bytes, not the name.
           arch=x64; [ "${{ matrix.target }}" = aarch64-apple-darwin ] && arch=aarch64
           for f in "$src"/macos/*.app.tar.gz*; do
-            cp "$f" "out/Maurf_${version}_${arch}${f##*/Maurf}"
+            name="${f##*/Maurf}"
+            cp "$f" "out/Maurf_${version}_${arch}${name/.app.tar.gz/.app.bin}"
           done
           ls -la out
 

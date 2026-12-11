@@ -28,6 +28,9 @@ RemoveEncoding .gz
   RewriteCond %{REQUEST_URI} !^/\.well-known/
   RewriteRule (^|/)\. - [F,L]
   RewriteRule \.(bak|old|orig|save|swp|sql|log|ini|conf|env|sh|map)$ - [F,NC,L]
+  # The host refuses to serve .tar.gz files, so macOS update packages are published as .app.bin (the same bytes).
+  # Manifests from before that (v0.11.1 and older) still name .app.tar.gz: send them on.
+  RewriteRule ^downloads/(v[^/]+/[^/]+\.app)\.tar\.gz$ /downloads/$1.bin [R=302,L]
   # One address for search engines: https://maurf.com. Other hostnames (the host's temporary URL) are left alone.
   RewriteCond %{HTTP_HOST} ^www\.maurf\.com$ [NC]
   RewriteRule ^ https://maurf.com%{REQUEST_URI} [R=301,L]

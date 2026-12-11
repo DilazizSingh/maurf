@@ -46,26 +46,27 @@
 .hero-side { display: contents; }
 .hero-logo { order: 1; width: min(210px, 46vw); margin-top: calc(var(--band) + 8px); }
 .hero-logo svg { width: 100%; height: auto; color: var(--logo); overflow: visible; }
-/* What's new in the latest release, one line, linked to the changelog. */
+/* What's new in the latest release, beside the platforms, linked to the changelog. */
 .hero-new {
-  order: 3; align-self: flex-start; display: inline-flex; align-items: center; gap: 10px; max-width: 100%;
-  margin: 18px 0 0; padding: 4px 14px 4px 4px; border: 1px solid var(--fg-14); border-radius: 999px;
-  background: var(--fg-04); color: var(--fg-80); font-size: 13px; line-height: 1.3; text-decoration: none;
+  display: inline-flex; align-items: center; gap: 10px; min-width: 0; height: 30px; padding: 0 12px 0 3px;
+  border: 1px solid var(--fg-14); border-radius: 999px; background: var(--fg-04); color: var(--fg-80);
+  font-size: 12.5px; line-height: 1; white-space: nowrap; text-decoration: none;
   transition: border-color 0.2s var(--ease), color 0.2s var(--ease);
 }
 .hero-new:hover { border-color: var(--fg-24); color: var(--fg); }
-.hero-new-tag { flex: none; padding: 3px 9px; border-radius: 999px; background: var(--lime); color: var(--black); font-size: 11.5px; font-weight: 600; }
+.hero-new-tag { flex: none; padding: 5px 9px; border-radius: 999px; background: var(--lime); color: var(--black); font-size: 11.5px; font-weight: 600; }
 .hero-new-arrow { color: var(--fg-48); transition: transform 0.2s var(--ease); }
 .hero-new:hover .hero-new-arrow { transform: translateX(2px); }
 .hero-sub { order: 3; margin: 18px 0 0; max-width: 46ch; font-size: 17px; line-height: 1.5; color: var(--fg-80); }
 .hero-ctas { order: 4; display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
-.hero-fact { order: 5; margin: 16px 0 0; font-size: 12.5px; color: var(--fg-48); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.hero-fact { order: 5; margin: 16px 0 0; font-size: 12.5px; color: var(--fg-48); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; container-type: inline-size; }
+/* The second half of the New chip only where the row has room for it next to the platforms. */
+@container (max-width: 500px) { .hero-new-more { display: none; } }
 /* The platforms as their marks (same icons as the download page), in one quiet chip. */
 .hero-os { display: inline-flex; align-items: center; gap: 12px; height: 30px; padding: 0 13px; border: 1px solid var(--fg-14); border-radius: 999px; background: var(--fg-04); color: var(--fg-80); }
 .hero-os .os-mark { flex: none; display: block; }
 @media (max-width: 560px) {
   .hero-sub { font-size: 16px; }
-  .hero-new-more { display: none; }
   .hero-ctas { flex-direction: column; margin-top: 22px; }
   .hero-ctas .btn { width: 100%; }
 }
@@ -90,7 +91,7 @@
     display: flex; flex-direction: column; gap: 22px;
   }
   .hero-logo { width: min(100%, 440px, 50cqh); margin: 0 0 6px; }
-  .hero-sub, .hero-ctas, .hero-fact, .hero-new { margin: 0; }
+  .hero-sub, .hero-ctas, .hero-fact { margin: 0; }
   .hero-sub { font-size: clamp(15px, 1.2vw, 17px); }
   .hero-title { position: absolute; left: var(--gutter); bottom: calc(var(--pb) - 0.12em); margin: 0; font-size: min(6cqw, 9.6cqh); }
 }
@@ -253,7 +254,6 @@ html.motion:not(.js-ok) [data-intro] { animation: mf-show 0.01s 3s forwards; }
 .providers-sec .caption { margin-top: 16px; }
 
 /* Firmware bench: a scripted board session (src/scripts/bench.js) */
-.hero-fact a { color: var(--accent); text-underline-offset: 3px; }
 .bench-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(40px, 6vw, 96px); align-items: center; }
 .bench-sec .sec-head { margin-bottom: 0; }
 .bench-sec .checks { margin-top: 24px; font-size: 16px; }

@@ -2,6 +2,26 @@
 
 Each version's section becomes its GitHub release notes and the in-app "What's new". `scripts/release/bump-version.sh` adds a new section on top.
 
+## [0.11.0] - 2026-12-11
+
+Agent CLIs now run inside the AI panel: Claude Code, Codex, Gemini CLI and more, in real terminals next to the chat. Also new: an Embedded mode switch for the firmware tools, and sorted model lists for free NVIDIA NIM and OpenRouter keys.
+
+### Agents
+
+- **CLI agents in the AI panel**: start Claude Code, Codex, Gemini CLI, Pi, OpenCode or Grok in a real terminal inside the panel, from the terminal button in the panel header or **Open CLI agents in the AI panel** in the command palette.
+- Sessions keep running when you close the panel or switch views, and show whether each agent is working, needs you, finished or failed.
+- After a restart, earlier sessions are listed under Recent sessions: **Resume** picks a Claude Code conversation back up, **Restart** starts the others again.
+- Quitting or updating warns you about busy panel sessions, as it already did for busy terminal tabs.
+
+### Firmware and boards
+
+- The embedded toolbar now shows only when you turn on Embedded mode from the new chip icon, or open an Arduino or PlatformIO project.
+- A new **Settings > Embedded** tab, and the board dropdown, install Arduino CLI and boards in place.
+
+### Models
+
+- Free NVIDIA NIM and OpenRouter keys get sorted model lists: Free and Paid models first, models that need credits behind a lock line, and the two free providers listed first in Settings.
+
 ## [0.10.0] - 2026-12-10
 
 Maurf now builds, uploads and debugs firmware. Arduino, ESP32, ESP8266 and PlatformIO projects get a board toolbar, a Serial Monitor and an agent that knows your board. Also new: Debug mode, Run File, and images in the prompt sized for each provider.

@@ -47,6 +47,7 @@ impl AgentHost for TauriAgentHost<'_> {
     }
 
     fn emit_event(&self, owner: &str, event: &AgentEvent) {
+        crate::modules::agent_terminal::observe_hook(self.0, event);
         let _ = self.0.emit_to(owner, AGENT_EVENT, event);
     }
 

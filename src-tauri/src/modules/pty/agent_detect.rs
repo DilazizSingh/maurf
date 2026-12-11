@@ -55,7 +55,8 @@ pub enum Transition {
     Working,
     Attention,
     Finished,
-    Exited,
+    /// The agent's command ended; the code is its exit status when the shell reported one.
+    Exited(Option<i32>),
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -63,18 +64,20 @@ pub struct AgentSignal {
     pub id: u32,
     pub kind: &'static str,
     pub agent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<i32>,
 }
 
 impl Transition {
     pub fn into_signal(self, id: u32) -> AgentSignal {
         match self {
             Transition::Started { agent } => {
-                AgentSignal { id, kind: "started", agent: Some(agent) }
+                AgentSignal { id, kind: "started", agent: Some(agent), code: None }
             }
-            Transition::Working => AgentSignal { id, kind: "working", agent: None },
-            Transition::Attention => AgentSignal { id, kind: "attention", agent: None },
-            Transition::Finished => AgentSignal { id, kind: "finished", agent: None },
-            Transition::Exited => AgentSignal { id, kind: "exited", agent: None },
+            Transition::Working => AgentSignal { id, kind: "working", agent: None, code: None },
+            Transition::Attention => AgentSignal { id, kind: "attention", agent: None, code: None },
+            Transition::Finished => AgentSignal { id, kind: "finished", agent: None, code: None },
+            Transition::Exited(code) => AgentSignal { id, kind: "exited", agent: None, code },
         }
     }
 }
@@ -381,7 +384,7 @@ impl AgentDetector {
     /// UI doesn't leave a stale entry if the shell died mid-command.
     pub fn finish<F: FnMut(Signal)>(&mut self, mut emit: F) {
         if self.disarm() {
-            emit(Signal::Transition(Transition::Exited));
+            emit(Signal::Transition(Transition::Exited(None)));
         }
     }
 
@@ -480,7 +483,12 @@ impl AgentDetector {
             }
             Some(b'D') if self.link.is_armed() => {
                 self.disarm();
-                emit(Signal::Transition(Transition::Exited));
+                // `D;<status>`: the finished command's exit status, when the shell sends it.
+                let code = pt
+                    .strip_prefix(b"D;")
+                    .and_then(|rest| std::str::from_utf8(rest.split(|&c| c == b';').next()?).ok())
+                    .and_then(|code| code.parse().ok());
+                emit(Signal::Transition(Transition::Exited(code)));
             }
             _ => {}
         }
@@ -956,8 +964,17 @@ mod tests {
     fn exits_on_133d() {
         let mut d = AgentDetector::new();
         run(&mut d, &osc("133;C;claude"));
-        assert_eq!(run(&mut d, &osc("133;D;0")), vec![Transition::Exited]);
+        assert_eq!(run(&mut d, &osc("133;D;0")), vec![Transition::Exited(Some(0))]);
         assert!(run(&mut d, &osc("133;D;0")).is_empty());
+    }
+
+    #[test]
+    fn exit_carries_the_reported_status() {
+        let mut d = AgentDetector::new();
+        run(&mut d, &osc("133;C;claude"));
+        assert_eq!(run(&mut d, &osc("133;D;137;aid=1")), vec![Transition::Exited(Some(137))]);
+        run(&mut d, &osc("133;C;claude"));
+        assert_eq!(run(&mut d, &osc("133;D")), vec![Transition::Exited(None)]);
     }
 
     #[test]
@@ -986,7 +1003,7 @@ mod tests {
         run(&mut d, &osc("133;C;claude"));
         let mut out = Vec::new();
         d.finish(|signal| out.push(signal));
-        assert_eq!(out, vec![Signal::Transition(Transition::Exited)]);
+        assert_eq!(out, vec![Signal::Transition(Transition::Exited(None))]);
         let mut out2 = Vec::new();
         d.finish(|signal| out2.push(signal));
         assert!(out2.is_empty());
@@ -1254,7 +1271,7 @@ mod tests {
         assert!(run_all(&mut d, &osc("777;notify;Maurf;codex;finished")).is_empty());
         assert!(run_all(&mut d, b"\x07").is_empty());
         // Process lifecycle still comes from OSC 133.
-        assert_eq!(run(&mut d, &osc("133;D;0")), vec![Transition::Exited]);
+        assert_eq!(run(&mut d, &osc("133;D;0")), vec![Transition::Exited(Some(0))]);
         assert!(!link.is_hooked());
         run(&mut d, &osc("133;C;codex"));
         advance(ATTENTION_REPEAT);

@@ -278,6 +278,9 @@ pub fn spawn(
             hub,
             class,
             signal: Arc::new(move |signal| {
+                if let Some(pane_id) = pane_id {
+                    crate::modules::agent_terminal::observe_signal(&emitter, pane_id, &signal);
+                }
                 let _ = emitter.emit(AGENT_EVENT, signal);
             }),
             notify: Arc::new(move |notification| {

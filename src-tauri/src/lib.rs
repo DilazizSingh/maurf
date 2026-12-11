@@ -304,6 +304,7 @@ pub fn run() {
             Ok(())
         })
         .manage(pty::PtyState::default())
+        .manage(modules::agent_terminal::AgentTerminalState::default())
         .manage(modules::run::RunState::default())
         .manage(net::AiStreamState::default())
         .manage(modules::ai_sessions::SessionFilesState::default())
@@ -547,6 +548,12 @@ pub fn run() {
             control::control_respond,
             modules::agent_events::agent_decisions_ready,
             modules::agent_events::agent_decision_respond,
+            modules::agent_terminal::agent_terminal_list,
+            modules::agent_terminal::agent_terminal_create,
+            modules::agent_terminal::agent_terminal_relaunch,
+            modules::agent_terminal::agent_terminal_close,
+            modules::agent_terminal::agent_terminal_forget,
+            modules::agent_terminal::agent_terminal_detect,
             get_launch_dir,
             get_launch_files,
             open_settings_window,

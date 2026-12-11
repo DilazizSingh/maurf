@@ -474,6 +474,14 @@ export function createCommandItems(
       run: () => useChatStore.getState().openUsage(),
     },
     {
+      id: "ai.cliAgents",
+      title: "Open CLI agents in the AI panel",
+      group: "AI",
+      keywords: ["claude code", "codex", "gemini", "opencode", "terminal", "cli", "agent", "session"],
+      icon: ComputerTerminal01Icon,
+      run: () => useChatStore.setState({ panelOpen: true, aiView: "cli", mini: { open: false } }),
+    },
+    {
       id: "ai.askSelection",
       title: "Ask AI about selection",
       group: "AI",

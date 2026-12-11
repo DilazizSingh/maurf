@@ -7,6 +7,7 @@ import {
   ArrowUpRight01Icon,
   BrainIcon,
   Cancel01Icon,
+  ComputerTerminal01Icon,
   Settings01Icon,
   WorkHistoryIcon,
 } from "@hugeicons/core-free-icons";
@@ -15,6 +16,7 @@ import { useMemo, useRef } from "react";
 import { MaurfLogo } from "@/components/MaurfLogo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { AgentTerminalPanel } from "@/modules/agent-terminal";
 import { AgentsSection } from "@/settings/sections/AgentsSection";
 import { ProviderLogo } from "@/settings/components/ProviderLogo";
 import { ModelsSection } from "@/settings/sections/ModelsSection";
@@ -63,7 +65,9 @@ export function AiAgentPanel({ hasComposer }: Props) {
   const memory = view === "memory";
   const scores = view === "scores";
   const usage = view === "usage";
+  const cli = view === "cli";
   const chat = view === "chat";
+  const workspaceRoot = useChatStore((s) => s.live.getWorkspaceRoot());
 
   return (
     <div className="no-scrollbar-deep relative flex h-full min-h-0 flex-col text-[12.5px]">
@@ -83,7 +87,9 @@ export function AiAgentPanel({ hasComposer }: Props) {
                   ? "Model scoreboard"
                   : usage
                     ? "Usage and costs"
-                    : "Agent history"}
+                    : cli
+                      ? "CLI agents"
+                      : "Agent history"}
           </button>
         ) : (
           // The composer carries the agent switcher; the header carries the model.
@@ -110,6 +116,13 @@ export function AiAgentPanel({ hasComposer }: Props) {
             <SessionPicker />
           </div>
         ) : null}
+        <HeaderButton
+          label={cli ? "Back to chat" : "CLI agents: run Claude Code, Codex and other agent CLIs in this panel"}
+          pressed={cli}
+          onClick={() => setView(cli ? "chat" : "cli")}
+        >
+          <HugeiconsIcon icon={ComputerTerminal01Icon} size={14} strokeWidth={1.75} />
+        </HeaderButton>
         <HeaderButton
           label={history ? "Back to chat" : "Agent history: past tasks, tool calls and diffs"}
           pressed={history}
@@ -158,7 +171,9 @@ export function AiAgentPanel({ hasComposer }: Props) {
         </HeaderButton>
       </header>
 
-      {history ? (
+      {cli ? (
+        <AgentTerminalPanel workspaceRoot={workspaceRoot} />
+      ) : history ? (
         <HistoryView />
       ) : memory ? (
         <ProjectView />

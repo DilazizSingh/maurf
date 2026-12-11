@@ -120,7 +120,14 @@ type ApprovalResponder = (
 
 /** The AI panel's view: the conversation, past tasks, the model scoreboard,
  *  token usage and costs, or AI settings. */
-export type AiView = "chat" | "history" | "memory" | "scores" | "usage" | "settings";
+export type AiView =
+  | "chat"
+  | "cli"
+  | "history"
+  | "memory"
+  | "scores"
+  | "usage"
+  | "settings";
 
 type StoreState = {
   live: Live;

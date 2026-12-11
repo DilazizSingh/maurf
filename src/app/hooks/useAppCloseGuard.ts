@@ -4,6 +4,7 @@ import {
   type FlushResult,
   flushSessionWrites,
 } from "@/modules/ai/lib/sessions";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   type RefObject,
@@ -17,9 +18,14 @@ import type { Tab } from "@/modules/tabs";
 import { leafHasForegroundProcess, leafIds } from "@/modules/terminal";
 
 export async function anyTerminalBusy(tabs: Tab[]): Promise<boolean> {
-  const leaves = tabs.flatMap((t) =>
-    t.kind === "terminal" ? leafIds(t.paneTree) : [],
-  );
+  // The AI panel's CLI agents run in terminals outside any tab.
+  const panel = await invoke<{ paneId: number | null }[]>(
+    "agent_terminal_list",
+  ).catch(() => []);
+  const leaves = [
+    ...tabs.flatMap((t) => (t.kind === "terminal" ? leafIds(t.paneTree) : [])),
+    ...panel.flatMap((r) => (r.paneId === null ? [] : [r.paneId])),
+  ];
   if (leaves.length === 0) return false;
   const checks = await Promise.all(leaves.map(leafHasForegroundProcess));
   return checks.some(Boolean);

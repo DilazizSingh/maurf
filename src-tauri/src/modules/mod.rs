@@ -2,6 +2,7 @@ pub mod agent;
 pub mod agent_confine;
 pub mod agent_context;
 pub mod agent_events;
+pub mod agent_terminal;
 pub mod agent_board;
 pub mod agent_bus;
 pub mod agent_checkpoints;

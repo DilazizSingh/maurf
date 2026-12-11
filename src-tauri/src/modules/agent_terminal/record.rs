@@ -224,6 +224,27 @@ impl Registry {
         Ok(record)
     }
 
+    /// An agent the user started in a terminal tab moves to the panel with its
+    /// pane: the record starts out running and nothing is typed. A pane that
+    /// already has a live session keeps it.
+    pub fn adopt(
+        &mut self,
+        id: String,
+        agent: &str,
+        command: &str,
+        cwd: Option<String>,
+        pane_id: u32,
+        now: u64,
+    ) -> Result<(SessionRecord, bool), String> {
+        if let Some(live) = self.by_pane(pane_id).filter(|r| r.status.is_live()) {
+            return Ok((live.clone(), false));
+        }
+        self.create(id, agent, command, cwd, pane_id, now)?;
+        let record = &mut self.records[0];
+        record.run(now);
+        Ok((record.clone(), true))
+    }
+
     /// Starts the session again in a fresh pane, resuming its conversation
     /// when the agent can. Returns the record and the line to type.
     pub fn relaunch(
@@ -431,6 +452,16 @@ mod tests {
         let (record, line) = registry.relaunch(&id, 6, 13).unwrap();
         assert_eq!((record.status, record.pane_id, record.ended_at), (Status::Starting, Some(6), None));
         assert_eq!(line, "claude --model opus --resume sid");
+    }
+
+    #[test]
+    fn adopt_records_a_running_agent_once() {
+        let mut registry = Registry::default();
+        let (record, changed) = registry.adopt("s1".into(), "codex", "codex", None, 3, 10).unwrap();
+        assert_eq!((record.status, record.pane_id, changed), (Status::Running, Some(3), true));
+        let (again, changed) = registry.adopt("s2".into(), "codex", "codex", None, 3, 11).unwrap();
+        assert_eq!((again.id.as_str(), changed, registry.records.len()), ("s1", false, 1));
+        assert!(registry.adopt("s3".into(), "Bad Agent", "x", None, 4, 12).is_err());
     }
 
     #[test]

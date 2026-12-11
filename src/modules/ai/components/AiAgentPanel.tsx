@@ -148,7 +148,7 @@ export function AiAgentPanel({ hasComposer }: Props) {
             <span
               className={cn(
                 "hidden text-[11.5px] font-medium",
-                hasComposer ? "@min-[28rem]:inline" : "@min-[20rem]:inline",
+                hasComposer ? "@min-[34rem]:inline" : "@min-[20rem]:inline",
               )}
             >
               Add models

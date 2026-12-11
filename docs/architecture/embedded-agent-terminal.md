@@ -6,7 +6,8 @@ each session is the user's shell in a PTY, with the agent's start command typed 
 drawn by Maurf's GPU terminal (Ghostty core, WebGPU with WebGL fallback).
 
 Open it with the terminal button in the AI panel header, or **Open CLI agents in the AI
-panel** in the command palette.
+panel** in the command palette. An agent CLI typed into a plain terminal tab moves there
+by itself, still running (see *Agents started in a terminal tab*).
 
 ## Design in one paragraph
 
@@ -106,12 +107,31 @@ stays, and starting the agent again in that shell revives the record.
 9. **Page reload** (dev reload, renderer recovery). The backend closes the old page's PTYs;
    the reloaded panel closes records bound to panes it did not open.
 
+## Agents started in a terminal tab
+
+Typing `claude`, `codex`, ... in a terminal tab moves that terminal, live, to the AI panel:
+
+1. Rust's detector (`pty/agent_detect.rs`) sends `started` for the pane, as before.
+2. `AgentNotificationsBridge` (always loaded) skips Run, block and private tabs and agents
+   the AI drives (`managedAgentsStore`, which read their tab); otherwise it loads the
+   panel store and calls `adoptAgentSession`.
+3. `agent_terminal_adopt` records a running session bound to the tab's pane id.
+4. `handOffSession` (terminal module) marks the session handed off and tells its tab it
+   left, the same path as a shell exit, so the tab drops the pane (or closes). Disposal
+   skips handed-off sessions, so the PTY and screen keep running; the panel mounts the
+   same pane id and its terminal reattaches. The panel ends it with
+   `disposeSession(id, true)`.
+5. The AI panel opens on the CLI view with that session selected.
+
+If any step fails the agent stays in its tab, tracked as before.
+
 ## Tauri commands and events
 
 | Command | Purpose |
 | --- | --- |
 | `agent_terminal_list() -> SessionRecord[]` | All sessions, newest first. |
 | `agent_terminal_create(agent, command, cwd?, paneId) -> Launch` | Validates and records a session bound to `paneId`; `Launch = { record, line, resumed }`. |
+| `agent_terminal_adopt(agent, command, cwd?, paneId) -> SessionRecord` | Records the agent already running in a tab's pane as a running session; nothing is typed. Idempotent per live pane. |
 | `agent_terminal_relaunch(id, paneId) -> Launch` | Rebinds to a new pane; the line resumes when possible. |
 | `agent_terminal_close(id, stopped, code?)` | The session's terminal went away. |
 | `agent_terminal_forget(id)` | Removes a record. |

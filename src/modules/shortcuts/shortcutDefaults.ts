@@ -59,6 +59,8 @@ export const MAC_DEFAULTS: Readonly<Record<ShortcutId, readonly KeyBinding[]>> =
     "space.next": [{ shift: true, meta: true, key: "]" }],
     "space.prev": [{ shift: true, meta: true, key: "[" }],
     "space.overview": [{ shift: true, meta: true, key: "s" }],
+    // Cmd+J is Ask AI about selection.
+    "space.jump": [{ shift: true, meta: true, key: "j" }],
     "explorer.search": [{ shift: true, meta: true, key: "f" }],
     "search.focus": [{ meta: true, key: "f" }],
     "ai.toggle": [{ meta: true, key: "i" }],
@@ -136,6 +138,8 @@ export const WIN_LINUX_DEFAULTS: Readonly<
   "space.next": [{ ctrl: true, alt: true, key: "PageDown" }],
   "space.prev": [{ ctrl: true, alt: true, key: "PageUp" }],
   "space.overview": [{ ...CS, key: "s" }],
+  // Unbound like Open folder: every free Ctrl+Shift letter is an editor chord.
+  "space.jump": [],
   "explorer.search": [{ ...CS, key: "/" }],
   "search.focus": [{ ...CS, key: "f" }],
   "ai.toggle": [{ ...CS, key: "i" }],

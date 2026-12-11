@@ -215,6 +215,9 @@ const BenchBridge = __MAURF_BENCH__
 // First-run theme picker: loaded only when no theme choice is saved.
 const ThemeWelcome = lazy(() => import("@/modules/theme/ThemeWelcome"));
 
+// Jump to workspace, tab or agent: loaded the first time it opens.
+const JumpPalette = lazy(() => import("@/modules/jump/JumpPalette"));
+
 export default function App() {
   const {
     tabs,
@@ -387,6 +390,9 @@ export default function App() {
   ]);
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  // The jump palette mounts on first use and stays mounted after.
+  const [jump, setJump] = useState({ open: false, used: false });
+  const openJump = useCallback(() => setJump({ open: true, used: true }), []);
 
   // Shown up front on a fresh install (no flash of the workspace); the saved
   // choice then confirms it, or brings it up for a missing/corrupted theme.
@@ -583,15 +589,21 @@ export default function App() {
   // Most-recently-used tab ids, most recent first, pruned to live tabs. Drives
   // the Ctrl+Tab quick switcher so it cycles by recency, not strip order.
   const mruRef = useRef<number[]>([activeId]);
+  // When each tab was last active, for the jump palette's recency and ages.
+  const lastActiveRef = useRef(new Map<number, number>());
   useEffect(() => {
     mruRef.current = [
       activeId,
       ...mruRef.current.filter((id) => id !== activeId),
     ];
+    lastActiveRef.current.set(activeId, Date.now());
   }, [activeId]);
   useEffect(() => {
     const live = new Set(tabs.map((t) => t.id));
     mruRef.current = mruRef.current.filter((id) => live.has(id));
+    for (const id of lastActiveRef.current.keys()) {
+      if (!live.has(id)) lastActiveRef.current.delete(id);
+    }
   }, [tabs]);
 
   const getSwitcherOrder = useCallback(() => {
@@ -1191,6 +1203,7 @@ export default function App() {
       "space.next": () => cycleSpace(1),
       "space.prev": () => cycleSpace(-1),
       "space.overview": () => setSwitcherOpen(true),
+      "space.jump": openJump,
       "pane.splitRight": () => splitActivePaneInActiveTab("row"),
       "pane.splitDown": () => splitActivePaneInActiveTab("col"),
       "pane.focusNext": () => focusNextPaneInTab(activeId, 1),
@@ -1284,6 +1297,7 @@ export default function App() {
       runEmbedded,
       showEmbeddedTab,
       regions.docId,
+      openJump,
     ],
   );
 
@@ -1291,6 +1305,8 @@ export default function App() {
     (id: ShortcutId, e: KeyboardEvent) => {
       // The first-run theme picker is modal: inert stops clicks, not keys.
       if (themeWelcome) return true;
+      // Cmd+1 to 6 pick the jump palette's recent sessions while it is open.
+      if (id === "tab.selectByIndex" && jump.open) return true;
       const terminalPaneCount =
         activeTab?.kind === "terminal"
           ? leafIds(activeTab.paneTree).length
@@ -1367,7 +1383,7 @@ export default function App() {
       }
       return false;
     },
-    [activeTab, captureActiveSelection, themeWelcome, regions.docId],
+    [activeTab, captureActiveSelection, themeWelcome, regions.docId, jump.open],
   );
 
   useGlobalShortcuts(shortcutHandlers, { isDisabled: shortcutsDisabled });
@@ -1637,6 +1653,17 @@ export default function App() {
     [setActiveId],
   );
 
+  // A worktree from the jump palette opens in the space it came from, so it
+  // runs on that space's host; a recent folder opens like Open Folder.
+  const openJumpFolder = useCallback(
+    (path: string, spaceId: string | null) => {
+      if (!spaceId) return openFolderPath(path);
+      setActiveId(newTabInSpace(spaceId, path));
+      useSpaces.getState().setActive(spaceId);
+    },
+    [openFolderPath, newTabInSpace, setActiveId],
+  );
+
   const spaceSwitcher = (
     <SpaceSwitcher
       open={switcherOpen}
@@ -1689,6 +1716,7 @@ export default function App() {
             spaces: useSpaces.getState().spaces,
             activeSpaceId,
             openSpacesOverview: () => setSwitcherOpen(true),
+            openJump,
             newSpace: () => void handleNewSpace(),
             switchSpace: (id) => useSpaces.getState().setActive(id),
             runPath: docTab?.kind === "editor" ? docTab.path : null,
@@ -1726,6 +1754,7 @@ export default function App() {
       docTab,
       runEmbedded,
       showEmbeddedTab,
+      openJump,
     ],
   );
 
@@ -2254,6 +2283,23 @@ export default function App() {
             onOpenFile={openPaletteFile}
             insertCommand={insertHistoryCommand}
           />
+
+          {jump.used ? (
+            <Suspense fallback={null}>
+              <JumpPalette
+                open={jump.open}
+                onOpenChange={(open) => setJump((j) => ({ ...j, open }))}
+                tabs={tabs}
+                activeTabId={activeId}
+                lastActive={lastActiveRef.current}
+                recentFolders={recentFolders}
+                home={home}
+                jumpToTab={jumpToTab}
+                openSpace={(id) => useSpaces.getState().setActive(id)}
+                openFolder={openJumpFolder}
+              />
+            </Suspense>
+          ) : null}
 
           <NewEditorDialog
             open={newEditorOpen}

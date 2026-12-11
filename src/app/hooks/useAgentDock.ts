@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 
-const WIDTH_KEY = "maurf.agentPanel.width";
-const DEFAULT_WIDTH = 384;
+// v2: widths saved before the 520 px default were mostly the old, cramped default.
+const WIDTH_KEY = "maurf.agentPanel.width.v2";
+// Fits every header button, the model and the chat name without clipping.
+const DEFAULT_WIDTH = 520;
 export const AGENT_PANEL_MIN_WIDTH = 300;
 export const AGENT_PANEL_MAX_WIDTH = 720;
 

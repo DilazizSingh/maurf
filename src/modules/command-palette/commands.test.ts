@@ -53,6 +53,7 @@ function baseContext(
     openSettings: noop,
     openKeyboardShortcuts: noop,
     openSpacesOverview: noop,
+    openJump: noop,
     newSpace: noop,
     switchSpace: noop,
     ...over,

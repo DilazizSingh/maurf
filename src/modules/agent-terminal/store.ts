@@ -1,6 +1,8 @@
 import { toast } from "sonner";
 import { create } from "zustand";
+import { useChatStore } from "@/modules/ai/store/chatStore";
 import {
+  AGENT_LAUNCHERS,
   type AgentLauncherId,
   findAgentLauncher,
 } from "@/modules/agents/lib/launcher";
@@ -19,6 +21,7 @@ import {
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import {
   disposeSession,
+  handOffSession,
   leafIdForPty,
   ptyIdForLeaf,
   subscribeAgentSignals,
@@ -33,12 +36,13 @@ import {
 
 /**
  * Panel sessions take terminal pane ids from their own range, far above what
- * tabs allocate, so a pane id alone says which one a PTY or hook belongs to.
+ * tabs allocate. Panes moved here from a tab keep their id, so `ownPanes`
+ * says which PTYs and hooks belong to the panel.
  */
 const PANE_BASE = 0x4000_0000;
 let nextPane = PANE_BASE;
 const ownPanes = new Set<number>();
-const isPanelPane = (id: number) => id >= PANE_BASE;
+const isPanelPane = (id: number) => ownPanes.has(id);
 
 function allocatePane(): number {
   const id = nextPane++;
@@ -145,7 +149,7 @@ function releaseTerminal(paneId: number): void {
   }));
   const ptyId = ptyIdForLeaf(paneId);
   if (ptyId !== null) dispatch({ type: "remove", ptyId });
-  disposeSession(paneId);
+  disposeSession(paneId, true);
   ownPanes.delete(paneId);
 }
 
@@ -185,6 +189,49 @@ export async function startAgentSession(
   } catch (error) {
     ownPanes.delete(paneId);
     launchFailed(error);
+  }
+}
+
+/**
+ * Moves an agent the user started in terminal tab pane `paneId` into the AI
+ * panel, live: same process, same screen. False leaves it in its tab.
+ */
+export async function adoptAgentSession(
+  paneId: number,
+  agent: string,
+  cwd: string | null,
+): Promise<boolean> {
+  const launcher = AGENT_LAUNCHERS.find((a) => a.id === agent);
+  if (!launcher) return false;
+  ensureAgentTerminal();
+  // Before any await: the first load closes records bound to panes not ours.
+  ownPanes.add(paneId);
+  const command =
+    usePreferencesStore.getState().agentLaunchCommands[launcher.id];
+  try {
+    const record = await agentTerminalApi.adopt(agent, command, cwd, paneId);
+    if (!handOffSession(paneId)) {
+      ownPanes.delete(paneId);
+      void agentTerminalApi.close(record.id, false, null).catch(() => {});
+      return false;
+    }
+    upsert(record);
+    selectAgentSession(record.id);
+    const ptyId = ptyIdForLeaf(paneId);
+    // Its `started` signal came before the pane was ours.
+    if (ptyId !== null) {
+      dispatch(signalToModelEvent({ id: ptyId, kind: "started", agent }));
+    }
+    useChatStore.setState({
+      panelOpen: true,
+      aiView: "cli",
+      mini: { open: false },
+    });
+    return true;
+  } catch (error) {
+    ownPanes.delete(paneId);
+    console.warn("[maurf] could not move the agent to the AI panel:", error);
+    return false;
   }
 }
 

@@ -10,6 +10,7 @@ import {
   CodeFolderIcon,
   ComputerTerminal01Icon,
   LibraryIcon,
+  Navigation03Icon,
   Tick02Icon,
   DashboardSquare01Icon,
   File01Icon,
@@ -90,6 +91,8 @@ export type CommandPaletteActionContext = {
   spaces: { id: string; name: string }[];
   activeSpaceId: string | null;
   openSpacesOverview: () => void;
+  /** The jump palette: any tab, space, worktree or agent session. */
+  openJump: () => void;
   newSpace: () => void;
   switchSpace: (id: string) => void;
   /** The editor file Run File runs; null without one. */
@@ -190,6 +193,15 @@ export function createCommandItems(
       keywords: ["spaces", "sessions", "overview", "organize", "manage", "move"],
       icon: DashboardSquare01Icon,
       run: ctx.openSpacesOverview,
+    },
+    {
+      id: "spaces.jump",
+      title: "Jump to workspace, tab or agent",
+      group: "Spaces",
+      keywords: ["jump", "go to", "switch", "worktree", "tab", "agent", "session", "folder", "repo", "host"],
+      icon: Navigation03Icon,
+      shortcutId: "space.jump",
+      run: ctx.openJump,
     },
     {
       id: "spaces.new",

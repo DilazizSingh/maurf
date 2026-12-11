@@ -190,6 +190,26 @@ pub fn agent_terminal_create(
     })
 }
 
+/// Records the agent already running in terminal pane `pane_id` (started in a
+/// tab) as a panel session; the frontend then moves that pane to the panel.
+#[tauri::command]
+pub fn agent_terminal_adopt(
+    app: AppHandle,
+    state: tauri::State<'_, AgentTerminalState>,
+    agent: String,
+    command: String,
+    cwd: Option<String>,
+    pane_id: u32,
+) -> Result<SessionRecord, String> {
+    let id = state.new_id();
+    state.update(&app, |registry| {
+        match registry.adopt(id, &agent, &command, cwd, pane_id, now_ms()) {
+            Ok((record, changed)) => (Ok(record), changed),
+            Err(error) => (Err(error), false),
+        }
+    })
+}
+
 /// Starts session `id` again in pane `pane_id`, resuming its conversation when
 /// the agent supports that.
 #[tauri::command]

@@ -487,11 +487,24 @@ export function createCommandItems(
     },
     {
       id: "ai.cliAgents",
-      title: "Open CLI agents in the AI panel",
+      title: "CLI Agents: Open",
       group: "AI",
-      keywords: ["claude code", "codex", "gemini", "opencode", "terminal", "cli", "agent", "session"],
+      keywords: ["claude code", "codex", "gemini", "aider", "opencode", "terminal", "cli", "agent", "session"],
       icon: ComputerTerminal01Icon,
-      run: () => useChatStore.setState({ panelOpen: true, aiView: "cli", mini: { open: false } }),
+      shortcutId: "ai.cliAgents",
+      run: () => useChatStore.getState().openCliAgents(),
+    },
+    {
+      id: "ai.cliAgentsNew",
+      title: "CLI Agents: New Session",
+      group: "AI",
+      keywords: ["claude code", "codex", "gemini", "aider", "start", "launch", "terminal", "cli", "agent"],
+      icon: ComputerTerminal01Icon,
+      run: () => {
+        useChatStore.getState().openCliAgents();
+        // Loaded on use: the palette is part of the startup bundle.
+        void import("@/modules/agent-terminal/store").then((m) => m.setAgentPicking(true));
+      },
     },
     {
       id: "ai.askSelection",

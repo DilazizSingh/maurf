@@ -27,6 +27,9 @@ export type AgentSessionRecord = {
   transcriptPath: string | null;
 };
 
+/** A CLI on the login PATH, and the version it reports. */
+export type DetectedCli = { found: boolean; version: string | null };
+
 export type AgentLaunch = {
   record: AgentSessionRecord;
   /** What to type into the session's shell. */
@@ -61,7 +64,7 @@ export const agentTerminalApi = {
     invoke<void>("agent_terminal_close", { id, stopped, code }),
   forget: (id: string) => invoke<void>("agent_terminal_forget", { id }),
   detect: (programs: string[]) =>
-    invoke<boolean[]>("agent_terminal_detect", { programs }),
+    invoke<DetectedCli[]>("agent_terminal_detect", { programs }),
   onChange: (
     handler: (records: AgentSessionRecord[]) => void,
   ): Promise<UnlistenFn> =>

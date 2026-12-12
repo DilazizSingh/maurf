@@ -46,6 +46,7 @@ export type ShortcutId =
   | "ai.toggle"
   | "ai.toggleMini"
   | "ai.askSelection"
+  | "ai.cliAgents"
   | "agent.focusAttention"
   | "settings.open"
   | "workspace.openFolder"
@@ -270,6 +271,11 @@ const SHORTCUT_META: Omit<Shortcut, "defaultBindings">[] = [
   {
     id: "ai.askSelection",
     label: "Ask AI about selection",
+    group: "AI",
+  },
+  {
+    id: "ai.cliAgents",
+    label: "Open CLI Agents",
     group: "AI",
   },
   {

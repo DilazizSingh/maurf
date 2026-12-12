@@ -69,15 +69,16 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
       <DropdownMenuTrigger asChild>
         <Button
           size="xs"
-          variant="outline"
+          variant={isMiniWindow ? "outline" : "ghost"}
           className={cn(
             !isMiniWindow
-              ? "flex h-6 items-center gap-1 rounded-md border border-border/60 bg-card px-1.5 text-[10.5px] text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground"
+              ? "flex h-7 min-w-0 shrink items-center gap-1 rounded-md px-1.5 text-[11.5px] font-normal text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
               : "text-xs mr-1",
           )}
-          title={`Agent: ${active.name}`}
+          title={`Specialist: ${active.name}${active.description ? `. ${active.description}` : ""}`}
+          aria-label={`Specialist: ${active.name}. Change specialist`}
         >
-          <HugeiconsIcon icon={ActiveIcon} size={11} strokeWidth={1.75} />
+          <HugeiconsIcon icon={ActiveIcon} size={isMiniWindow ? 11 : 13} strokeWidth={1.75} className="shrink-0" />
           <span className="max-w-[7rem] truncate">{active.name}</span>
           <HugeiconsIcon
             icon={ArrowDown01Icon}

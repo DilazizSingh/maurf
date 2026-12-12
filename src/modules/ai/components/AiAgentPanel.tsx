@@ -1,20 +1,8 @@
 import { useChat, type UIMessage } from "@ai-sdk/react";
-import {
-  Add01Icon,
-  ArrowDown01Icon,
-  ArrowLeft01Icon,
-  AiNetworkIcon,
-  ArrowUpRight01Icon,
-  BrainIcon,
-  Cancel01Icon,
-  ComputerTerminal01Icon,
-  Settings01Icon,
-  WorkHistoryIcon,
-} from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { MaurfLogo } from "@/components/MaurfLogo";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { AgentTerminalPanel } from "@/modules/agent-terminal";
 import { LinkedText } from "@/modules/settings/LinkedText";
@@ -22,13 +10,12 @@ import { AgentsSection } from "@/settings/sections/AgentsSection";
 import { ProviderLogo } from "@/settings/components/ProviderLogo";
 import { ModelsSection } from "@/settings/sections/ModelsSection";
 import { useComposer } from "../lib/composer";
-import { useBoardStore } from "../store/boardStore";
-import { CHAT_VIEW_THROTTLE_MS, childRoles, getOrCreateChat, missionRuns } from "../store/chatRuntime";
+import { CHAT_VIEW_THROTTLE_MS, getOrCreateChat } from "../store/chatRuntime";
 import { useChatStore } from "../store/chatStore";
-import { useTaskStore } from "../store/taskStore";
 import { AiComposerInput } from "./AiComposerInput";
-import { Body, ContextIndicator, SessionPicker } from "./AiMiniWindow";
-import { ComposerActions, ModelDropdown } from "./AiStatusBarControls";
+import { Body, ContextIndicator } from "./AiMiniWindow";
+import { ComposerActions } from "./AiStatusBarControls";
+import { ChatHeader } from "./ChatHeader";
 import { ChipsRow } from "./ChipsRow";
 import { ImagePreview, ImageTray, useFileDrop, VisionWarning } from "./ImageAttachments";
 import { ContextUsed } from "./ContextUsed";
@@ -39,11 +26,11 @@ import { ProjectView } from "./ProjectView";
 import { ModelSelector } from "./ModelSelector";
 import { LeftoverNotice } from "./LeftoverNotice";
 import { TeamNotice } from "./TeamNotice";
+import { PanelTabs } from "./PanelTabs";
 import { PlanBoard } from "./PlanBoard";
 import { PlanDiffReview } from "./PlanDiffReview";
 import { ScoreboardView } from "./ScoreboardView";
-import { SpendIndicator } from "./SpendIndicator";
-import { TaskIndicator } from "./TaskIndicator";
+import { TasksView } from "./TasksView";
 import { UsageView } from "./UsageView";
 
 type Props = {
@@ -51,226 +38,88 @@ type Props = {
   hasComposer: boolean;
 };
 
+const SUBVIEW_TITLE = {
+  settings: "AI settings",
+  scores: "Model scoreboard",
+  usage: "Usage and costs",
+} as const;
+
 /**
- * The workbench's right-hand AI panel: the conversation and its composer, the
- * first-run key setup, and AI settings (providers, keys, models, agents).
+ * The workbench's right-hand AI panel: a tab bar (Chat, CLI Agents, Tasks,
+ * History, Memory) over the conversation and its composer, the first-run key
+ * setup, the CLI agent sessions, and AI settings (providers, keys, models,
+ * agents).
  */
 export function AiAgentPanel({ hasComposer }: Props) {
   const view = useChatStore((s) => s.aiView);
   const setView = useChatStore((s) => s.setAiView);
   const sessionId = useChatStore((s) => s.activeSessionId);
-  const closePanel = useChatStore((s) => s.closePanel);
-  const openMini = useChatStore((s) => s.openMini);
-  const settings = view === "settings";
-  const history = view === "history";
-  const memory = view === "memory";
-  const scores = view === "scores";
-  const usage = view === "usage";
-  const cli = view === "cli";
   const chat = view === "chat";
+  const cli = view === "cli";
   const workspaceRoot = useChatStore((s) => s.live.getWorkspaceRoot());
+  // CLI sessions mount on first visit, then stay mounted behind the other
+  // tabs: their terminals keep their screens and switching back is instant.
+  const [cliMounted, setCliMounted] = useState(cli);
+  if (cli && !cliMounted) setCliMounted(true);
+  const subview = view === "settings" || view === "scores" || view === "usage" ? view : null;
 
   return (
     <div className="no-scrollbar-deep relative flex h-full min-h-0 flex-col text-[12.5px]">
-      <header className="@container flex h-11 shrink-0 items-center gap-1 border-b border-border px-2">
-        {!chat ? (
+      <PanelTabs view={view} />
+      {chat ? <ChatHeader hasComposer={hasComposer} /> : null}
+      {subview ? (
+        <div className="flex h-10 shrink-0 items-center border-b border-border/60 px-1.5">
           <button
             type="button"
             onClick={() => setView("chat")}
-            className="flex h-7 min-w-0 cursor-pointer items-center gap-1.5 truncate whitespace-nowrap rounded-md px-1.5 text-[12.5px] font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-7 min-w-0 cursor-pointer items-center gap-1.5 truncate whitespace-nowrap rounded-md px-1.5 text-[12.5px] font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           >
             <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.75} className="shrink-0" />
-            {settings
-              ? "AI settings"
-              : memory
-                ? "Project"
-                : scores
-                  ? "Model scoreboard"
-                  : usage
-                    ? "Usage and costs"
-                    : cli
-                      ? "CLI agents"
-                      : "Agent history"}
+            {SUBVIEW_TITLE[subview]}
           </button>
+        </div>
+      ) : null}
+
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {cliMounted ? (
+          <div
+            className={cn("absolute inset-0 flex flex-col", !cli && "invisible")}
+            aria-hidden={!cli}
+          >
+            <AgentTerminalPanel workspaceRoot={workspaceRoot} visible={cli} />
+          </div>
+        ) : null}
+        {cli ? null : view === "tasks" ? (
+          <TasksView />
+        ) : view === "history" ? (
+          <HistoryView />
+        ) : view === "memory" ? (
+          <ProjectView />
+        ) : view === "scores" ? (
+          <ScoreboardView />
+        ) : view === "usage" ? (
+          <UsageView />
+        ) : view === "settings" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
+            <div className="flex flex-col gap-10">
+              <ModelsSection />
+              <AgentsSection />
+            </div>
+          </div>
+        ) : !hasComposer ? (
+          <Onboarding />
+        ) : sessionId ? (
+          <ChatWithComposer sessionId={sessionId} />
         ) : (
-          // The composer carries the agent switcher; the header carries the model.
-          <div className="flex min-w-12 flex-1 items-center overflow-hidden">
-            {hasComposer ? (
-              <ModelDropdown />
-            ) : (
-              <HeaderButton
-                label="No model: add an API key to choose one"
-                onClick={() => setView("settings")}
-              >
-                <span className="text-xs">No model</span>
-                <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={2} className="opacity-70" />
-              </HeaderButton>
-            )}
+          <div className="flex flex-1 items-center justify-center text-muted-foreground">
+            Loading sessions…
           </div>
         )}
-        {!chat ? <span className="flex-1" /> : null}
-        {chat && hasComposer ? <SpendIndicator /> : null}
-        {chat && hasComposer ? <TaskIndicator /> : null}
-        {chat && hasComposer ? <MissionIndicator /> : null}
-        {chat && hasComposer ? (
-          <div className="flex min-w-0">
-            <SessionPicker />
-          </div>
-        ) : null}
-        <HeaderButton
-          label={cli ? "Back to chat" : "CLI agents: run Claude Code, Codex and other agent CLIs in this panel"}
-          pressed={cli}
-          onClick={() => setView(cli ? "chat" : "cli")}
-        >
-          <HugeiconsIcon icon={ComputerTerminal01Icon} size={14} strokeWidth={1.75} />
-        </HeaderButton>
-        <HeaderButton
-          label={history ? "Back to chat" : "Agent history: past tasks, tool calls and diffs"}
-          pressed={history}
-          onClick={() => setView(history ? "chat" : "history")}
-        >
-          <HugeiconsIcon icon={WorkHistoryIcon} size={14} strokeWidth={1.75} />
-        </HeaderButton>
-        <HeaderButton
-          label={memory ? "Back to chat" : "Project: memory, team instructions, team models and shared chats"}
-          pressed={memory}
-          onClick={() => setView(memory ? "chat" : "memory")}
-        >
-          <HugeiconsIcon icon={BrainIcon} size={14} strokeWidth={1.75} />
-        </HeaderButton>
-        {chat ? (
-          <HeaderButton
-            label="Add models: API keys and providers"
-            emphasized={!hasComposer}
-            onClick={() => setView("settings")}
-          >
-            <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={2} />
-            {/* Icon-only on narrow panels; the tooltip carries the label. */}
-            <span
-              className={cn(
-                "hidden text-[11.5px] font-medium",
-                hasComposer ? "@min-[34rem]:inline" : "@min-[20rem]:inline",
-              )}
-            >
-              Add models
-            </span>
-          </HeaderButton>
-        ) : null}
-        <HeaderButton
-          label={settings ? "Back to chat" : "AI settings: models, API keys and agents"}
-          pressed={settings}
-          onClick={() => setView(settings ? "chat" : "settings")}
-        >
-          <HugeiconsIcon icon={Settings01Icon} size={14} strokeWidth={1.75} />
-          <span className="text-[9.5px] font-bold tracking-wide">AI</span>
-        </HeaderButton>
-        <HeaderButton label="Pop out to a floating window" onClick={openMini}>
-          <HugeiconsIcon icon={ArrowUpRight01Icon} size={14} strokeWidth={1.75} />
-        </HeaderButton>
-        <HeaderButton label="Close AI panel" onClick={closePanel}>
-          <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.75} />
-        </HeaderButton>
-      </header>
-
-      {cli ? (
-        <AgentTerminalPanel workspaceRoot={workspaceRoot} />
-      ) : history ? (
-        <HistoryView />
-      ) : memory ? (
-        <ProjectView />
-      ) : scores ? (
-        <ScoreboardView />
-      ) : usage ? (
-        <UsageView />
-      ) : settings ? (
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
-          <div className="flex flex-col gap-10">
-            <ModelsSection />
-            <AgentsSection />
-          </div>
-        </div>
-      ) : !hasComposer ? (
-        <Onboarding />
-      ) : sessionId ? (
-        <ChatWithComposer sessionId={sessionId} />
-      ) : (
-        <div className="flex flex-1 items-center justify-center text-muted-foreground">
-          Loading sessions…
-        </div>
-      )}
+      </div>
 
       {chat && !hasComposer ? <DisabledComposer /> : null}
       <PlanDiffReview />
     </div>
-  );
-}
-
-/** How many plan agents work now, and the way to Mission Control. */
-function MissionIndicator() {
-  const working = useBoardStore((s) =>
-    Object.values(s.bySession).reduce((n, b) => n + b.subtasks.filter((x) => x.state === "running").length, 0),
-  );
-  const asking = useTaskStore(
-    (s) =>
-      Object.values(s.bySession).filter(
-        (t) => t.state === "awaiting-approval" && (childRoles.has(t.sessionId) || missionRuns.has(t.sessionId)),
-      ).length,
-  );
-  const label = asking
-    ? `Mission Control: ${asking} agent${asking === 1 ? "" : "s"} waiting for your approval`
-    : working
-      ? `Mission Control: ${working} agent${working === 1 ? "" : "s"} working`
-      : "Mission Control: run several agents on one goal";
-  return (
-    // Idle on a narrow panel it gives way to the chat picker; the palette opens it too.
-    <span className={working || asking ? "flex shrink-0" : "hidden shrink-0 @min-[21rem]:flex"}>
-      <HeaderButton label={label} onClick={() => useChatStore.getState().live.openMission()}>
-        <span className={cn("flex items-center gap-1", asking ? "text-attention" : working ? "text-brand-strong" : "")}>
-          <HugeiconsIcon icon={AiNetworkIcon} size={14} strokeWidth={1.75} />
-          {working || asking ? <span className="text-[11px] font-medium tabular-nums">{asking || working}</span> : null}
-          {asking ? <span aria-hidden className="size-1.5 rounded-full bg-attention maurf-attention-pulse" /> : null}
-        </span>
-      </HeaderButton>
-    </span>
-  );
-}
-
-function HeaderButton({
-  label,
-  pressed,
-  emphasized,
-  onClick,
-  children,
-}: {
-  label: string;
-  pressed?: boolean;
-  /** Accent fill: the one action the user should take next. */
-  emphasized?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          onClick={onClick}
-          aria-label={label}
-          aria-pressed={pressed}
-          className={cn(
-            "flex h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded-md px-1.5 outline-none transition-colors duration-[var(--dur-fast)] focus-visible:ring-2 focus-visible:ring-ring",
-            emphasized
-              ? "gap-1 bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-              : pressed
-                ? "bg-brand-strong/15 text-brand-strong"
-                : "text-muted-foreground hover:bg-accent hover:text-foreground",
-          )}
-        >
-          {children}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
-    </Tooltip>
   );
 }
 
@@ -389,12 +238,7 @@ function ChatWithComposer({ sessionId }: { sessionId: string }) {
           <VisionWarning sessionId={sessionId} />
           <ImageTray />
           <AiComposerInput />
-          <div className="@container/composer flex items-center gap-1">
-            <div className="min-w-0 flex-1">
-              <ComposerActions />
-            </div>
-            <ContextIndicator messages={messages} />
-          </div>
+          <ComposerActions context={<ContextIndicator messages={messages} />} />
         </div>
       </div>
     </>

@@ -25,9 +25,13 @@ import {
   ArrowUpRight01Icon,
   Cancel01Icon,
   Delete02Icon,
+  ArrowRight01Icon,
+  ComputerTerminal01Icon,
   FilterIcon,
   SidebarRightIcon,
+  SourceCodeIcon,
   TerminalIcon,
+  Wrench01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { PresenceState } from "@/lib/usePresence";
@@ -52,6 +56,18 @@ import { PlanDiffReview } from "./PlanDiffReview";
 import { TodoStrip } from "./TodoStrip";
 
 const SUGGESTIONS = [
+  {
+    label: "Explain this file",
+    hint: "What the open file does",
+    icon: SourceCodeIcon,
+    text: "Explain what the open file does.",
+  },
+  {
+    label: "Fix problems in this file",
+    hint: "Find and fix the bugs",
+    icon: Wrench01Icon,
+    text: "Find and fix the problems in the open file.",
+  },
   {
     label: "Explain the last error",
     hint: "Read the terminal buffer",
@@ -384,6 +400,7 @@ export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
   const max = useModelCaps(modelRef(modelId, prefs))?.contextWindow ?? 128_000;
   // The last request went to a model with a larger window than the one picked now.
   const tooBig = used > max * 0.8;
+  const share = used / max;
   const label = auto && !route ? "Auto" : modelLabel(modelId, prefs);
   const cacheRate =
     tokens.inputTokens > 0
@@ -393,10 +410,14 @@ export function ContextIndicator({ messages }: { messages: UIMessage[] }) {
   return (
     <Context usedTokens={used} maxTokens={max}>
       <ContextTrigger
-        // In a narrow composer the ring says it alone.
+        // In a narrow composer the ring says it alone; amber past 70%, red past 90%.
         className={cn(
-          "h-6 gap-1 px-0 text-[10.5px] @max-[19.5rem]/composer:[&>span]:sr-only",
-          tooBig && "text-warning [&_span]:text-warning",
+          "h-7 gap-1 px-1 text-[10.5px] @max-[34rem]/composer:[&>span]:sr-only",
+          share > 0.9
+            ? "text-state-failed [&_span]:text-state-failed"
+            : share > 0.7
+              ? "text-state-waiting [&_span]:text-state-waiting"
+              : "text-muted-foreground",
         )}
       />
       <ContextContent className="w-64 text-[11px]">
@@ -554,7 +575,7 @@ export function SessionPicker() {
   );
 }
 
-function SessionRow({
+export function SessionRow({
   session,
   active,
   onSelect,
@@ -608,11 +629,31 @@ function EmptyState({ onPick }: { onPick: (text: string) => void }) {
         <p className="text-[14px] font-semibold tracking-tight">
           Ask Maurf anything
         </p>
-        <p className="max-w-[18rem] text-[11.5px] leading-relaxed text-muted-foreground">
-          Maurf sees the active terminal — cwd, recent commands, and output.
+        <p className="max-w-[20rem] text-[11.5px] leading-relaxed text-muted-foreground">
+          Maurf brings in the open file, your selection, related code from the
+          project, the active terminal and what it remembers. Add more with @.
         </p>
       </div>
       <div className="flex w-full flex-col gap-2.5">
+        <button
+          type="button"
+          onClick={() => useChatStore.getState().openCliAgents()}
+          className="group flex items-center gap-2.5 rounded-lg border border-cli/35 bg-cli/8 px-2.5 py-2 text-left transition-colors duration-[var(--dur-fast)] hover:bg-cli/14 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-cli/15 text-cli">
+            <HugeiconsIcon icon={ComputerTerminal01Icon} size={14} strokeWidth={1.75} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[12px] font-medium text-cli">Run Claude Code or Codex here</div>
+            <div className="text-[10.5px] text-muted-foreground">Use your favorite agent CLI inside Maurf</div>
+          </div>
+          <HugeiconsIcon
+            icon={ArrowRight01Icon}
+            size={13}
+            strokeWidth={1.75}
+            className="shrink-0 text-cli transition-transform duration-[var(--dur-fast)] group-hover:translate-x-0.5"
+          />
+        </button>
         {SUGGESTIONS.map((s) => (
           <button
             key={s.label}

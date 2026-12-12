@@ -11,7 +11,6 @@ import { useComposer } from "../lib/composer";
 import { SLASH_COMMANDS } from "../lib/slashCommands";
 import { getChat, useChatStore } from "../store/chatStore";
 import { useSnippetsStore } from "../store/snippetsStore";
-import { AgentSwitcher } from "./AgentSwitcher";
 import { FilePickerContent } from "./FilePicker";
 import { SnippetPickerContent, type PickerItem } from "./SnippetPicker";
 
@@ -323,7 +322,6 @@ export function AiComposerInput() {
                 <LinkedText text="Add an API key in AI settings to start prompting." />
               </p>
             ) : null}
-            <AgentSwitcher />
           </div>
         </PopoverAnchor>
         {fileTrigger ? (

@@ -1,4 +1,4 @@
-import { ArrowLeft01Icon, Search01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, Delete02Icon, Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,7 @@ import {
 } from "../lib/native";
 import { useChatStore } from "../store/chatStore";
 import { useTaskStore } from "../store/taskStore";
-import { formatDuration, modelLabel } from "./AgentTaskHeader";
+import { AgentTaskHeader, formatDuration, modelLabel } from "./AgentTaskHeader";
 import { timeAgo } from "./CheckpointTimeline";
 
 const STATES = [
@@ -50,12 +50,97 @@ function basename(p: string): string {
   return i >= 0 ? p.slice(i + 1) : p;
 }
 
+/** The History tab: past chats, and what agents did (with this chat's last task). */
+export function HistoryView() {
+  const [part, setPart] = useState<"chats" | "actions">("chats");
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div role="tablist" aria-label="History" className="flex shrink-0 gap-1 border-b border-border/60 px-3 pt-2 pb-1.5">
+        <Chip on={part === "chats"} onClick={() => setPart("chats")}>
+          Chats
+        </Chip>
+        <Chip on={part === "actions"} onClick={() => setPart("actions")}>
+          Agent actions
+        </Chip>
+      </div>
+      {part === "chats" ? <ChatsHistory /> : <AgentActions />}
+    </div>
+  );
+}
+
+/** Every saved chat, newest first, searchable by name. */
+function ChatsHistory() {
+  const sessions = useChatStore((s) => s.sessions);
+  const activeId = useChatStore((s) => s.activeSessionId);
+  const deleteSession = useChatStore((s) => s.deleteSession);
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const list = sessions
+    .filter((s) => !q || (s.title || "New chat").toLowerCase().includes(q))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="shrink-0 border-b border-border px-3 py-2.5">
+        <label className="flex h-8 items-center gap-2 rounded-md border border-border bg-card/60 px-2 focus-within:ring-2 focus-within:ring-ring">
+          <HugeiconsIcon icon={Search01Icon} size={13} strokeWidth={1.75} className="text-muted-foreground" />
+          <span className="sr-only">Search chats</span>
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search chats"
+            className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-muted-foreground"
+          />
+        </label>
+      </div>
+      <ul className="min-h-0 flex-1 overflow-y-auto">
+        {list.length === 0 ? (
+          <li className="px-3 py-6 text-center text-[12px] text-muted-foreground">
+            {q ? "No chats match." : "No chats yet."}
+          </li>
+        ) : (
+          list.map((s) => (
+            <li key={s.id} className="group flex items-center border-b border-border/60 hover:bg-accent/60">
+              <button
+                type="button"
+                onClick={() => openSession(s.id)}
+                aria-current={s.id === activeId ? "true" : undefined}
+                className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left outline-none focus-visible:bg-accent"
+              >
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate text-[12px]",
+                    s.id === activeId ? "font-medium text-foreground" : "text-foreground/90",
+                  )}
+                >
+                  {s.title || "New chat"}
+                </span>
+                <span className="shrink-0 text-[10.5px] text-muted-foreground">{timeAgo(s.updatedAt)}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteSession(s.id)}
+                aria-label={`Delete chat ${s.title || "New chat"}`}
+                title="Delete chat"
+                className="mr-2 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
+              >
+                <HugeiconsIcon icon={Delete02Icon} size={12} strokeWidth={1.75} />
+              </button>
+            </li>
+          ))
+        )}
+      </ul>
+    </div>
+  );
+}
+
 /**
  * Agent action history (agent_history.rs): past tasks, searchable and
  * filtered by state, date and file, with each task's steps, tool calls,
- * approvals and diffs. Docked in the AI panel.
+ * approvals and diffs. Above them, this chat's last task with its changed
+ * files and checkpoints, after its strip left the chat.
  */
-export function HistoryView() {
+function AgentActions() {
+  const current = useChatStore((s) => s.activeSessionId);
   const [query, setQuery] = useState("");
   const [file, setFile] = useState("");
   const [state, setState] = useState("");
@@ -117,6 +202,7 @@ export function HistoryView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {current ? <AgentTaskHeader sessionId={current} always /> : null}
       <div className="flex shrink-0 flex-col gap-2 border-b border-border px-3 py-2.5">
         <label className="flex h-8 items-center gap-2 rounded-md border border-border bg-card/60 px-2 focus-within:ring-2 focus-within:ring-ring">
           <HugeiconsIcon icon={Search01Icon} size={13} strokeWidth={1.75} className="text-muted-foreground" />

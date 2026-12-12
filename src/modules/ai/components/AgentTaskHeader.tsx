@@ -1,8 +1,17 @@
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { usePreferencesStore } from "@/modules/settings/preferences";
-import { ArrowDown01Icon, Clock01Icon, File01Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  Alert02Icon,
+  ArrowDown01Icon,
+  Clock01Icon,
+  File01Icon,
+  PauseIcon,
+  StopIcon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import { usePresence } from "@/lib/usePresence";
 import { memo, useEffect, useState } from "react";
 import {
   getCompatModelInfo,
@@ -27,7 +36,8 @@ import { costLabel } from "../lib/usage";
 import { toast } from "sonner";
 import type { FileDrift } from "../lib/native";
 import { checkBeforeResume, RESUMABLE } from "../lib/taskResume";
-import { resumeRun } from "../store/chatRuntime";
+import { resumeRun, stopRun } from "../store/chatRuntime";
+import { PanelDivider } from "./PanelChrome";
 
 export const STATE_LABEL: Record<TaskState, string> = {
   queued: "Queued",
@@ -41,36 +51,73 @@ export const STATE_LABEL: Record<TaskState, string> = {
   interrupted: "Interrupted",
 };
 
-const DOT: Partial<Record<TaskState, string>> = {
-  "awaiting-approval": "bg-amber-500 maurf-attention-pulse",
-  paused: "bg-amber-500",
-  queued: "bg-muted-foreground/60",
-  failed: "bg-destructive",
-  done: "bg-success",
-  stopped: "bg-muted-foreground/60",
-  interrupted: "bg-amber-500",
+/** Each state's colour (tinted strip, chip) and icon: never colour alone. */
+type Tone = { chip: string; strip: string; icon: IconSvgElement | null };
+const RUNNING: Tone = { chip: "text-state-running bg-state-running/12", strip: "bg-state-running/[0.05]", icon: null };
+const WAITING: Tone = { chip: "text-state-waiting bg-state-waiting/14", strip: "bg-state-waiting/[0.07]", icon: Alert02Icon };
+const PAUSED: Tone = { chip: "text-state-paused bg-state-paused/14", strip: "bg-muted/40", icon: PauseIcon };
+const TONE: Record<TaskState, Tone> = {
+  queued: { ...PAUSED, icon: Clock01Icon },
+  thinking: RUNNING,
+  tool: RUNNING,
+  "awaiting-approval": WAITING,
+  paused: PAUSED,
+  failed: { chip: "text-state-failed bg-state-failed/12", strip: "bg-state-failed/[0.06]", icon: Alert02Icon },
+  done: { chip: "text-state-done bg-state-done/14", strip: "bg-state-done/[0.06]", icon: Tick02Icon },
+  stopped: { ...PAUSED, icon: StopIcon },
+  interrupted: { ...WAITING, icon: PauseIcon },
 };
+
+/** How long a finished task's strip stays before it fades. */
+const DONE_SHOWN_MS = 4000;
 
 const EMPTY_TODOS: Todo[] = [];
 
 /**
- * Compact live status of the chat's agent task: state, plan step, elapsed
- * time, model and the files changed so far. Reads only the task store, so
- * streamed tokens never re-render it.
+ * The chat's agent status strip: state, plan step, elapsed time, cost and
+ * model, Pause / Stop, and the files changed and checkpoints so far. Shown
+ * while a task runs, waits or is paused, after it fails or stops, and for a
+ * few seconds once it is done; `always` keeps it (History's current task).
+ * Reads only the task store, so streamed tokens never re-render it.
  */
 export const AgentTaskHeader = memo(function AgentTaskHeader({
   sessionId,
+  always = false,
 }: {
   sessionId: string;
+  always?: boolean;
 }) {
   const task = useTaskStore((s) => s.bySession[sessionId]);
-  if (!task) return null;
-  return <TaskHeader task={task} />;
+  const recent = useRecentlyDone(task);
+  const [pinned, setPinned] = useState(false);
+  const shown = !!task && (always || task.state !== "done" || recent || pinned);
+  const presence = usePresence(shown, 250);
+  if (!task || !presence.mounted) return null;
+  return (
+    <div data-state={presence.state} className="maurf-reveal shrink-0">
+      <div>
+        <TaskHeader task={task} onSection={setPinned} />
+      </div>
+    </div>
+  );
 });
+
+/** True for a few seconds after the task finished. */
+function useRecentlyDone(task: TaskRun | undefined): boolean {
+  const ended = task?.state === "done" ? (task.endedAt ?? 0) : 0;
+  const [, rerender] = useState(0);
+  const left = ended + DONE_SHOWN_MS - Date.now();
+  useEffect(() => {
+    if (left <= 0) return;
+    const timer = setTimeout(() => rerender((n) => n + 1), left);
+    return () => clearTimeout(timer);
+  }, [left]);
+  return left > 0;
+}
 
 type Section = "files" | "checkpoints" | null;
 
-function TaskHeader({ task }: { task: TaskRun }) {
+function TaskHeader({ task, onSection }: { task: TaskRun; onSection: (open: boolean) => void }) {
   const sessionId = task.sessionId;
   const todos =
     useTodosStore((s) => s.bySession[sessionId]) ?? EMPTY_TODOS;
@@ -84,6 +131,11 @@ function TaskHeader({ task }: { task: TaskRun }) {
   const step = planStep(todos);
   const files = task.filesChanged;
   const toggle = (s: Section) => setSection((cur) => (cur === s ? null : s));
+  // An open list keeps a finished task's strip from fading under the pointer.
+  useEffect(() => onSection(section !== null), [section, onSection]);
+  const capped = useChatStore(
+    (s) => s.activeSessionId === sessionId && s.agentMeta.hitStepCap && task.state === "done",
+  );
   /** Files changed outside the task since it stopped, awaiting the user's go. */
   const [drift, setDrift] = useState<{ files: FileDrift[]; unchecked: boolean } | null>(null);
   const [resuming, setResuming] = useState(false);
@@ -114,82 +166,106 @@ function TaskHeader({ task }: { task: TaskRun }) {
     else setDrift({ files: files ?? [], unchecked: files === null });
   };
 
+  const tone = capped ? WAITING : TONE[task.state];
+  const label = capped
+    ? "Step limit reached"
+    : task.state === "thinking" || task.state === "tool"
+      ? "Running"
+      : STATE_LABEL[task.state];
+  const spinning = running && task.state !== "awaiting-approval" && task.state !== "paused" && task.state !== "queued";
+  const note = detail(task);
   return (
-    <div className="@container shrink-0 border-b border-border/40 bg-muted/40 text-[11px]">
-      <div className="flex items-center gap-2 px-3 py-1.5">
-        {running && task.state !== "awaiting-approval" && task.state !== "paused" && task.state !== "queued" ? (
-          <Spinner className="size-3 shrink-0" />
-        ) : (
-          <span className={cn("size-1.5 shrink-0 rounded-full", DOT[task.state])} />
-        )}
-        <span className="shrink-0 font-medium text-foreground">
-          {STATE_LABEL[task.state]}
+    <div className={cn("@container/strip border-b border-border/60 text-[11px]", tone.strip)}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5">
+        <span
+          role="status"
+          className={cn("flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 font-medium", tone.chip)}
+        >
+          {spinning ? (
+            <Spinner className="size-3" />
+          ) : tone.icon ? (
+            <HugeiconsIcon icon={tone.icon} size={13} strokeWidth={2} />
+          ) : null}
+          {label}
         </span>
         {task.role ? <RoleBadge roleId={task.role} /> : null}
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          {detail(task, step)}
-        </span>
-        <Elapsed task={task} />
-        {task.spent ? (
-          <span
-            className="shrink-0 tabular-nums text-muted-foreground"
-            title={`What this task's model requests cost so far (${task.spent.tokens.toLocaleString()} tokens)`}
-          >
-            {costLabel(task.spent.cost, task.spent.unpriced)}
+        {step ? <StepProgress step={step} /> : null}
+        <span className="flex min-w-0 flex-1 basis-40 items-center text-muted-foreground">
+          <Elapsed task={task} />
+          {task.spent ? (
+            <>
+              <PanelDivider />
+              <span
+                className="shrink-0 tabular-nums"
+                title={`What this task's model requests cost so far (${task.spent.tokens.toLocaleString()} tokens)`}
+              >
+                {costLabel(task.spent.cost, task.spent.unpriced)}
+              </span>
+            </>
+          ) : null}
+          <PanelDivider />
+          <span className="max-w-40 shrink-0 truncate" title={`Model: ${modelLabel(task.modelId)}`}>
+            {modelLabel(task.modelId)}
           </span>
-        ) : null}
-        <span
-          className="hidden max-w-28 shrink-0 truncate text-muted-foreground @min-[22rem]:inline"
-          title="Model in use"
-        >
-          {modelLabel(task.modelId)}
+          {note ? (
+            <>
+              <PanelDivider />
+              <span className="min-w-0 truncate" title={note}>
+                {note}
+              </span>
+            </>
+          ) : null}
         </span>
-        {running && task.state !== "queued" ? (
-          <button
-            type="button"
-            onClick={() =>
-              task.state === "paused" ? resumeTask(sessionId) : pauseTask(sessionId)
-            }
-            title={
-              task.state === "paused"
-                ? "Continue the task"
-                : "Hold the task before its next step"
-            }
-            className="shrink-0 rounded px-1.5 py-0.5 font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          >
-            {task.state === "paused" ? "Resume" : "Pause"}
-          </button>
-        ) : null}
-        {resumable ? (
-          <button
-            type="button"
-            disabled={resuming || drift !== null}
-            onClick={() => void startResume()}
-            title="Continue from the last completed step"
-            className="shrink-0 rounded px-1.5 py-0.5 font-medium text-brand-strong transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
-          >
-            {resuming ? "Checking…" : "Resume"}
-          </button>
-        ) : null}
-        {files.length > 0 ? (
-          <Toggle
-            open={section === "files"}
-            onClick={() => toggle("files")}
-            title="Files changed by this task"
-          >
-            {files.length} file{files.length === 1 ? "" : "s"}
-          </Toggle>
-        ) : null}
-        {checkpoints.length > 0 ? (
-          <Toggle
-            open={section === "checkpoints"}
-            onClick={() => toggle("checkpoints")}
-            title="Checkpoints: restore files to an earlier point"
-          >
-            <HugeiconsIcon icon={Clock01Icon} size={11} strokeWidth={1.75} />
-            {checkpoints.length}
-          </Toggle>
-        ) : null}
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          {files.length > 0 ? (
+            <Toggle
+              open={section === "files"}
+              onClick={() => toggle("files")}
+              title="Review the files this task changed"
+            >
+              <HugeiconsIcon icon={File01Icon} size={12} strokeWidth={1.75} />
+              {files.length} file{files.length === 1 ? "" : "s"} changed
+            </Toggle>
+          ) : null}
+          {checkpoints.length > 0 ? (
+            <Toggle
+              open={section === "checkpoints"}
+              onClick={() => toggle("checkpoints")}
+              title="Checkpoints: restore files to an earlier point"
+            >
+              <HugeiconsIcon icon={Clock01Icon} size={12} strokeWidth={1.75} />
+              {checkpoints.length} checkpoint{checkpoints.length === 1 ? "" : "s"}
+            </Toggle>
+          ) : null}
+          {running && task.state !== "queued" ? (
+            <StripButton
+              onClick={() =>
+                task.state === "paused" ? resumeTask(sessionId) : pauseTask(sessionId)
+              }
+              title={
+                task.state === "paused"
+                  ? "Continue the task"
+                  : "Hold the task before its next step"
+              }
+            >
+              {task.state === "paused" ? "Resume" : "Pause"}
+            </StripButton>
+          ) : null}
+          {resumable ? (
+            <StripButton
+              disabled={resuming || drift !== null}
+              onClick={() => void startResume()}
+              title="Continue from the last completed step"
+            >
+              {resuming ? "Checking…" : "Resume"}
+            </StripButton>
+          ) : null}
+          {running ? (
+            <StripButton danger onClick={() => void stopRun(sessionId)} title="Stop the task">
+              Stop
+            </StripButton>
+          ) : null}
+        </span>
       </div>
       {drift && resumable ? (
         <DriftNotice
@@ -310,8 +386,8 @@ function Toggle({
       aria-expanded={open}
       title={title}
       className={cn(
-        "flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-        open ? "bg-muted text-foreground" : "text-muted-foreground",
+        "flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 tabular-nums outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+        open ? "border-border bg-accent text-foreground" : "border-border/70 text-muted-foreground",
       )}
     >
       {children}
@@ -322,6 +398,56 @@ function Toggle({
         className={cn("transition-transform", open && "rotate-180")}
       />
     </button>
+  );
+}
+
+/** Pause and Resume as secondary buttons; Stop in red. */
+function StripButton({
+  onClick,
+  title,
+  danger,
+  disabled,
+  children,
+}: {
+  onClick: () => void;
+  title: string;
+  danger?: boolean;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      disabled={disabled}
+      className={cn(
+        "h-6 shrink-0 cursor-pointer rounded-md px-2 font-medium outline-none transition-colors duration-[var(--dur-fast)] focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+        danger
+          ? "bg-state-failed/12 text-state-failed hover:bg-state-failed/20"
+          : "border border-border bg-background/60 text-foreground hover:bg-accent",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** "Step 2 of 4", a thin bar, and the step's name. */
+function StepProgress({ step }: { step: NonNullable<PlanStep> }) {
+  return (
+    <span className="flex min-w-0 shrink items-center gap-1.5" title={step.title || undefined}>
+      <span className="shrink-0 font-medium tabular-nums text-foreground">
+        Step {step.index} of {step.total}
+      </span>
+      <span aria-hidden className="h-1 w-10 shrink-0 overflow-hidden rounded-full bg-foreground/10">
+        <span
+          className="block h-full rounded-full bg-state-running transition-[width] duration-[var(--dur-base)]"
+          style={{ width: `${Math.round((step.index / Math.max(1, step.total)) * 100)}%` }}
+        />
+      </span>
+      {step.title ? <span className="min-w-0 max-w-48 truncate text-muted-foreground">{step.title}</span> : null}
+    </span>
   );
 }
 
@@ -373,9 +499,9 @@ function planStep(todos: Todo[]): PlanStep {
   return { index: done, total: todos.length, title: "" };
 }
 
-function detail(task: TaskRun, step: PlanStep): string {
+/** What the chip and step leave out: the tool, a wait, an error, what a stop left. */
+function detail(task: TaskRun): string {
   const parts: string[] = [];
-  if (step) parts.push(`Step ${step.index}/${step.total}${step.title ? ` · ${step.title}` : ""}`);
   const wait = providerWaitLabel(task);
   if (wait) parts.push(wait);
   if (task.state === "tool" && task.step) parts.push(task.step);

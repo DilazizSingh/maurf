@@ -92,6 +92,7 @@ for (const p of pages) {
       if (href.startsWith('#') && href.length > 1 && !idsOf.get(p.file).has(decodeURIComponent(href.slice(1)))) err(path, `anchor not found: ${href}`);
       continue;
     }
+    if (href.startsWith('/api/')) continue; // PHP endpoints on the server, not in dist
     const target = resolve(href);
     if (!target) {
       err(path, `broken link: ${href}`);

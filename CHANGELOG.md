@@ -2,6 +2,30 @@
 
 Each version's section becomes its GitHub release notes and the in-app "What's new". `scripts/release/bump-version.sh` adds a new section on top.
 
+## [0.12.0] - 2026-12-12
+
+A calmer AI panel with tabs, and CLI agents right up front: start Claude Code, Codex, Gemini CLI, Aider or any other agent CLI in one click. Also new: anonymous usage data, sent only to Maurf's own server, that you can turn off.
+
+### AI panel
+
+- **Tabs** across the top: Chat, CLI Agents, Tasks, History and Memory. AI settings, pop-out and close sit at the right end.
+- **CLI Agents** has a card for each CLI (Claude Code, Codex, Gemini CLI, Aider, OpenCode, Pi, Grok Build, or any command you type) that says whether it's installed and which version, with a link to its official install guide when it isn't. Maurf never installs a CLI or touches its sign-in. Open sessions get their own tabs with a status dot, keep running when you switch tabs, and the tab shows how many are running.
+- Open it from the command palette with **CLI Agents: Open** (Ctrl+Shift+0, or Shift+Cmd+0 on macOS) or **CLI Agents: New Session**, or from the new card in an empty chat.
+- **Chat header**: the chat's name (click to switch chats, pencil to rename), New chat, today's cost (hover for tokens and cost per model) and Add models. The model picker now lives only in the message box, with favorites.
+- **Tasks** shows Maurf's agents at work in every chat, with Pause and Stop, plus plans, Mission Control and the specialist agents. **History** lists your past chats, searchable, next to the agent action history.
+- A **status strip** shows a running task's state, its step and progress, time, cost and model, with Pause, Stop, the files it changed and its checkpoints. A finished task's strip fades after a few seconds; its files and checkpoints stay in History.
+- The **message box** groups its controls: attach and voice; Ask, Plan, Agent and Debug, each in its own colour so you always know whether files can change; specialist, reasoning effort and model; context use and Send. The context ring turns amber at 70% and red at 90%. In a narrow panel the specialist and effort move into the model menu.
+- An empty chat suggests "Explain this file" and "Fix problems in this file" next to the terminal ideas.
+
+### Usage data
+
+- Maurf now shares anonymous usage data with its makers, on our own server at maurf.com and nowhere else: app opens and time in use, the version and OS, how often features are used, and token counts per model. Never your code, prompts, file or project names, or keys. Turn it off any time in **Settings → General → Privacy**; Maurf tells you once, in the app. The privacy policy lists exactly what is sent.
+
+### Website
+
+- The privacy policy has a new "Anonymous usage data" section, so the download page asks you to agree again.
+- Download buttons count downloads per release and file type. Nothing about you is stored with the count.
+
 ## [0.11.1] - 2026-12-11
 
 Start Claude Code, Codex or another agent CLI in any terminal tab and it moves to the AI panel by itself, still running. Also new: Jump from anywhere, to any tab, workspace or agent, and Maurf now downloads and updates from maurf.com.

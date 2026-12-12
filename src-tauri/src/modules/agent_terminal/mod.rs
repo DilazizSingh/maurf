@@ -179,6 +179,8 @@ pub fn agent_terminal_create(
     pane_id: u32,
 ) -> Result<Launch, String> {
     let id = state.new_id();
+    // Only the CLI's id from a fixed list; a custom command counts as "custom".
+    crate::modules::telemetry::track_one("cli_agent_started", "agent", &agent);
     state.update(&app, |registry| {
         match registry.create(id, &agent, &command, cwd, pane_id, now_ms()) {
             Ok(record) => {

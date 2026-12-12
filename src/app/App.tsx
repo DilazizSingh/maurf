@@ -63,6 +63,8 @@ import {
 import { setLspNavigator } from "@/modules/lsp";
 import type { PreviewPaneHandle } from "@/modules/preview";
 import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
+import { track } from "@/modules/telemetry";
+import { UsageDataNotice } from "@/modules/telemetry/UsageDataNotice";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { setShowHidden } from "@/modules/settings/store";
 import {
@@ -1796,6 +1798,7 @@ export default function App() {
         respondToApproval(id, true);
       }
       if (first !== null) setActiveId(first);
+      track("diff_review", { action: "accept", files: approvalIds.length });
       // Agent workspace files: written into the project first; a refused
       // apply (the file changed since) keeps its diff tab open.
       void acceptWorkspaceDiffs(approvalIds.filter(isWorkspaceDiff));
@@ -1805,6 +1808,7 @@ export default function App() {
   const rejectAiDiff = useCallback(
     (approvalId: string) => {
       settleAiDiffTab(approvalId, false);
+      track("diff_review", { action: "reject", files: 1 });
       if (isWorkspaceDiff(approvalId)) rejectWorkspaceDiff(approvalId);
       else respondToApproval(approvalId, false);
     },
@@ -2321,6 +2325,7 @@ export default function App() {
           />
 
           <UpdateNotice tabsRef={tabsRef} />
+          <UsageDataNotice />
 
           <CloseDialogs
             tabs={tabs}

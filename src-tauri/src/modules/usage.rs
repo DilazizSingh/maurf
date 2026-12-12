@@ -794,6 +794,14 @@ impl Meter {
             ok,
             cost,
         };
+        crate::modules::telemetry::record_tokens(
+            &record.provider,
+            &record.model,
+            record.local,
+            record.counts.input,
+            record.counts.output,
+            record.counts.cached,
+        );
         tauri::async_runtime::spawn_blocking(move || match store.record(&record) {
             Ok(alerts) => {
                 store.emit(RECORDED, json!({ "project": record.project, "task": record.task }));

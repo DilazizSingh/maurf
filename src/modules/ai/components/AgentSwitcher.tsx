@@ -30,6 +30,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { AGENT_COLOR, type AgentIconId } from "../lib/agents";
 import { useAgentsStore } from "../store/agentsStore";
 import { useMissionStore } from "../store/missionStore";
+import { track } from "@/modules/telemetry";
 
 const ICONS: Record<AgentIconId, typeof CodeIcon> = {
   coder: CodeIcon,
@@ -62,6 +63,10 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
   const specialists = list.filter((a) => a.roleId && a.builtIn);
   const custom = list.filter((a) => !a.builtIn);
   const ActiveIcon = ICONS[active.icon] ?? SparklesIcon;
+  const pickAgent = (id: string, roleId?: string) => {
+    setActiveId(id);
+    track("specialist_picked", { role: roleId ?? id });
+  };
 
   return (
     // Agent files may have changed on disk since they were read.
@@ -106,7 +111,7 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
                 return (
                   <DropdownMenuItem
                     key={a.id}
-                    onSelect={() => setActiveId(a.id)}
+                    onSelect={() => pickAgent(a.id, a.roleId)}
                     className={cn(
                       "flex items-start gap-2 pr-2 text-[12px]",
                       a.id === activeId && "bg-accent/40",
@@ -155,7 +160,7 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
               return (
                 <DropdownMenuItem
                   key={a.id}
-                  onSelect={() => setActiveId(a.id)}
+                  onSelect={() => pickAgent(a.id, a.roleId)}
                   className={cn(
                     "flex items-start gap-2 text-[12px]",
                     a.id === activeId && "bg-accent/40",

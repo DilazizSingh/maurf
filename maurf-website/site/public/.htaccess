@@ -19,11 +19,20 @@ AddType application/octet-stream .dmg .exe .AppImage .deb .rpm .sig .gz
 # Served as the exact bytes that were signed: no Content-Encoding: gzip, which clients would unpack before checking.
 RemoveEncoding .gz
 
+DirectoryIndex index.html index.php
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  # A static site: nothing here accepts uploads or form posts.
+  # Nothing here accepts uploads or form posts, except the app's anonymous usage events
+  # (api/collect.php) and the analytics sign-in (admin/analytics/).
   RewriteCond %{REQUEST_METHOD} !^(GET|HEAD|OPTIONS)$
+  RewriteCond %{REQUEST_URI} !^/api/collect(\.php)?$
+  RewriteCond %{REQUEST_URI} !^/admin/analytics/(index\.php)?$
   RewriteRule ^ - [F,L]
+  # Short addresses for the PHP endpoints; the shared code under api/_lib is never served.
+  RewriteRule ^api/_lib(/|$) - [F,L]
+  RewriteRule ^api/collect$ api/collect.php [L]
+  RewriteRule ^api/download$ api/download.php [L]
   # Hidden files (.git, .env, .ftpquota, ...) and leftovers never leave the server; .well-known is for certificates.
   RewriteCond %{REQUEST_URI} !^/\.well-known/
   RewriteRule (^|/)\. - [F,L]

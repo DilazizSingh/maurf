@@ -7,11 +7,11 @@ const updated = SITE.legalUpdated;
 ---
 <Page
   title="Privacy policy | Maurf"
-  description="How the maurf.com website and the Maurf desktop app handle personal data: no accounts, no cookies, no telemetry, and your code goes only where you send it."
+  description="How maurf.com and the Maurf app handle data: no accounts or cookies, anonymous usage counts you can turn off, and your code goes only where you send it."
   crumbs={[{ name: 'Privacy policy', href: '/privacy/' }]}
   eyebrow={`Effective ${updated}`}
   h1="Privacy policy"
-  lede="Short version: the website sets no cookies and the app has no telemetry. Maurf never sees your code, prompts, images or keys."
+  lede="Short version: the website sets no cookies, and the app sends only anonymous usage counts to our own server, which you can turn off. Maurf never sees your code, prompts, images or keys."
   cta={false}
 >
   <article class="wrap-narrow prose">
@@ -21,6 +21,7 @@ const updated = SITE.legalUpdated;
         <li><a href="#summary">The summary</a></li>
         <li><a href="#website">The website</a></li>
         <li><a href="#app">The desktop app</a></li>
+        <li><a href="#usage-data">Anonymous usage data</a></li>
         <li><a href="#firmware">Firmware and boards</a></li>
         <li><a href="#third-parties">Services you choose</a></li>
         <li><a href="#local">Data on your computer</a></li>
@@ -31,11 +32,12 @@ const updated = SITE.legalUpdated;
 
     <h2 id="summary">The summary</h2>
     <ul class="checks">
-      <li>No Maurf account, no Maurf server, no telemetry, no cookies.</li>
+      <li>No Maurf account and no cookies.</li>
+      <li>The app sends anonymous usage counts (how often it's used, which features and models) to our own server, never to an analytics company. One switch in Settings turns it off.</li>
       <li>Your prompts, code, images and files go only to the AI provider you pick, with your own key. With a local model they never leave your computer.</li>
       <li>API keys stay in your operating system's keychain.</li>
       <li>Passwords and tokens in firmware sketches are hidden from the AI model.</li>
-      <li>We never sell, rent or share personal data, because we don't collect it.</li>
+      <li>We never sell, rent or share data. The usage counts are tied to a random ID, not to you.</li>
     </ul>
 
     <h2 id="who">Who we are</h2>
@@ -43,7 +45,7 @@ const updated = SITE.legalUpdated;
 
     <h2 id="website">The website</h2>
     <ul>
-      <li><strong>No cookies and no tracking.</strong> The site sets no cookies and uses no advertising or social media trackers. Fonts are served from our own domain.</li>
+      <li><strong>No cookies and no tracking.</strong> The site sets no cookies for visitors and uses no advertising or social media trackers. Fonts are served from our own domain.</li>
       <li><strong>Saved in your browser only.</strong> The site keeps three small values in your browser's local storage, which are never sent to us: your light or dark theme choice, the date of the terms you agreed to before downloading (so we don't ask again until they change), and, for 15 minutes, the latest release details{SERVER ? '' : ' from GitHub'}. Clear your browser's site data to remove them.</li>
       <li><strong>Hosting logs.</strong> Like any website, our hosting provider may record standard request data such as IP address, browser type and the page requested, to deliver the site and protect it from abuse. The host keeps these logs under its own policy.</li>
       {SERVER ? (
@@ -51,18 +53,29 @@ const updated = SITE.legalUpdated;
       ) : (
         <li><strong>GitHub.</strong> The download page asks GitHub's public API for the latest release, directly from your browser, and the installer files themselves are served by GitHub. GitHub receives those requests, including your IP address, under the <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>.</li>
       )}
-      <li><strong>Analytics, if enabled.</strong> If we turn on analytics, we will use a privacy-friendly service that sets no cookies and collects no personal data, and we will name it here first.</li>
+      <li><strong>Download counts.</strong> When you click a download button, our server adds one to the count for that day, release and file type (for example "0.12.0, macOS"), then sends you to the file. Nothing about you is stored with the count.</li>
+      <li><strong>No analytics service.</strong> The website uses no analytics service. If that ever changes, we will name it here first.</li>
       <li><strong>Email.</strong> If you email us, we use your message only to reply, and delete it on request.</li>
     </ul>
 
     <h2 id="app">The desktop app</h2>
     <ul>
-      <li><strong>No account and no Maurf server.</strong> Maurf does not collect, receive or store your code, prompts, replies, images, files or API keys.</li>
-      <li><strong>No telemetry.</strong> The app contains no analytics, crash reporting to us or usage reporting. Token and cost records stay in a local database on your computer, and they never contain the text of your prompts or replies.</li>
+      <li><strong>No account.</strong> Maurf does not collect, receive or store your code, prompts, replies, images, files or API keys.</li>
+      <li><strong>Anonymous usage counts.</strong> The app sends the counts described <a href="#usage-data">below</a> to our own server, unless you turn them off. It sends no crash reports. Your token and cost records stay in a local database on your computer and never contain the text of your prompts or replies; only the token totals per model are counted.</li>
       <li><strong>Model providers you choose.</strong> When you use a cloud model, your prompt, the code and files the agent reads for it, and any images you attach are sent from your computer directly to that provider with your own API key. That provider's terms and privacy policy apply. Local models (Ollama, LM Studio, MLX) keep everything on your machine, and Maurf never falls back from a local model to a cloud one on its own.</li>
       <li><strong>Secret files stay out.</strong> Files like <code>.env</code>, private keys and cloud credentials are refused to the agent, never indexed and never copied into checkpoints. Anything that looks like a key or token is masked before a log line or export is written. Private terminals are hidden from AI.</li>
-      <li><strong>Update checks.</strong> About 20 seconds after launch and then every 6 hours, the app asks GitHub whether a new version exists, and downloads it only when you click <strong>Update now</strong>. You can turn automatic checks off in Settings.</li>
+      <li><strong>Update checks.</strong> About 20 seconds after launch and then every 6 hours, the app asks {SERVER ? 'maurf.com' : 'GitHub'} whether a new version exists, and downloads it only when you click <strong>Update now</strong>. You can turn automatic checks off in Settings.</li>
       <li><strong>API keys</strong> are stored in the macOS Keychain, the Windows Credential Manager or a user-only file on Linux, and leave your computer only in requests to the provider they belong to.</li>
+    </ul>
+
+    <h2 id="usage-data">Anonymous usage data</h2>
+    <p>To see how Maurf is used and where to improve it, the app sends a few anonymous counts to our own server at maurf.com. They go nowhere else: no analytics company or other third party receives them.</p>
+    <ul>
+      <li><strong>What is sent.</strong> A random ID made when the app first starts (it is not linked to you, an account or your computer's hardware), the app version, the operating system family and major version, and the processor type. When the app opens and closes, and a short signal every 5 minutes while it is open, so we can count active users and time in use. How often features are used: agent runs with their mode (Ask, Plan, Agent or Debug) and specialist role, specialists picked, the firmware tools (Verify, Upload, Serial Monitor), accepting or rejecting AI changes with the number of files, and which CLI agent was started (Claude Code, Codex and so on). Token counts per model: input, output and cached tokens and the number of requests. Models on your own endpoints and local models are counted as just "custom" or "local", without their names.</li>
+      <li><strong>What is never sent.</strong> Your code, prompts, replies, images, file, folder or project names, paths, API keys, commands, or anything you type. The app only sends properties from fixed lists of words and numbers, so other text can't get in by mistake.</li>
+      <li><strong>Where it is kept.</strong> In our own database on our hosting provider's server, reached over HTTPS. Like any web request, the server sees your IP address; we use it only to limit abuse, in hashed form, and never store it with the usage data.</li>
+      <li><strong>How long.</strong> Individual events are deleted after 12 months. Totals (installs, sessions, time in use, token totals per model) are kept.</li>
+      <li><strong>Turning it off.</strong> In Maurf, open <strong>Settings → General → Privacy</strong> and switch off <strong>Share anonymous usage data</strong>. Sending stops at once and anything waiting to be sent is deleted. Maurf also tells you about this once, in the app, the first time it runs with usage data on.</li>
     </ul>
 
     <h2 id="firmware">Firmware and boards</h2>
@@ -79,7 +92,7 @@ const updated = SITE.legalUpdated;
     <p>Chats, agent history, checkpoints, the code index, project memory, usage records and settings are stored locally in Maurf's app data folder and in the projects you open. You control them: delete a chat or checkpoint in the app, or remove the app data folder to erase everything. Uninstalling Maurf does not touch your projects.</p>
 
     <h2 id="rights">Your rights</h2>
-    <p>Depending on where you live (for example under the GDPR, the UK GDPR, India's DPDP Act or US state laws) you may have the right to access, correct or delete personal data about you, and to complain to a data protection authority. Because we don't hold personal data about website visitors or app users, there is usually nothing for us to hand over or erase. If you have emailed us and want that correspondence deleted, ask at the address above and we will do it within 30 days.</p>
+    <p>Depending on where you live (for example under the GDPR, the UK GDPR, India's DPDP Act or US state laws) you may have the right to access, correct or delete personal data about you, and to complain to a data protection authority. We don't hold personal data about website visitors or app users: usage data is tied only to a random ID that we can't link to a person, so there is usually nothing for us to hand over or erase. Switching usage data off in Settings stops it at any time. If you have emailed us and want that correspondence deleted, ask at the address above and we will do it within 30 days.</p>
 
     <h2 id="children">Children</h2>
     <p>Maurf is a developer tool and is not directed at children under 13, or under the minimum age for consent in your country.</p>

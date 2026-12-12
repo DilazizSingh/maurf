@@ -771,6 +771,11 @@ pub async fn embedded_run(app: AppHandle, action: build::Action, board: Option<S
         if let Some(setup) = missing_setup(&app, &t, board.as_deref()) {
             return Ok(setup);
         }
+        let tool = match action {
+            build::Action::Verify => "verify",
+            build::Action::Upload => "upload",
+        };
+        crate::modules::telemetry::track_one("firmware_tool", "tool", tool);
         let req = build::Request { action, board, port };
         let outcome = match (&t.project, &t.file) {
             (Some(project), _) => build::run_project(&app, project, req)?,
@@ -795,6 +800,7 @@ pub async fn serial_open(app: AppHandle, port: String, options: serial::Options)
     if !choice::valid(&port) || !choice::valid_baud(options.baud) {
         return Err("Pick a port and baud rate.".into());
     }
+    crate::modules::telemetry::track_one("firmware_tool", "tool", "serial_monitor");
     blocking(move || serial::open(&app, &port, options)).await
 }
 

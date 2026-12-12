@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changelogSections, detectOS, formatSize, fromApiRelease, fromLatestJson, isNewer } from './releases.mjs';
+import { changelogSections, countedUrl, detectOS, formatSize, fromApiRelease, fromLatestJson, isNewer } from './releases.mjs';
 
 const dl = (name, size = 1) => ({ url: `https://x/${name}`, name, size, sha256: 'ab' });
 
@@ -69,4 +69,15 @@ test('changelog sections split on version headings, keep dates and skip empty on
     { version: '0.9.0', date: '2026-12-09', body: 'First.' },
   ]);
   assert.deepEqual(changelogSections('# Changelog\n'), []);
+});
+
+test('countedUrl sends maurf.com installers through the download counter, nothing else', () => {
+  assert.equal(
+    countedUrl('https://maurf.com/downloads/v0.12.0/Maurf_0.12.0_aarch64.dmg'),
+    '/api/download?v=0.12.0&f=Maurf_0.12.0_aarch64.dmg',
+  );
+  assert.equal(countedUrl('https://github.com/o/r/releases/download/v1/a.dmg'), 'https://github.com/o/r/releases/download/v1/a.dmg');
+  assert.equal(countedUrl('https://maurf.com/downloads/latest.json'), 'https://maurf.com/downloads/latest.json');
+  assert.equal(countedUrl('https://evil.example/downloads/v1.0.0/x.dmg'), 'https://evil.example/downloads/v1.0.0/x.dmg');
+  assert.equal(countedUrl('not a url'), 'not a url');
 });

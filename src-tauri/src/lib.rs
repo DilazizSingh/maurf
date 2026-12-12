@@ -93,6 +93,7 @@ fn open_logs_folder(app: tauri::AppHandle) -> Result<(), String> {
 /// Stops child servers and shells. On exit, and before the Windows updater
 /// replaces the app (which skips the normal exit).
 pub(crate) fn shutdown(app: &tauri::AppHandle) {
+    modules::telemetry::on_exit();
     #[cfg(target_os = "macos")]
     modules::window_presentation::macos::uninstall();
     if let Some(state) = app.try_state::<lsp::LspState>() {
@@ -285,6 +286,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             modules::window_presentation::macos::install(_app.handle());
             modules::usage::init(_app.handle());
+            modules::telemetry::init(_app.handle());
             modules::updater::start(_app.handle());
             if let Err(error) = control::start(_app.handle().clone(), control_for_setup.clone()) {
                 log::warn!("could not start Maurf control server: {error}");
@@ -561,6 +563,10 @@ pub fn run() {
             get_launch_files,
             open_settings_window,
             open_logs_folder,
+            modules::telemetry::telemetry_settings,
+            modules::telemetry::telemetry_set_enabled,
+            modules::telemetry::telemetry_notice_seen,
+            modules::telemetry::telemetry_track,
             modules::updater::update_state,
             modules::updater::update_check,
             modules::updater::update_download,

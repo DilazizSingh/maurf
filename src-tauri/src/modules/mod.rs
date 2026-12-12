@@ -46,6 +46,7 @@ pub mod run;
 pub mod runtime;
 pub mod secrets;
 pub mod shell;
+pub mod telemetry;
 pub mod updater;
 pub mod usage;
 pub mod vibrancy;

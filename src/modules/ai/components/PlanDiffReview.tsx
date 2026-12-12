@@ -10,6 +10,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useState } from "react";
+import { track } from "@/modules/telemetry";
 import { usePlanStore, type QueuedEdit } from "../store/planStore";
 
 function basename(p: string): string {
@@ -43,6 +44,7 @@ export function PlanDiffReview() {
 
   const onApply = async () => {
     setBusy(true);
+    track("diff_review", { action: "accept", files: queue.length });
     try {
       const results = await applyAll();
       const failed = results.filter((r) => !r.ok);
@@ -91,7 +93,14 @@ export function PlanDiffReview() {
       </div>
       <ul className="flex flex-1 flex-col gap-1.5 overflow-auto p-3">
         {queue.map((q) => (
-          <PlanRow key={q.id} item={q} onReject={() => removeOne(q.id)} />
+          <PlanRow
+            key={q.id}
+            item={q}
+            onReject={() => {
+              track("diff_review", { action: "reject", files: 1 });
+              removeOne(q.id);
+            }}
+          />
         ))}
       </ul>
     </div>

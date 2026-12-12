@@ -142,6 +142,27 @@ Visitors and installed copies of Maurf can't download anything from a private re
 
 The other way, a small public repository for releases (`RELEASES_REPO`), is described in RELEASING.md, section 1.1.
 
+## 12. Usage analytics (the app's anonymous usage data)
+
+The app sends anonymous usage events to `https://maurf.com/api/collect` (`public/api/collect.php`), which stores them in a MySQL database on MilesWeb. The dashboard is `https://maurf.com/admin/analytics/`. The privacy policy's "Anonymous usage data" section lists exactly what is sent; `src-tauri/src/modules/telemetry.rs` in the app is the one place that decides it.
+
+1. **Database.** mPanel → **Databases → MySQL**: create a database and a user with all privileges on it.
+2. **Settings file.** On the server, `~/maurf-private/analytics.php` (outside `public_html`, permissions 600) holds the database login, the dashboard sign-in and an optional GitHub token. The template is `server/analytics.config.example.php`. Edit it in mPanel's **File Manager**; it never goes in git or in the app. The website deploy never touches that folder.
+3. **Tables** are created on the first event or the first dashboard visit.
+4. **Downloads.** The download buttons go through `/api/download`, which adds one to the count for that day, release and file type, then redirects to the file. In-app updates are not counted. The dashboard's GitHub section reads release download counts from the GitHub API, cached for an hour; while the repository is private it needs a fine-grained token with read-only **Contents** access in `github_token`.
+5. **Cleanup** needs no cron: once a day, an incoming event deletes raw events older than 12 months (`DELETE FROM events WHERE created_at < UTC_TIMESTAMP() - INTERVAL 12 MONTH`). Installs, sessions, token totals and download counts are kept. To run it on a schedule instead, add that query as an mPanel cron job.
+6. **Limits.** At most 64 KB and 100 events per request, 30 requests per install and 300 per address every 10 minutes; unknown events and properties are dropped. Addresses are only used, hashed, for those limits and are never stored.
+
+Where the dashboard's numbers come from:
+
+- **Online now**: installs whose session sent a heartbeat (every 5 minutes) in the last 10 minutes and has not closed.
+- **Active (24 hours, 7 days, 30 days)**: installs with a session heartbeat in that window.
+- **Hours used** and **average session**: `sessions.duration_seconds`, from launch to the last heartbeat, or the exact time the app reports when it closes.
+- **Installs**, **new installs per day**, **versions** and **operating systems**: the `installs` table (first seen, last seen, latest version and OS).
+- **Top features**: `events` in the last 30 days, by name and their one property (mode, role, tool, action, CLI).
+- **Tokens**: `token_usage`, summed from each install's token counts per model (input, output, cached, requests).
+- **Downloads**: `downloads` (website buttons) and the GitHub API.
+
 ## What to expect from search
 
 Search rankings take **weeks to months**, and nobody can guarantee them. A new domain usually needs time before Google trusts it; expect the first impressions within a few weeks of submitting the sitemap and meaningful traffic only after months of steady work. What moves rankings, in rough order: content that genuinely answers what people search for, links from other real sites (a launch post, the GitHub README, communities where developers discuss AI tools), and consistency (publishing and updating regularly, keeping pages fast and accurate). The technical groundwork here (fast pages, clean structure, structured data, sitemap) removes obstacles; it doesn't create demand on its own.

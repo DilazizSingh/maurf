@@ -56,6 +56,7 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { useEffect, useState } from "react";
 import { SectionHeader } from "../components/SectionHeader";
 import { SettingRow } from "../components/SettingRow";
+import { PrivacyBlock } from "./PrivacyBlock";
 import { UpdatesBlock } from "./UpdatesBlock";
 
 const APPEARANCE: {
@@ -641,6 +642,7 @@ export function GeneralSection() {
       </div>
 
       <UpdatesBlock />
+      <PrivacyBlock />
     </div>
   );
 }

@@ -71,7 +71,7 @@ const GROUPS = [
     ['Keys in the OS keychain', 'macOS Keychain, Windows Credential Manager, or a user-only (0600) file on Linux. Never in a config file.'],
     ['Secrets kept from the AI', 'Files like .env, private keys and cloud credentials are refused to the agent, never indexed, and never copied into checkpoints.'],
     ['Masked logs and exports', 'Anything that looks like a key or token is masked before a log line, history record or shared file is written.'],
-    ['No telemetry', 'Maurf does not phone home with your code, prompts or usage. Usage stats stay in a local database.'],
+    ['Your code stays yours', 'Maurf never sends your code, prompts or files anywhere but the AI provider you pick. It shares only anonymous usage counts with our own server, and one switch turns that off.'],
   ] },
   { id: 'custom', title: 'Customization', lede: 'Make it yours without reading a manual.', items: [
     ['16 themes and your own', 'Maurf Default, Tokyo Night, Catppuccin, Rosé Pine, Nord, Gruvbox, Dracula, Solarized and more, in light and dark, plus your own JSON themes.'],

@@ -23,13 +23,30 @@ export const PLATFORMS = [
 /** The first platform of an OS is its recommended download. */
 export const primaryFor = (os) => PLATFORMS.find((p) => p.os === os);
 
+/**
+ * An installer on maurf.com, as the link the download buttons use: through /api/download, which
+ * counts it (per day, release and file type, nothing about the visitor) and sends the browser
+ * on to the same file. Links anywhere else are left as they are.
+ */
+export function countedUrl(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return url;
+  }
+  const m = u.pathname.match(/^\/downloads\/v([0-9][0-9A-Za-z.-]{0,40})\/([A-Za-z0-9][A-Za-z0-9._-]{0,120})$/);
+  if (u.protocol !== 'https:' || u.hostname !== 'maurf.com' || u.search || !m) return url;
+  return `/api/download?v=${encodeURIComponent(m[1])}&f=${encodeURIComponent(m[2])}`;
+}
+
 /** latest.json -> release. Platforms missing from `downloads` failed to build and are left out. */
 export function fromLatestJson(json) {
   if (!json?.version || !json.downloads) return null;
   const files = {};
   for (const p of PLATFORMS) {
     const d = json.downloads[p.key];
-    if (d?.url) files[p.key] = { url: d.url, name: d.name, size: d.size ?? null, sha256: d.sha256 ?? null };
+    if (d?.url) files[p.key] = { url: countedUrl(d.url), name: d.name, size: d.size ?? null, sha256: d.sha256 ?? null };
   }
   return { version: json.version, date: json.pubDate ?? null, notesUrl: json.notesUrl ?? null, files };
 }

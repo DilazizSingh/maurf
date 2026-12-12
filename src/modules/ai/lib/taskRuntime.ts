@@ -11,6 +11,8 @@ import { boardOfChild } from "../store/boardStore";
 import { useTodosStore } from "../store/todoStore";
 import { embeddedAgent } from "@/modules/embedded/native";
 import { useEmbeddedStore } from "@/modules/embedded/store";
+import { track } from "@/modules/telemetry";
+import { usePlanStore } from "../store/planStore";
 import { toolLabel } from "./agent";
 import { native } from "./native";
 
@@ -127,6 +129,7 @@ export function beginRequest(
       role: info.role ?? null,
     };
     useTaskStore.getState().set(task);
+    track("agent_run", { mode: usePlanStore.getState().mode, role: info.role ?? "none" });
     return task;
   }
   useTaskStore.getState().patch(sessionId, {

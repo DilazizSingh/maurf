@@ -60,8 +60,8 @@ import { mailto } from '../data/site.mjs';
     <p>Each update is signed with a private key held by the Maurf maintainers. Before installing, the app checks the signature against the public key built into it, checks the file's SHA-256 checksum, requires HTTPS, and refuses anything older than the version you have. Nothing installs until you click <strong>Update now</strong> or <strong>Restart to update</strong>.</p>
     <p>The installers themselves are not code-signed yet, so Windows and macOS may warn on first launch. See the <a href="/download/">download page</a> for what to do and how to verify a checksum.</p>
 
-    <h2 id="telemetry">Telemetry</h2>
-    <p>Maurf contains no analytics or telemetry. Token counts and costs are kept in a local database for your usage view; they never include prompts, replies or keys, and they are not sent anywhere.</p>
+    <h2 id="telemetry">Usage data</h2>
+    <p>Maurf sends anonymous usage counts to our own server at maurf.com, never to an analytics company: app opens and time in use, the version and OS, how often features are used, and token totals per model. The app only sends words and numbers from fixed lists, so code, prompts, file names, paths and keys can't be included. Your detailed token and cost records stay in the local database for your usage view. Turn usage data off in Settings → General → Privacy; the <a href="/privacy/#usage-data">privacy policy</a> lists exactly what is sent.</p>
 
     <h2 id="report">Report a security issue</h2>
     <p>Please email <People subject="Maurf security" /> with the details instead of opening a public issue. We will reply as soon as we can and credit you if you like.</p>

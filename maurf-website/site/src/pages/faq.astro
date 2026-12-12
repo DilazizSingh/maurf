@@ -19,7 +19,7 @@ const GROUPS = [
     { q: 'Where are my API keys stored?', a: 'In your operating system\'s keychain: the macOS Keychain, the Windows Credential Manager, or a file only your user can read on Linux. Keys are never written to config files, and Maurf masks anything that looks like a key in logs and exports.' },
   ] },
   { title: 'Privacy and safety', items: [
-    { q: 'Does my code leave my machine?', a: 'Only when you use a cloud model, and only to the provider you picked. Your prompt and the code the agent reads for it are sent from your computer straight to that provider. Maurf has no server of its own and contains no telemetry. With a local model, nothing leaves your machine.', more: { href: '/security/', label: 'Security and privacy' } },
+    { q: 'Does my code leave my machine?', a: 'Only when you use a cloud model, and only to the provider you picked. Your prompt and the code the agent reads for it are sent from your computer straight to that provider. Maurf only sends anonymous usage counts (no code, prompts or file names) to its own server, and you can turn that off in Settings. With a local model, your code never leaves your machine.', more: { href: '/security/', label: 'Security and privacy' } },
     { q: 'Can the agent break my project?', a: 'Every edit is shown as a diff, and by default risky actions such as deleting files, installing packages or rewriting git history wait for your approval. Maurf saves a checkpoint before each change, so you can restore any step. Secret files like .env and private keys are off limits to the agent.', more: { href: '/docs/agent-modes-and-approvals/', label: 'Modes and approvals' } },
   ] },
   { title: 'Using Maurf', items: [

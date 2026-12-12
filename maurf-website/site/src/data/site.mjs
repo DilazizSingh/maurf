@@ -11,7 +11,7 @@ export const SITE = {
   signed: { windows: false, macos: false },
   locale: 'en_US',
   // Date of the current Terms and Privacy policy. Bumping it asks every visitor to agree again before downloading.
-  legalUpdated: '2026-12-11',
+  legalUpdated: '2026-12-12',
 };
 
 // The two people who make Maurf, as equals. Wherever the site names who makes it or how to reach them, it shows both,

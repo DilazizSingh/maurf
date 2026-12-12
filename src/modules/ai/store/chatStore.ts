@@ -118,11 +118,12 @@ type ApprovalResponder = (
   approved: boolean,
 ) => void;
 
-/** The AI panel's view: the conversation, past tasks, the model scoreboard,
- *  token usage and costs, or AI settings. */
+/** The AI panel's view: its tabs (chat, CLI agents, tasks, history, memory),
+ *  and the model scoreboard, token usage and costs, or AI settings. */
 export type AiView =
   | "chat"
   | "cli"
+  | "tasks"
   | "history"
   | "memory"
   | "scores"
@@ -176,6 +177,8 @@ type StoreState = {
   openMemory: () => void;
   openScores: () => void;
   openUsage: () => void;
+  /** Opens the docked AI panel on its CLI Agents tab. */
+  openCliAgents: () => void;
   openPanel: () => void;
   closePanel: () => void;
   togglePanel: () => void;
@@ -407,6 +410,8 @@ export const useChatStore = create<StoreState>((set, get) => ({
     set({ panelOpen: true, aiView: "scores", mini: { open: false } }),
   openUsage: () =>
     set({ panelOpen: true, aiView: "usage", mini: { open: false } }),
+  openCliAgents: () =>
+    set({ panelOpen: true, aiView: "cli", mini: { open: false } }),
   openPanel: () => set({ panelOpen: true }),
   closePanel: () => set({ panelOpen: false }),
   togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
@@ -416,6 +421,8 @@ export const useChatStore = create<StoreState>((set, get) => ({
   focusInput: (prefill = null) =>
     set((s) => ({
       panelOpen: true,
+      // The chat input lives on the Chat tab.
+      aiView: "chat",
       focusSignal: s.focusSignal + 1,
       pendingPrefill: prefill ?? null,
     })),

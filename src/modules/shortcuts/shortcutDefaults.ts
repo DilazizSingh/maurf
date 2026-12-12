@@ -66,6 +66,7 @@ export const MAC_DEFAULTS: Readonly<Record<ShortcutId, readonly KeyBinding[]>> =
     "ai.toggle": [{ meta: true, key: "i" }],
     "ai.toggleMini": [{ shift: true, meta: true, key: "i" }],
     "ai.askSelection": [{ meta: true, key: "j" }],
+    "ai.cliAgents": [{ shift: true, meta: true, key: "0" }],
     "agent.focusAttention": [{ shift: true, meta: true, key: "a" }],
     "sidebar.toggle": [
       { meta: true, key: "b" },
@@ -145,6 +146,8 @@ export const WIN_LINUX_DEFAULTS: Readonly<
   "ai.toggle": [{ ...CS, key: "i" }],
   "ai.toggleMini": [{ ...CS, key: "," }],
   "ai.askSelection": [{ ...CS, key: "j" }],
+  // A digit: every free Ctrl+Shift letter is an editor chord, and Jump to tab takes 1 to 9.
+  "ai.cliAgents": [{ ...CS, key: "0" }],
   "agent.focusAttention": [{ ...CS, key: "a" }],
   "sidebar.toggle": [{ ...CS, key: "b" }],
   "view.togglePanel": [{ ctrl: true, key: "`" }],

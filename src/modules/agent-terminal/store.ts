@@ -3,8 +3,7 @@ import { create } from "zustand";
 import { useChatStore } from "@/modules/ai/store/chatStore";
 import {
   AGENT_LAUNCHERS,
-  type AgentLauncherId,
-  findAgentLauncher,
+  type AgentLaunchCommands,
 } from "@/modules/agents/lib/launcher";
 import {
   type AgentModelEvent,
@@ -33,6 +32,7 @@ import {
   type AgentSessionRecord,
   agentTerminalApi,
 } from "./lib/api";
+import { sessionStatus } from "./lib/status";
 
 /**
  * Panel sessions take terminal pane ids from their own range, far above what
@@ -139,6 +139,28 @@ export function setAgentPicking(picking: boolean): void {
   set({ picking });
 }
 
+/** Leaves an ended session's page: the next open session, else the picker. */
+export function deselectAgentSession(): void {
+  set({ activeId: null });
+}
+
+/**
+ * Panel sessions whose agent runs, and how many of those wait for the user.
+ * A number (`running * 1000 + waiting`), so a selector returns a primitive.
+ */
+export function cliActivity(s: State): number {
+  let running = 0;
+  let waiting = 0;
+  for (const record of s.records) {
+    if (record.paneId === null) continue;
+    const status = sessionStatus(record, liveAgentFor(record, s.live));
+    if (!status.running && record.status !== "starting") continue;
+    running += 1;
+    if (status.tone === "attention") waiting += 1;
+  }
+  return running * 1000 + waiting;
+}
+
 function releaseTerminal(paneId: number): void {
   // Unbind first, in the same tick: a render that still mounted this pane
   // after its session was disposed would open a new shell for it.
@@ -158,7 +180,8 @@ async function typeLaunch(launch: AgentLaunch): Promise<void> {
   const { record, line } = launch;
   const paneId = record.paneId;
   if (paneId === null) return;
-  const hooks = findAgentLauncher(record.agent as AgentLauncherId).supportsHooks
+  // Aider and custom commands have no hooks: the shell's signals alone tell their state.
+  const hooks = AGENT_LAUNCHERS.find((a) => a.id === record.agent)?.supportsHooks
     ? enableAgentHooks(record.agent).catch((error) => {
         console.warn(`[maurf] could not enable ${record.agent} hooks:`, error);
       })
@@ -175,11 +198,14 @@ function launchFailed(error: unknown): void {
   toast.error("Could not start the agent", { description: String(error) });
 }
 
+/** `command` is the start command; launchers default to the one set in Launch agents. */
 export async function startAgentSession(
-  agent: AgentLauncherId,
+  agent: string,
   cwd: string | null,
+  command: string = usePreferencesStore.getState().agentLaunchCommands[
+    agent as keyof AgentLaunchCommands
+  ],
 ): Promise<void> {
-  const command = usePreferencesStore.getState().agentLaunchCommands[agent];
   const paneId = allocatePane();
   try {
     const launch = await agentTerminalApi.create(agent, command, cwd, paneId);

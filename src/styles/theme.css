@@ -87,6 +87,25 @@
   --mf-info: #006da3;
   --mf-success: var(--mf-brand-strong);
 
+  /* AI panel. CLI Agents is the one strong highlight, a teal kept apart from
+   * the lime accent and from the mode and state hues. Tabs get quiet tints;
+   * states and modes say what the agent is doing and what it may change.
+   * Fills use --mf-on-mode for their label. */
+  --mf-cli: #00695f;
+  --mf-tab-chat: var(--mf-brand-strong);
+  --mf-tab-tasks: #2a5aa8;
+  --mf-tab-history: #7f5108;
+  --mf-tab-memory: #6440b8;
+  --mf-state-running: #1b57b3;
+  --mf-state-waiting: #7a4c00; /* --mf-warning, a step darker for Kanagawa's cards */
+  --mf-state-paused: var(--mf-fg-muted);
+  --mf-state-failed: #b3262e;
+  --mf-state-done: var(--mf-success);
+  --mf-mode-ask: #1b57b3;
+  --mf-mode-plan: #6a3cc4;
+  --mf-mode-debug: #9c4500;
+  --mf-on-mode: #ffffff;
+
   --mf-shadow-1: 0 1px 2px rgb(23 25 20 / 0.06);
   --mf-shadow-2: 0 10px 28px -10px rgb(23 25 20 / 0.18), 0 2px 6px -2px rgb(23 25 20 / 0.06);
   --mf-shadow-3: 0 28px 72px -20px rgb(23 25 20 / 0.28), 0 6px 16px -6px rgb(23 25 20 / 0.08);
@@ -117,6 +136,21 @@
   --mf-warning: #fac053;
   --mf-info: #77c5f2;
   --mf-success: var(--mf-lime);
+
+  --mf-cli: #5fe0cf;
+  --mf-tab-chat: var(--mf-brand-strong);
+  --mf-tab-tasks: #8fbaff;
+  --mf-tab-history: #e8c08a;
+  --mf-tab-memory: #c9aefe;
+  --mf-state-running: #86bbff;
+  --mf-state-waiting: var(--mf-warning);
+  --mf-state-paused: var(--mf-fg-muted);
+  --mf-state-failed: #ff8f85;
+  --mf-state-done: var(--mf-success);
+  --mf-mode-ask: #86bbff;
+  --mf-mode-plan: #caa6ff;
+  --mf-mode-debug: #ffaa66;
+  --mf-on-mode: #0d0f0c;
 
   --mf-shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
   --mf-shadow-2: 0 12px 32px -12px rgb(0 0 0 / 0.7), 0 2px 8px -2px rgb(0 0 0 / 0.4);

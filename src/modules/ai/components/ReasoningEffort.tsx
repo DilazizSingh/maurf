@@ -26,7 +26,7 @@ const LABELS: Record<Effort, string> = {
 
 /** How long the chat's model thinks. Remembered per model; hidden for models
  *  without a choice, and while Auto picks another one for each prompt. */
-export function ReasoningEffort() {
+export function ReasoningEffort({ labeled = false }: { labeled?: boolean }) {
   const selected = useChatStore((s) => s.selectedModelId);
   const auto = useChatStore((s) => s.autoModel);
   const ref = modelRef(selected, useModelPrefs());
@@ -59,7 +59,10 @@ export function ReasoningEffort() {
           className="flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11.5px] text-muted-foreground outline-none transition-colors duration-[var(--dur-fast)] hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent data-[state=open]:text-foreground"
         >
           <HugeiconsIcon icon={BrainIcon} size={13} strokeWidth={1.75} className="shrink-0" />
-          <span className="hidden @min-[22rem]:inline">{LABELS[effort]}</span>
+          {labeled ? <span>Effort</span> : null}
+          <span className={labeled ? "font-medium text-foreground" : "hidden @min-[36rem]/composer:inline"}>
+            {LABELS[effort]}
+          </span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

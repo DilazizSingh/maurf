@@ -1234,6 +1234,7 @@ export default function App() {
         toggleMini();
       },
       "ai.askSelection": onAskFromSelection,
+      "ai.cliAgents": () => useChatStore.getState().openCliAgents(),
       "agent.focusAttention": () => {
         const t = nextAttentionTarget();
         if (t) activateAgentTarget(t.tabId, t.leafId);

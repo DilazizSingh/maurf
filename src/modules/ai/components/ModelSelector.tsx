@@ -21,12 +21,14 @@ import {
   LockIcon,
   MagicWand01Icon,
   Search01Icon,
+  StarIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Command as CommandPrimitive } from "cmdk";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getProvider } from "../config";
+import { usePreferencesStore } from "@/modules/settings/preferences";
+import { getModel, getProvider, isKnownModelId } from "../config";
 import { checkAccess } from "../hooks/useModelAccess";
 import {
   pickModel,
@@ -45,6 +47,7 @@ import {
   readRecentKeys,
   selectedOptionKey,
 } from "../lib/modelOptions";
+import { toggleFavoriteModel } from "../lib/modelPrefs";
 import { listProviderModels, type RemoteProvider } from "../lib/providerModels";
 import { useChatStore } from "../store/chatStore";
 
@@ -122,6 +125,7 @@ export function ModelPicker({
   align = "end",
   onClosed,
   onCompare,
+  extras,
 }: {
   trigger: React.ReactElement;
   selectedKey: string | null;
@@ -133,6 +137,8 @@ export function ModelPicker({
   onClosed?: () => void;
   /** Sends the prompt to several models instead. */
   onCompare?: () => void;
+  /** Controls shown above the list (the specialist and effort in a narrow panel). */
+  extras?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [lists, setLists] = useState<RemoteLists>({});
@@ -185,6 +191,11 @@ export function ModelPicker({
           onClosed();
         }}
       >
+        {extras ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/70 px-2 py-1.5">
+            {extras}
+          </div>
+        ) : null}
         <ModelMenu
           groups={groups}
           loaded={lists}
@@ -212,16 +223,18 @@ export function ModelPicker({
 export const AUTO_DETAIL = "Chosen for each prompt";
 
 /**
- * The prompt input's model picker. It reads and writes the same selection as
- * the header's model dropdown (chatStore.selectedModelId and autoModel), and
- * lists only models from connected providers.
+ * The panel's one model picker, in the composer's toolbar. It reads and
+ * writes chatStore.selectedModelId and autoModel, and lists only models from
+ * connected providers, favorites and recent ones first.
  */
 export function ModelSelector({
   anchorRef,
   onCompare,
+  extras,
 }: {
   anchorRef?: React.RefObject<HTMLElement | null>;
   onCompare?: () => void;
+  extras?: React.ReactNode;
 }) {
   const connected = useModelGroups(undefined, true).length > 0;
   const prefs = useModelPrefs();
@@ -229,6 +242,9 @@ export function ModelSelector({
   const auto = useChatStore((s) => s.autoModel);
   const label = auto ? "Auto" : modelLabel(selected, prefs);
   const provider = providerOfModel(selected);
+  // A gateway's short name drops its vendor: the tooltip keeps the full id.
+  const key = selectedOptionKey(selected, prefs);
+  const full = key !== selected && key.includes(":") ? key.slice(key.indexOf(":") + 1) : label;
 
   if (!connected) {
     return (
@@ -262,10 +278,15 @@ export function ModelSelector({
       }}
       onClosed={() => useChatStore.getState().focusInput()}
       onCompare={onCompare}
+      extras={extras}
       trigger={
         <button
           type="button"
-          title={auto ? `Model: Auto. ${AUTO_DETAIL}` : `Model: ${label}`}
+          title={
+            auto
+              ? `Model: Auto. ${AUTO_DETAIL}`
+              : `Model: ${full}${provider ? ` (${getProvider(provider).label})` : ""}`
+          }
           aria-label={`Model: ${label}. Change model`}
           className={triggerClass}
         >
@@ -312,6 +333,7 @@ function ModelMenu({
   const [codingOnly, setCodingOnly] = useState(false);
   const [showLocked, setShowLocked] = useState(false);
   const [explained, setExplained] = useState<string | null>(null);
+  const favorites = usePreferencesStore((s) => s.favoriteModelIds);
   const q = query.trim().toLowerCase();
   const all = useMemo(() => groups.flatMap((g) => g.options), [groups]);
   const prefs = useModelPrefs();
@@ -337,6 +359,7 @@ function ModelMenu({
       o.label.toLowerCase().includes(q) ||
       o.detail.toLowerCase().includes(q) ||
       o.provider.includes(q));
+  const starred = q ? [] : all.filter((o) => favorites.includes(o.key) && usable(o) && matches(o));
   const pinned = q
     ? []
     : readRecentKeys().flatMap((k) =>
@@ -360,8 +383,8 @@ function ModelMenu({
       value={value}
       onSelect={() => onPick(o)}
       data-checked={o.key === selectedKey}
-      title={o.detail}
-      className={rowClass}
+      title={detailOf(o)}
+      className={cn(rowClass, "group/row")}
     >
       {logo ? (
         <ProviderLogo
@@ -373,6 +396,7 @@ function ModelMenu({
       <span className="min-w-0 flex-1 truncate">{o.label}</span>
       {coding.has(o.key) ? <CodingBadge /> : null}
       <AccessBadge option={o} />
+      <FavoriteToggle option={o} on={favorites.includes(o.key)} />
     </CommandItem>
   );
 
@@ -515,6 +539,11 @@ function ModelMenu({
             </CommandItem>
           </CommandGroup>
         ) : null}
+        {starred.length > 0 ? (
+          <CommandGroup heading="Favorites" className={groupClass}>
+            {starred.map((o) => row(o, `fav:${o.key}`, true))}
+          </CommandGroup>
+        ) : null}
         {pinned.length > 0 ? (
           <CommandGroup heading="Recent" className={groupClass}>
             {pinned.map((o) => row(o, `recent:${o.key}`, true))}
@@ -588,5 +617,37 @@ function ModelMenu({
         </CommandGroup>
       </CommandList>
     </CommandPrimitive>
+  );
+}
+
+/** The full name, and a known model's ratings out of 5. */
+function detailOf(o: ModelOption): string {
+  if (o.remoteId || !isKnownModelId(o.modelId)) return o.detail;
+  const c = getModel(o.modelId).capabilities;
+  return `${o.detail}\nIntelligence ${c.intelligence}/5 · Speed ${c.speed}/5 · Affordability ${c.cost}/5`;
+}
+
+/** Stars a model: favorites list first in this menu. */
+function FavoriteToggle({ option, on }: { option: ModelOption; on: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      aria-label={on ? `Remove ${option.label} from favorites` : `Add ${option.label} to favorites`}
+      title={on ? "Unfavorite" : "Favorite"}
+      // The row would take the click as picking the model.
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void toggleFavoriteModel(option.key);
+      }}
+      className={cn(
+        "-my-0.5 shrink-0 cursor-pointer rounded p-0.5 outline-none transition-opacity duration-[var(--dur-fast)] hover:text-state-waiting focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring",
+        on ? "text-state-waiting" : "text-muted-foreground opacity-0 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100",
+      )}
+    >
+      <HugeiconsIcon icon={StarIcon} size={12} strokeWidth={on ? 2 : 1.75} className={on ? "fill-current" : ""} />
+    </button>
   );
 }

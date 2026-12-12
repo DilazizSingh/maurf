@@ -10,7 +10,6 @@ import { useComposer } from "../lib/composer";
 import { SLASH_COMMANDS } from "../lib/slashCommands";
 import { getChat, useChatStore } from "../store/chatStore";
 import { useSnippetsStore } from "../store/snippetsStore";
-import { AgentSwitcher } from "./AgentSwitcher";
 import { FilePickerContent } from "./FilePicker";
 import { SnippetPickerContent, type PickerItem } from "./SnippetPicker";
 
@@ -320,7 +319,6 @@ export function AiComposerInput() {
                 "placeholder:text-muted-foreground/60 disabled:cursor-not-allowed",
               )}
             />
-            <AgentSwitcher />
           </div>
         </PopoverAnchor>
         {fileTrigger ? (

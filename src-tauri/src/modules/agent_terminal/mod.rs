@@ -249,19 +249,98 @@ pub fn agent_terminal_forget(app: AppHandle, state: tauri::State<'_, AgentTermin
     state.update(&app, |registry| ((), registry.forget(&id)));
 }
 
-/// Which of `programs` resolve on the user's login PATH. A miss is a hint, not
-/// a verdict: aliases, shell functions and WSL tools are not on that PATH.
+/// One CLI as the picker shows it: on the login PATH or not, and the version
+/// it reports.
+#[derive(serde::Serialize)]
+pub struct Detected {
+    found: bool,
+    version: Option<String>,
+}
+
+/// Which of `programs` resolve on the user's login PATH, and their versions.
+/// A miss is a hint, not a verdict: aliases, shell functions and WSL tools are
+/// not on that PATH. Only `--version` runs; nothing is installed or signed in.
 #[tauri::command]
-pub async fn agent_terminal_detect(programs: Vec<String>) -> Result<Vec<bool>, String> {
+pub async fn agent_terminal_detect(programs: Vec<String>) -> Result<Vec<Detected>, String> {
     crate::modules::fs::blocking(move || {
-        Ok(programs
-            .iter()
-            .take(MAX_DETECT)
-            .map(|program| {
-                !program.contains(['/', '\\'])
-                    && crate::modules::lsp::env::resolve_binary(program).is_some()
-            })
-            .collect())
+        // Node CLIs take most of a second to print a version: ask them all at once.
+        Ok(std::thread::scope(|scope| {
+            let probes: Vec<_> = programs
+                .iter()
+                .take(MAX_DETECT)
+                .map(|program| scope.spawn(move || detect(program)))
+                .collect();
+            probes
+                .into_iter()
+                .map(|probe| probe.join().unwrap_or(Detected { found: false, version: None }))
+                .collect()
+        }))
     })
     .await
+}
+
+fn detect(program: &str) -> Detected {
+    let path = if program.contains(['/', '\\']) {
+        None
+    } else {
+        crate::modules::lsp::env::resolve_binary(program)
+    };
+    Detected {
+        found: path.is_some(),
+        version: path.and_then(|path| version_of(&path)),
+    }
+}
+
+const VERSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// `<binary> --version`, with the login PATH (Node CLIs need `node` on it).
+fn version_of(binary: &std::path::Path) -> Option<String> {
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new(binary);
+    cmd.arg("--version")
+        .envs(crate::modules::lsp::env::server_env_overlay())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    crate::modules::proc::hide_console(&mut cmd);
+    let limits = crate::modules::proc::capture::Limits {
+        stdout: 4096,
+        stderr: 4096,
+        stop_on_stdout_cap: true,
+    };
+    let out = crate::modules::proc::capture::run(&mut cmd, VERSION_TIMEOUT, limits).ok()?;
+    if out.timed_out || out.exit_code != Some(0) {
+        return None;
+    }
+    let text = if out.stdout.is_empty() { out.stderr } else { out.stdout };
+    parse_version(&String::from_utf8_lossy(&text))
+}
+
+/// The first version-looking word of the output: `2.0.14 (Claude Code)`,
+/// `codex-cli 0.46.0` and `aider 0.86.1` all give their number.
+fn parse_version(text: &str) -> Option<String> {
+    text.split(|c: char| c.is_whitespace() || c == ',' || c == '(' || c == ')')
+        .map(|word| word.trim_start_matches(['v', 'V']))
+        .find(|word| {
+            word.len() <= 32
+                && word.starts_with(|c: char| c.is_ascii_digit())
+                && word.contains('.')
+                && word.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
+        })
+        .map(str::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_version;
+
+    #[test]
+    fn parse_version_finds_the_number() {
+        assert_eq!(parse_version("2.0.14 (Claude Code)\n").as_deref(), Some("2.0.14"));
+        assert_eq!(parse_version("codex-cli 0.46.0").as_deref(), Some("0.46.0"));
+        assert_eq!(parse_version("aider v0.86.1").as_deref(), Some("0.86.1"));
+        assert_eq!(parse_version("0.9.0-nightly.1+abc").as_deref(), Some("0.9.0-nightly.1+abc"));
+        assert_eq!(parse_version("Usage: thing [options]"), None);
+        assert_eq!(parse_version(""), None);
+    }
 }

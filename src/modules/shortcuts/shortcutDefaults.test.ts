@@ -54,6 +54,7 @@ search.focus: Cmd+f
 ai.toggle: Cmd+i
 ai.toggleMini: Shift+Cmd+i
 ai.askSelection: Cmd+j
+ai.cliAgents: Shift+Cmd+0
 agent.focusAttention: Shift+Cmd+a
 sidebar.toggle: Cmd+b, Shift+Cmd+b
 view.togglePanel: Ctrl+\`

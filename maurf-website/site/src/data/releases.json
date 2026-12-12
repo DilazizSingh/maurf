@@ -1,48 +1,56 @@
 {
   "latest": {
-    "version": "0.10.0",
-    "date": "2026-12-10T22:19:40Z",
-    "notesUrl": "https://github.com/DilazizSingh/maurf/releases/tag/v0.10.0",
+    "version": "0.11.0",
+    "date": "2026-12-11T17:35:30Z",
+    "notesUrl": "https://github.com/DilazizSingh/maurf/releases/tag/v0.11.0",
     "files": {
       "macos-arm64": {
-        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.10.0/Maurf_0.10.0_aarch64.dmg",
-        "name": "Maurf_0.10.0_aarch64.dmg",
-        "size": 19659845,
-        "sha256": "41b0247529d574f68db3f3778960f148a825506ae77bdd52daea2e4b888d5da1"
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.11.0/Maurf_0.11.0_aarch64.dmg",
+        "name": "Maurf_0.11.0_aarch64.dmg",
+        "size": 19772998,
+        "sha256": "f3bb7a35ba5d5a9a30cc95d81ee703349099e315f265c6bbf5ba875ffacef775"
       },
       "macos-x64": {
-        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.10.0/Maurf_0.10.0_x64.dmg",
-        "name": "Maurf_0.10.0_x64.dmg",
-        "size": 20653242,
-        "sha256": "ad67a6faa1cceebd92dcdf26586551b0e98cc046f3280c98c4ed4bafb2e39940"
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.11.0/Maurf_0.11.0_x64.dmg",
+        "name": "Maurf_0.11.0_x64.dmg",
+        "size": 20755598,
+        "sha256": "5c6bfe7f725998b10b4b1daa013519f57ce00ad398846c5b42dbd4301a9badff"
       },
       "windows-x64": {
-        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.10.0/Maurf_0.10.0_x64-setup.exe",
-        "name": "Maurf_0.10.0_x64-setup.exe",
-        "size": 14667391,
-        "sha256": "5777706bc58b902d6ad39fe9547a1ed85ed74bb601966c2a51be828f2fa324dc"
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.11.0/Maurf_0.11.0_x64-setup.exe",
+        "name": "Maurf_0.11.0_x64-setup.exe",
+        "size": 14726008,
+        "sha256": "bd9c7ab07a1d383c695bbcf07bcf17279ff01b14d2cf57ea4d66484ff789cd24"
       },
       "linux-x64-appimage": {
-        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.10.0/Maurf_0.10.0_amd64.AppImage",
-        "name": "Maurf_0.10.0_amd64.AppImage",
-        "size": 166529528,
-        "sha256": "97aaac608e1b40b3dbdfb19bf693ad4f43ad7a07ab845a48f21a7a9d063f9477"
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.11.0/Maurf_0.11.0_amd64.AppImage",
+        "name": "Maurf_0.11.0_amd64.AppImage",
+        "size": 166611448,
+        "sha256": "24eef13e84b31582dce6bc1733e1cdc268e1570b580d5b58fd6422cf4643585c"
       },
       "linux-x64-deb": {
-        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.10.0/Maurf_0.10.0_amd64.deb",
-        "name": "Maurf_0.10.0_amd64.deb",
-        "size": 21087366,
-        "sha256": "d1af37b99726667398a060cb3688a201dcb0feb5c893167f0f835e6c5382fff2"
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.11.0/Maurf_0.11.0_amd64.deb",
+        "name": "Maurf_0.11.0_amd64.deb",
+        "size": 21190642,
+        "sha256": "4a5d15aec7fd7989c8f98d576e520db6ef3994b58063cd4979a23df23c0961f1"
       },
       "linux-x64-rpm": {
-        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.10.0/Maurf-0.10.0-1.x86_64.rpm",
-        "name": "Maurf-0.10.0-1.x86_64.rpm",
-        "size": 21088859,
-        "sha256": "8d5fdfc0242eae0b48fdd44e2093d41fc835a18d1d50c2e9df065dfd90126f1a"
+        "url": "https://github.com/DilazizSingh/maurf/releases/download/v0.11.0/Maurf-0.11.0-1.x86_64.rpm",
+        "name": "Maurf-0.11.0-1.x86_64.rpm",
+        "size": 21191517,
+        "sha256": "a625a066c49f5231446c3ee91f9fbde6a9dd21af335da7c97b29a54cc71d7bda"
       }
     }
   },
   "releases": [
+    {
+      "tag": "v0.11.0",
+      "name": "Maurf 0.11.0",
+      "date": "2026-12-11T17:35:39Z",
+      "url": "https://github.com/DilazizSingh/maurf/releases/tag/v0.11.0",
+      "html": "<p>Agent CLIs now run inside the AI panel: Claude Code, Codex, Gemini CLI and more, in real terminals next to the chat. Also new: an Embedded mode switch for the firmware tools, and sorted model lists for free NVIDIA NIM and OpenRouter keys.</p>\n<h3>Agents</h3>\n<ul>\n<li><strong>CLI agents in the AI panel</strong>: start Claude Code, Codex, Gemini CLI, Pi, OpenCode or Grok in a real terminal inside the panel, from the terminal button in the panel header or <strong>Open CLI agents in the AI panel</strong> in the command palette.</li>\n<li>Sessions keep running when you close the panel or switch views, and show whether each agent is working, needs you, finished or failed.</li>\n<li>After a restart, earlier sessions are listed under Recent sessions: <strong>Resume</strong> picks a Claude Code conversation back up, <strong>Restart</strong> starts the others again.</li>\n<li>Quitting or updating warns you about busy panel sessions, as it already did for busy terminal tabs.</li>\n</ul>\n<h3>Firmware and boards</h3>\n<ul>\n<li>The embedded toolbar now shows only when you turn on Embedded mode from the new chip icon, or open an Arduino or PlatformIO project.</li>\n<li>A new <strong>Settings &gt; Embedded</strong> tab, and the board dropdown, install Arduino CLI and boards in place.</li>\n</ul>\n<h3>Models</h3>\n<ul>\n<li>Free NVIDIA NIM and OpenRouter keys get sorted model lists: Free and Paid models first, models that need credits behind a lock line, and the two free providers listed first in Settings.</li>\n</ul>",
+      "prerelease": false
+    },
     {
       "tag": "v0.10.0",
       "name": "Maurf 0.10.0",
